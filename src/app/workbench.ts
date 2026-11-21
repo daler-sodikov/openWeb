@@ -33,6 +33,7 @@ import { SearchEverywhere } from "../popup/search-everywhere";
 import { GotoLine, RecentFiles } from "../popup/simple-popups";
 import { UsagesPopup } from "../popup/usages";
 import { GIT_ACTIONS, GitUi } from "../git/git-ui";
+import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { TerminalWindow } from "../terminal/window";
 import { TreeView } from "../tree/tree-view";
@@ -89,6 +90,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly terminal: TerminalWindow;
   private readonly git: GitUi;
   private readonly runs: RunUi;
+  private readonly debug: DebugUi;
   private serverStatus: ServerStatus | null = null;
   readonly mac: boolean;
   private readonly doubleShift = new DoubleTapDetector("Shift");
@@ -203,6 +205,22 @@ export class Workbench implements PaneHost, DocHost {
       focusEditor: () => {
         this.active?.view.focus();
       },
+      debugStarted: (session) => {
+        this.debug.started(session);
+      },
+    });
+    this.debug = new DebugUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      docs: () => this.docs.values(),
+      showLocation: (path, line, column) => this.showLocation(path, line, column),
+      startDebug: () => {
+        this.runs.startDebug();
+      },
+      sessionEnded: (session) => {
+        this.runs.debugEnded(session);
+      },
     });
     toolbar.append(this.runs.toolbar);
     main.append(
@@ -265,7 +283,12 @@ export class Workbench implements PaneHost, DocHost {
         for (const binding of this.keymap) {
           if (EDITOR_ACTIONS.has(binding.action) || binding.stroke.type !== "chord") continue;
           if (inTerminal && binding.action !== "toggleTerminal") continue;
-          if (inRun && !RUN_ACTIONS.has(binding.action) && binding.action !== "toggleTerminal") {
+          if (
+            inRun &&
+            !RUN_ACTIONS.has(binding.action) &&
+            !DEBUG_ACTIONS.has(binding.action) &&
+            binding.action !== "toggleTerminal"
+          ) {
             continue;
           }
           if (chordMatches(event, binding.stroke.keys, this.mac)) {
@@ -309,6 +332,9 @@ export class Workbench implements PaneHost, DocHost {
       await events.runFinishedEvent.listen((event) => {
         this.runs.onFinished(event.payload);
       });
+      await events.debugEvent.listen((event) => {
+        this.debug.onEvent(event.payload);
+      });
       await events.terminalExitedEvent.listen((event) => {
         this.terminal.onExited(event.payload);
       });
@@ -332,7 +358,13 @@ export class Workbench implements PaneHost, DocHost {
       return;
     }
     if (RUN_ACTIONS.has(action)) {
+      // Stop ends a live debug session first (its process may be gone already).
+      if (action === "stopRun" && this.debug.stop()) return;
       if (this.requireProject()) this.runs.run(action);
+      return;
+    }
+    if (DEBUG_ACTIONS.has(action)) {
+      if (this.requireProject()) this.debug.run(action);
       return;
     }
     switch (action) {
@@ -459,11 +491,14 @@ export class Workbench implements PaneHost, DocHost {
 
   /** Opens a file and, if given, moves the caret to a zero-based line and column. */
   openLocation(path: string, line?: number, column?: number): void {
-    void (async () => {
-      await this.openFile(path);
-      const pane = this.focusedGroup.panes.find((p) => p.path === path);
-      if (pane && line !== undefined) pane.reveal(line, column ?? 0);
-    })();
+    void this.showLocation(path, line, column);
+  }
+
+  /** Like [`openLocation`], resolving once the file is open and the caret placed. */
+  async showLocation(path: string, line?: number, column?: number): Promise<void> {
+    await this.openFile(path);
+    const pane = this.focusedGroup.panes.find((p) => p.path === path);
+    if (pane && line !== undefined) pane.reveal(line, column ?? 0);
   }
 
   async flushAll(): Promise<void> {
@@ -689,6 +724,7 @@ export class Workbench implements PaneHost, DocHost {
     this.problems.setAll([]);
     this.terminal.reset();
     this.runs.reset();
+    this.debug.reset();
     this.git.reset();
     this.serverStatus = null;
     this.statusServer.hidden = true;

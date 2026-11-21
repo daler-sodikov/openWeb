@@ -59,6 +59,7 @@ import {
   type TestBlock,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
+import { executionLine, setExecutionLine } from "../debug/execution-line";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
@@ -261,6 +262,10 @@ export class EditorPane implements DocPane {
 
   setTestBlocks(blocks: readonly TestBlock[]): void {
     this.view.dispatch({ effects: setTestBlocks.of(blocks) });
+  }
+
+  setExecutionLine(line: number | null): void {
+    this.view.dispatch({ effects: setExecutionLine.of(line) });
   }
 
   setCaretInfo(info: CaretInfo | null): void {
@@ -565,6 +570,7 @@ export class EditorPane implements DocPane {
         editorChrome,
         blameGutter,
         lineNumbers(),
+        executionLine(),
         testGutter((block) => {
           this.host.runTest(this, block.line);
         }),

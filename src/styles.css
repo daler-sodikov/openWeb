@@ -383,6 +383,11 @@ button {
   border-left-color: var(--fr-text);
 }
 
+/* The line a paused program is on. */
+.cm-editor .cm-execution-line {
+  background: color-mix(in srgb, var(--fr-info) 28%, transparent);
+}
+
 .welcome {
   position: absolute;
   inset: 0;

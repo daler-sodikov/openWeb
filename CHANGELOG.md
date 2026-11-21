@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5b-8, part 1: debug keys and the execution line)
+
+- Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
+  open Node file when none is selected; F9 resumes, F8, F7 and Shift+F8 step,
+  Pause has Mod+Alt+P. The keys also work with the Run tab focused. Stop
+  (Ctrl+F2) ends a live debug session, also when its process has already
+  exited. A toolbar button starts a session too.
+- A paused program opens its file and marks the line it stopped on; the mark
+  is cleared when the program runs again or the session ends.
+- Not done yet in this slice (waits for the breakpoint commands of M5b-6):
+  the breakpoint gutter, its popup, and Ctrl+F8.
+
 ### Added (M5b-6: breakpoints in the core)
 
 - Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,
