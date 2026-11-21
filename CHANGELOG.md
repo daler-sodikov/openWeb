@@ -24,6 +24,19 @@ All notable changes to this project are documented here. The format follows
   inline map), also for a script that loads later: it stays unverified until
   the script loads, and stops the first time its code runs.
 
+### Added (M5b-7: frames, variables, evaluate and watches)
+
+- Commands `debug_select_frame` (returns the frame's scopes), `debug_variables`
+  (children of a scope or variable, 100 at a time with the total, read lazily
+  so a cyclic object is only as deep as it is expanded), `debug_evaluate`,
+  `watches`, `add_watch` and `remove_watch`. The `Paused` event now carries
+  the watch values, evaluated in the innermost frame at every stop.
+- An error thrown by an evaluated expression or a watch comes back as text
+  in the result, not as an IPC error; evaluations stop after 5 seconds.
+- Values of a stop are released when the program runs again.
+- Frames still show generated positions; mapping them through source maps
+  comes with the breakpoint slice (M5b-6).
+
 ### Added (M5b-5: debug session lifecycle, groundwork for the debugger)
 
 - Commands `start_debug`, `debug_resume`, `debug_step_over`,

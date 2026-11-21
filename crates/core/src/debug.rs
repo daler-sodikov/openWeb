@@ -55,8 +55,35 @@ pub trait DebugBackend: Send + Sync {
         breakpoints: &[rd::Breakpoint],
     ) -> BoxFuture<'_, Result<(), DebugError>>;
 
+    /// A page of the children of a scope or variable: `count` (at most
+    /// [`rd::PAGE_SIZE`]) from `start`. Only while paused.
+    fn variables(
+        &self,
+        reference: &str,
+        start: usize,
+        count: usize,
+    ) -> BoxFuture<'_, Result<rd::VariablesPage, DebugError>>;
+
+    /// Evaluates `expression` in a frame of the current stop. An error the
+    /// expression throws is [`Evaluation::Thrown`]; `Err` is for a failure of
+    /// the debugger itself.
+    fn evaluate(
+        &self,
+        frame: &str,
+        expression: &str,
+    ) -> BoxFuture<'_, Result<Evaluation, DebugError>>;
+
     /// Detaches from the debuggee (best effort) and closes the connection.
     fn close(&self) -> BoxFuture<'_, ()>;
+}
+
+/// The outcome of an evaluation in the debuggee.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Evaluation {
+    /// The value.
+    Value(rd::Variable),
+    /// The expression threw; this is the error's text.
+    Thrown(String),
 }
 
 /// A live connection to a debuggee.
@@ -103,6 +130,14 @@ pub(crate) struct Debugs {
     connector: Option<Arc<dyn DebugConnector>>,
     /// The project's breakpoints (they exist without a session too).
     pub(crate) breakpoints: Arc<Breakpoints>,
+    /// The project's watch expressions with their last values.
+    watches: Arc<Mutex<Vec<Watch>>>,
+}
+
+/// A watch expression and its value at the last stop.
+struct Watch {
+    expression: String,
+    result: Option<ipc::DebugEvaluation>,
 }
 
 impl Debugs {
@@ -117,6 +152,7 @@ impl Debugs {
             sink,
             connector,
             breakpoints,
+            watches: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
@@ -191,6 +227,108 @@ impl Debugs {
         })?;
         Ok((backend, entry.state.clone()))
     }
+
+    /// The backend and the selected frame's id of a session that is paused
+    /// now, if there is one (watches belong to the project, not a session).
+    fn paused(&self) -> Option<(Arc<dyn DebugBackend>, String)> {
+        let live = self.live.lock().ok()?;
+        live.values().find_map(|entry| {
+            let frame = match &*entry.state.lock().ok()? {
+                DebugState::Paused(info) => info.selected()?.id.clone(),
+                _ => return None,
+            };
+            let backend = entry.backend.lock().ok()?.clone()?;
+            Some((backend, frame))
+        })
+    }
+
+    fn watch_list(&self) -> Result<Vec<ipc::DebugWatch>, IpcError> {
+        Ok(lock(&self.watches)?.iter().map(Watch::view).collect())
+    }
+}
+
+impl Watch {
+    fn view(&self) -> ipc::DebugWatch {
+        ipc::DebugWatch {
+            expression: self.expression.clone(),
+            result: self.result.clone(),
+        }
+    }
+}
+
+/// Evaluates every watch in `frame` and stores the values. The lock is not
+/// held while the debugger answers.
+async fn refresh_watches(
+    watches: &Mutex<Vec<Watch>>,
+    backend: &dyn DebugBackend,
+    frame: &str,
+) -> Vec<ipc::DebugWatch> {
+    let expressions: Vec<String> = match watches.lock() {
+        Ok(list) => list.iter().map(|w| w.expression.clone()).collect(),
+        Err(_) => return Vec::new(),
+    };
+    let mut results = Vec::with_capacity(expressions.len());
+    for expression in &expressions {
+        results.push(evaluation_view(
+            backend.evaluate(frame, expression).await,
+            expression,
+        ));
+    }
+    let Ok(mut list) = watches.lock() else {
+        return Vec::new();
+    };
+    // The list may have changed while the debugger answered: a value goes
+    // only to the watch that still has the expression it was computed for.
+    for (expression, result) in expressions.iter().zip(results) {
+        if let Some(watch) = list.iter_mut().find(|w| w.expression == *expression) {
+            watch.result = Some(result);
+        }
+    }
+    list.iter().map(Watch::view).collect()
+}
+
+/// An evaluation as the view sees it; a failure of the debugger itself is
+/// shown as text too (a watch must show why it has no value).
+fn evaluation_view(
+    outcome: Result<Evaluation, DebugError>,
+    expression: &str,
+) -> ipc::DebugEvaluation {
+    match outcome {
+        Ok(Evaluation::Value(mut variable)) => {
+            variable.name = expression.to_owned();
+            ipc::DebugEvaluation::Value {
+                variable: variable_view(variable),
+            }
+        }
+        Ok(Evaluation::Thrown(message)) => ipc::DebugEvaluation::Error { message },
+        Err(err) => ipc::DebugEvaluation::Error {
+            message: err.to_string(),
+        },
+    }
+}
+
+fn variable_view(v: rd::Variable) -> ipc::DebugVariable {
+    ipc::DebugVariable {
+        name: v.name,
+        value: v.value,
+        type_name: v.type_name,
+        variables_ref: v.variables_ref,
+        evaluate_name: v.evaluate_name,
+    }
+}
+
+fn scope_view(s: &rd::Scope) -> ipc::DebugScope {
+    ipc::DebugScope {
+        kind: match s.kind {
+            rd::ScopeKind::Local => ipc::DebugScopeKind::Local,
+            rd::ScopeKind::Closure => ipc::DebugScopeKind::Closure,
+            rd::ScopeKind::Block => ipc::DebugScopeKind::Block,
+            rd::ScopeKind::Module => ipc::DebugScopeKind::Module,
+            rd::ScopeKind::Global => ipc::DebugScopeKind::Global,
+        },
+        name: s.name.clone(),
+        variables_ref: s.variables_ref.clone(),
+    }
 }
 
 /// The IPC event for a session event, or `None` for the ones this slice
@@ -234,6 +372,8 @@ fn to_ipc(event: &rd::DebugEvent) -> Option<ipc::DebugEventKind> {
                 })
                 .collect(),
             selected: u32::try_from(info.selected_frame).unwrap_or(0),
+            // The driver fills these in: they need the debugger.
+            watches: Vec::new(),
         },
         rd::DebugEvent::BreakpointState { .. } | rd::DebugEvent::Output { .. } => return None,
     })
@@ -299,6 +439,7 @@ struct Drive {
     run: u32,
     root: PathBuf,
     breakpoints: Arc<Breakpoints>,
+    watches: Arc<Mutex<Vec<Watch>>>,
 }
 
 /// Counts a session as active for the breakpoints until it is dropped.
@@ -403,7 +544,17 @@ async fn drive(d: Drive) {
                 if let rd::DebugEvent::BreakpointState { id, state } = &event {
                     d.breakpoints.set_state(*id, state.clone());
                 }
-                if let Some(kind) = to_ipc(&event) {
+                if let Some(mut kind) = to_ipc(&event) {
+                    if let (
+                        ipc::DebugEventKind::Paused { watches, .. },
+                        rd::DebugEvent::Paused(info),
+                    ) = (&mut kind, &event)
+                    {
+                        // Evaluated by Rust at each stop, in the innermost frame.
+                        if let Some(frame) = info.selected() {
+                            *watches = refresh_watches(&d.watches, &*backend, &frame.id).await;
+                        }
+                    }
                     emit(kind);
                 }
                 if matches!(event, rd::DebugEvent::Ended { .. }) {
@@ -469,6 +620,7 @@ impl Session {
             run: run.id,
             root: runtime.project.root().to_path_buf(),
             breakpoints: debugs.breakpoints.clone(),
+            watches: debugs.watches.clone(),
         }));
         live.insert(
             id,
@@ -541,6 +693,151 @@ impl Session {
         self.debug_command(session, DebugCommand::Pause).await
     }
 
+    /// Selects a frame of the current stop and returns its scopes (names and
+    /// handles; the variables are read lazily with
+    /// [`Session::debug_variables`]).
+    ///
+    /// # Errors
+    /// Not paused, no such session, or no such frame.
+    pub async fn debug_select_frame(
+        &self,
+        session: u32,
+        frame: String,
+    ) -> Result<Vec<ipc::DebugScope>, IpcError> {
+        let runtime = self.runtime()?;
+        let (_, state) = runtime.debug.get(session)?;
+        let mut state = lock(&state)?;
+        state
+            .check(DebugCommand::Variables)
+            .map_err(|e| to_ipc_error(&e))?;
+        let DebugState::Paused(info) = &mut *state else {
+            return Err(IpcError::new(
+                IpcErrorKind::Conflict,
+                "the program is not paused",
+            ));
+        };
+        let Some(index) = info.frames.iter().position(|f| f.id == frame) else {
+            return Err(IpcError::new(
+                IpcErrorKind::NotFound,
+                format!("no frame {frame} in this stop"),
+            ));
+        };
+        info.selected_frame = index;
+        Ok(info.frames[index].scopes.iter().map(scope_view).collect())
+    }
+
+    /// Children of a scope or variable, at most 100 from `start`. A page
+    /// says how many there are in all; nothing is expanded recursively, so
+    /// a cyclic object is only as deep as the view asks.
+    ///
+    /// # Errors
+    /// Not paused, no such session, or a reference from an older stop.
+    pub async fn debug_variables(
+        &self,
+        session: u32,
+        variables_ref: String,
+        start: u32,
+        count: u32,
+    ) -> Result<ipc::DebugVariablesPage, IpcError> {
+        let runtime = self.runtime()?;
+        let (backend, state) = runtime.debug.get(session)?;
+        lock(&state)?
+            .check(DebugCommand::Variables)
+            .map_err(|e| to_ipc_error(&e))?;
+        let count = usize::try_from(count)
+            .unwrap_or(usize::MAX)
+            .min(rd::PAGE_SIZE);
+        let page = backend
+            .variables(
+                &variables_ref,
+                usize::try_from(start).unwrap_or(usize::MAX),
+                count,
+            )
+            .await
+            .map_err(|e| to_ipc_error(&e))?;
+        Ok(ipc::DebugVariablesPage {
+            variables: page.variables.into_iter().map(variable_view).collect(),
+            total: u32::try_from(page.total).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// Evaluates an expression in a frame of the current stop. This runs
+    /// project code. An error the expression throws comes back as
+    /// [`ipc::DebugEvaluation::Error`], not as an IPC error.
+    ///
+    /// # Errors
+    /// Not paused, no such session, or the debugger failed.
+    pub async fn debug_evaluate(
+        &self,
+        session: u32,
+        frame: String,
+        expression: String,
+    ) -> Result<ipc::DebugEvaluation, IpcError> {
+        let runtime = self.runtime()?;
+        let (backend, state) = runtime.debug.get(session)?;
+        lock(&state)?
+            .check(DebugCommand::Evaluate)
+            .map_err(|e| to_ipc_error(&e))?;
+        let outcome = backend
+            .evaluate(&frame, &expression)
+            .await
+            .map_err(|e| to_ipc_error(&e))?;
+        Ok(evaluation_view(Ok(outcome), &expression))
+    }
+
+    /// The watch expressions. While a session is paused they are evaluated
+    /// again in its selected frame; otherwise the last values are returned.
+    ///
+    /// # Errors
+    /// No project is open.
+    pub async fn watches(&self) -> Result<Vec<ipc::DebugWatch>, IpcError> {
+        let debug = self.runtime()?.debug.clone();
+        match debug.paused() {
+            Some((backend, frame)) => Ok(refresh_watches(&debug.watches, &*backend, &frame).await),
+            None => debug.watch_list(),
+        }
+    }
+
+    /// Adds a watch expression (evaluated at once when paused).
+    ///
+    /// # Errors
+    /// An empty expression, or no project is open.
+    pub async fn add_watch(&self, expression: String) -> Result<Vec<ipc::DebugWatch>, IpcError> {
+        let expression = expression.trim().to_owned();
+        if expression.is_empty() {
+            return Err(IpcError::new(
+                IpcErrorKind::InvalidArgument,
+                "a watch needs an expression",
+            ));
+        }
+        let debug = self.runtime()?.debug.clone();
+        lock(&debug.watches)?.push(Watch {
+            expression,
+            result: None,
+        });
+        self.watches().await
+    }
+
+    /// Removes the watch at `index`.
+    ///
+    /// # Errors
+    /// No such watch, or no project is open.
+    pub async fn remove_watch(&self, index: u32) -> Result<Vec<ipc::DebugWatch>, IpcError> {
+        let debug = self.runtime()?.debug.clone();
+        {
+            let mut list = lock(&debug.watches)?;
+            let index = usize::try_from(index).unwrap_or(usize::MAX);
+            if index >= list.len() {
+                return Err(IpcError::new(
+                    IpcErrorKind::NotFound,
+                    format!("there is no watch {index}"),
+                ));
+            }
+            list.remove(index);
+        }
+        debug.watch_list()
+    }
+
     /// Ends a session and its process tree (the run tab and its output
     /// stay). A paused program is killed, never resumed first.
     ///
@@ -563,7 +860,7 @@ pub use cdp_backend::CdpConnector;
 /// The real debugger: Node's inspector over the Chrome DevTools Protocol
 /// (`ferrule-cdp-client`).
 mod cdp_backend {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -576,7 +873,8 @@ mod cdp_backend {
     use std::path::PathBuf;
     use tokio::sync::oneshot;
 
-    use super::{BoxFuture, Connection, DebugBackend, DebugConnector};
+    use super::{BoxFuture, Connection, DebugBackend, DebugConnector, Evaluation};
+
     use crate::breakpoints::{EngineHandle, Job, spawn_engine};
 
     /// How long setting one file's breakpoints may take.
@@ -587,6 +885,10 @@ mod cdp_backend {
     const DISABLE_TIMEOUT: Duration = Duration::from_millis(800);
     /// Events queued between the inspector and the session task.
     const QUEUE: usize = 256;
+    /// The object group of evaluation results; released when the program runs.
+    const GROUP: &str = "ferrule-stop";
+    /// How long an expression may run before the debugger aborts it.
+    const EVALUATE_TIMEOUT_MS: f64 = 5000.0;
     /// Sent when the program has run to its end and Node waits for the
     /// debugger to disconnect (after `NodeRuntime.notifyWhenWaitingForDisconnect`).
     const WAITING_FOR_DISCONNECT: &str = "NodeRuntime.waitingForDisconnect";
@@ -616,6 +918,9 @@ mod cdp_backend {
         cause: Arc<Mutex<Cause>>,
         /// Sets breakpoints and follows scripts (and their source maps).
         engine: EngineHandle,
+        /// The scope objects of the current stop: their variables can be
+        /// read again by name, so they get an `evaluate_name`.
+        scope_refs: Arc<Mutex<HashSet<String>>>,
     }
 
     impl CdpBackend {
@@ -624,11 +929,34 @@ mod cdp_backend {
                 *c = cause;
             }
         }
+
+        fn is_scope(&self, reference: &str) -> bool {
+            self.scope_refs
+                .lock()
+                .is_ok_and(|refs| refs.contains(reference))
+        }
+
+        /// The values of the stop that ends are not needed any more.
+        async fn release(&self) {
+            let release = cdp::ReleaseObjectGroup {
+                object_group: GROUP.to_owned(),
+            };
+            let _ = tokio::time::timeout(DISABLE_TIMEOUT, self.client.send(release)).await;
+        }
     }
 
     impl DebugBackend for CdpBackend {
         fn command(&self, command: DebugCommand) -> BoxFuture<'_, Result<(), DebugError>> {
             Box::pin(async move {
+                if matches!(
+                    command,
+                    DebugCommand::Resume
+                        | DebugCommand::StepOver
+                        | DebugCommand::StepInto
+                        | DebugCommand::StepOut
+                ) {
+                    self.release().await;
+                }
                 let sent = match command {
                     DebugCommand::Resume => {
                         self.client.send(cdp::Resume::default()).await.map(|_| ())
@@ -686,6 +1014,83 @@ mod cdp_backend {
             })
         }
 
+        fn variables(
+            &self,
+            reference: &str,
+            start: usize,
+            count: usize,
+        ) -> BoxFuture<'_, Result<rd::VariablesPage, DebugError>> {
+            let reference = reference.to_owned();
+            Box::pin(async move {
+                let is_scope = self.is_scope(&reference);
+                let got = self
+                    .client
+                    .send(cdp::GetProperties {
+                        object_id: reference,
+                        own_properties: Some(true),
+                        accessor_properties_only: None,
+                        generate_preview: Some(true),
+                    })
+                    .await
+                    .map_err(|e| backend_error(&e))?;
+                if let Some(details) = got.exception_details {
+                    return Err(DebugError::Backend(details.text));
+                }
+                // `__proto__` is noise next to the object's own data.
+                let all: Vec<&cdp::PropertyDescriptor> = got
+                    .result
+                    .iter()
+                    .filter(|p| p.name != "__proto__")
+                    .collect();
+                let variables = all
+                    .iter()
+                    .skip(start)
+                    .take(count.min(rd::PAGE_SIZE))
+                    .map(|p| property_variable(p, is_scope))
+                    .collect();
+                Ok(rd::VariablesPage {
+                    variables,
+                    total: all.len(),
+                })
+            })
+        }
+
+        fn evaluate(
+            &self,
+            frame: &str,
+            expression: &str,
+        ) -> BoxFuture<'_, Result<Evaluation, DebugError>> {
+            let request = cdp::EvaluateOnCallFrame {
+                call_frame_id: frame.to_owned(),
+                expression: expression.to_owned(),
+                object_group: Some(GROUP.to_owned()),
+                generate_preview: Some(true),
+                timeout: Some(EVALUATE_TIMEOUT_MS),
+                ..cdp::EvaluateOnCallFrame::default()
+            };
+            Box::pin(async move {
+                let got = self
+                    .client
+                    .send(request)
+                    .await
+                    .map_err(|e| backend_error(&e))?;
+                if let Some(details) = got.exception_details {
+                    let text = got
+                        .result
+                        .description
+                        .clone()
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or(details.text);
+                    return Ok(Evaluation::Thrown(rd::cut_preview(&text)));
+                }
+                Ok(Evaluation::Value(remote_variable(
+                    &got.result,
+                    String::new(),
+                    None,
+                )))
+            })
+        }
+
         fn close(&self) -> BoxFuture<'_, ()> {
             Box::pin(async move {
                 // Best effort: detach cleanly, then drop the socket.
@@ -714,12 +1119,13 @@ mod cdp_backend {
                     .await
                     .map_err(|e| backend_error(&e))?;
                 match start(&client, events, root, link.clone()).await {
-                    Ok((events, cause, engine)) => Ok(Connection {
+                    Ok((events, cause, scope_refs, engine)) => Ok(Connection {
                         backend: Arc::new(CdpBackend {
                             client,
                             link,
                             cause,
                             engine,
+                            scope_refs,
                         }),
                         events,
                     }),
@@ -733,6 +1139,14 @@ mod cdp_backend {
         }
     }
 
+    /// What [`start`] hands to the backend.
+    type Started = (
+        mpsc::Receiver<rd::DebugEvent>,
+        Arc<Mutex<Cause>>,
+        Arc<Mutex<HashSet<String>>>,
+        EngineHandle,
+    );
+
     /// Enables the debugger, lets the waiting program run and starts the task
     /// that turns inspector events into session events.
     async fn start(
@@ -740,14 +1154,7 @@ mod cdp_backend {
         inspector: CdpEvents,
         root: PathBuf,
         link: CancellationToken,
-    ) -> Result<
-        (
-            mpsc::Receiver<rd::DebugEvent>,
-            Arc<Mutex<Cause>>,
-            EngineHandle,
-        ),
-        DebugError,
-    > {
+    ) -> Result<Started, DebugError> {
         let backend_failed = |e: CdpError| backend_error(&e);
         client
             .send(cdp::DebuggerEnable::default())
@@ -771,13 +1178,20 @@ mod cdp_backend {
             .await
             .map_err(|_| DebugError::Backend("the session ended while attaching".into()))?;
         let cause = Arc::new(Mutex::new(Cause::Unknown));
+        let scope_refs = Arc::new(Mutex::new(HashSet::new()));
         let engine = spawn_engine(client.clone(), root, tx.downgrade(), link);
-        tokio::spawn(pump(inspector, tx, cause.clone(), engine.clone()));
+        tokio::spawn(pump(
+            inspector,
+            tx,
+            cause.clone(),
+            scope_refs.clone(),
+            engine.clone(),
+        ));
         client
             .send(cdp::RunIfWaitingForDebugger)
             .await
             .map_err(backend_failed)?;
-        Ok((rx, cause, engine))
+        Ok((rx, cause, scope_refs, engine))
     }
 
     /// Reads the inspector's events until the connection ends; the end of the
@@ -786,6 +1200,7 @@ mod cdp_backend {
         mut inspector: CdpEvents,
         tx: mpsc::Sender<rd::DebugEvent>,
         cause: Arc<Mutex<Cause>>,
+        scope_refs: Arc<Mutex<HashSet<String>>>,
         engine: EngineHandle,
     ) {
         // Script id -> URL, for the file of a frame.
@@ -822,7 +1237,16 @@ mod cdp_backend {
                         .lock()
                         .map(|mut c| std::mem::replace(&mut *c, Cause::Unknown))
                         .unwrap_or(Cause::Unknown);
-                    Some(rd::DebugEvent::Paused(pause_info(&paused, &scripts, taken)))
+                    let info = pause_info(&paused, &scripts, taken);
+                    if let Ok(mut refs) = scope_refs.lock() {
+                        refs.clear();
+                        refs.extend(
+                            info.frames
+                                .iter()
+                                .flat_map(|f| f.scopes.iter().map(|s| s.variables_ref.clone())),
+                        );
+                    }
+                    Some(rd::DebugEvent::Paused(info))
                 }
                 Ok(Some(Event::Resumed)) => Some(rd::DebugEvent::Resumed),
                 Ok(_) => None,
@@ -837,6 +1261,111 @@ mod cdp_backend {
                 break;
             }
         }
+    }
+
+    /// A scope of a frame; one without an object handle cannot be read.
+    fn scope(scope: &cdp::Scope) -> Option<rd::Scope> {
+        let (kind, name) = match scope.kind.as_str() {
+            "local" => (rd::ScopeKind::Local, "Local"),
+            "closure" => (rd::ScopeKind::Closure, "Closure"),
+            "module" => (rd::ScopeKind::Module, "Module"),
+            "global" => (rd::ScopeKind::Global, "Global"),
+            "catch" => (rd::ScopeKind::Block, "Catch"),
+            _ => (rd::ScopeKind::Block, "Block"),
+        };
+        Some(rd::Scope {
+            kind,
+            name: scope
+                .name
+                .clone()
+                .filter(|n| !n.is_empty() && kind == rd::ScopeKind::Closure)
+                .map_or_else(|| name.to_owned(), |n| format!("{name}: {n}")),
+            variables_ref: scope.object.object_id.clone()?,
+        })
+    }
+
+    fn property_variable(property: &cdp::PropertyDescriptor, is_scope: bool) -> rd::Variable {
+        let evaluate_name = is_scope.then(|| property.name.clone());
+        match (&property.value, &property.get) {
+            (Some(value), _) => remote_variable(value, property.name.clone(), evaluate_name),
+            (None, getter) => rd::Variable {
+                name: property.name.clone(),
+                value: if getter.is_some() {
+                    "(...)"
+                } else {
+                    "undefined"
+                }
+                .to_owned(),
+                type_name: "accessor".to_owned(),
+                variables_ref: None,
+                evaluate_name,
+            },
+        }
+    }
+
+    /// A value as a variable: a short preview, a type, and a handle when it
+    /// can be expanded.
+    fn remote_variable(
+        object: &cdp::RemoteObject,
+        name: String,
+        evaluate_name: Option<String>,
+    ) -> rd::Variable {
+        rd::Variable {
+            name,
+            value: rd::cut_preview(&preview(object)),
+            type_name: type_name(object),
+            variables_ref: object.object_id.clone(),
+            evaluate_name,
+        }
+    }
+
+    fn type_name(object: &cdp::RemoteObject) -> String {
+        match (&object.subtype, &object.class_name) {
+            (Some(subtype), _) => subtype.clone(),
+            (None, Some(class)) if object.kind == "object" => class.clone(),
+            _ => object.kind.clone(),
+        }
+    }
+
+    fn preview(object: &cdp::RemoteObject) -> String {
+        if let Some(text) = &object.unserializable_value {
+            return text.clone();
+        }
+        match (object.kind.as_str(), &object.value) {
+            ("undefined", _) => return "undefined".to_owned(),
+            ("string", Some(serde_json::Value::String(text))) => {
+                return serde_json::to_string(text).unwrap_or_else(|_| text.clone());
+            }
+            (_, Some(value)) if object.kind != "object" => return value.to_string(),
+            _ => {}
+        }
+        if object.subtype.as_deref() == Some("null") {
+            return "null".to_owned();
+        }
+        let plain = object.subtype.is_none() && object.class_name.as_deref() == Some("Object");
+        if let (true, Some(p)) = (plain, &object.preview) {
+            let mut parts: Vec<String> = p
+                .properties
+                .iter()
+                .map(|prop| {
+                    let value = prop.value.clone().unwrap_or_default();
+                    if prop.kind == "string" {
+                        format!("{}: \"{value}\"", prop.name)
+                    } else {
+                        format!("{}: {value}", prop.name)
+                    }
+                })
+                .collect();
+            if p.overflow {
+                parts.push("…".to_owned());
+            }
+            return format!("{{{}}}", parts.join(", "));
+        }
+        object
+            .description
+            .clone()
+            .or_else(|| object.class_name.clone())
+            .unwrap_or_else(|| object.kind.clone())
     }
 
     fn pause_info(
@@ -884,11 +1413,77 @@ mod cdp_backend {
                         generated: None,
                     },
                     is_library,
-                    scopes: Vec::new(),
+                    scopes: frame.scope_chain.iter().filter_map(scope).collect(),
                 }
             })
             .collect();
         rd::PauseInfo::new(reason, frames)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn object(json: serde_json::Value) -> cdp::RemoteObject {
+            serde_json::from_value(json).unwrap_or_else(|e| panic!("bad test data: {e}"))
+        }
+
+        #[test]
+        fn values_are_shown_the_way_a_debugger_shows_them() {
+            let text = |j| preview(&object(j));
+            assert_eq!(
+                text(serde_json::json!({"type": "string", "value": "a\"b"})),
+                "\"a\\\"b\""
+            );
+            assert_eq!(text(serde_json::json!({"type": "number", "value": 4})), "4");
+            assert_eq!(
+                text(serde_json::json!({"type": "number", "unserializableValue": "NaN"})),
+                "NaN"
+            );
+            assert_eq!(text(serde_json::json!({"type": "undefined"})), "undefined");
+            assert_eq!(
+                text(serde_json::json!({"type": "object", "subtype": "null", "value": null})),
+                "null"
+            );
+            assert_eq!(
+                text(serde_json::json!({
+                    "type": "object", "subtype": "array", "className": "Array",
+                    "description": "Array(3)", "objectId": "1"
+                })),
+                "Array(3)"
+            );
+            assert_eq!(
+                text(serde_json::json!({
+                    "type": "object", "className": "Object", "description": "Object",
+                    "objectId": "2",
+                    "preview": {"type": "object", "overflow": true, "properties": [
+                        {"name": "a", "type": "number", "value": "1"},
+                        {"name": "s", "type": "string", "value": "x"}
+                    ]}
+                })),
+                "{a: 1, s: \"x\", …}"
+            );
+        }
+
+        #[test]
+        fn only_scopes_with_a_handle_are_listed_and_closures_are_named() {
+            let scope = |kind: &str, name: Option<&str>, id: Option<&str>| cdp::Scope {
+                kind: kind.to_owned(),
+                object: object(serde_json::json!({"type": "object", "objectId": id})),
+                name: name.map(str::to_owned),
+                start_location: None,
+                end_location: None,
+            };
+            assert!(super::scope(&scope("local", None, None)).is_none());
+            let closure = super::scope(&scope("closure", Some("make"), Some("7")));
+            assert_eq!(
+                closure.as_ref().map(|s| s.name.as_str()),
+                Some("Closure: make")
+            );
+            assert_eq!(closure.map(|s| s.kind), Some(rd::ScopeKind::Closure));
+            let with = super::scope(&scope("with", None, Some("8")));
+            assert_eq!(with.map(|s| s.kind), Some(rd::ScopeKind::Block));
+        }
     }
 }
 
@@ -897,7 +1492,7 @@ mod cdp_backend {
 /// the script to the next stop after every command, and has no process.
 #[cfg(feature = "testing")]
 pub mod fake {
-    use super::{BoxFuture, Connection, DebugBackend, DebugConnector};
+    use super::{BoxFuture, Connection, DebugBackend, DebugConnector, Evaluation};
     use ferrule_run_debug::fake_debug::FakeDebug;
     use ferrule_run_debug::{DebugCommand, DebugError, DebugEvent};
     use std::sync::{Arc, Mutex};
@@ -982,6 +1577,49 @@ pub mod fake {
                 .collect();
             self.send(states);
             Box::pin(async { Ok(()) })
+        }
+
+        fn variables(
+            &self,
+            reference: &str,
+            start: usize,
+            count: usize,
+        ) -> BoxFuture<'_, Result<ferrule_run_debug::VariablesPage, DebugError>> {
+            let reference = reference.to_owned();
+            Box::pin(async move {
+                self.program
+                    .lock()
+                    .map_err(|_| DebugError::Backend("fake debugger poisoned".into()))?
+                    .variables(&reference, start, count)
+            })
+        }
+
+        /// The scripted program has no interpreter: an expression is a
+        /// variable name that the script served as a child of any scope, a
+        /// number literal, or `throw <text>`.
+        fn evaluate(
+            &self,
+            _frame: &str,
+            expression: &str,
+        ) -> BoxFuture<'_, Result<Evaluation, DebugError>> {
+            let expression = expression.trim().to_owned();
+            Box::pin(async move {
+                if let Some(text) = expression.strip_prefix("throw ") {
+                    return Ok(Evaluation::Thrown(text.to_owned()));
+                }
+                if expression.parse::<f64>().is_ok() {
+                    return Ok(Evaluation::Value(ferrule_run_debug::Variable {
+                        name: String::new(),
+                        value: expression,
+                        type_name: "number".to_owned(),
+                        variables_ref: None,
+                        evaluate_name: None,
+                    }));
+                }
+                Ok(Evaluation::Thrown(format!(
+                    "ReferenceError: {expression} is not defined"
+                )))
+            })
         }
 
         fn close(&self) -> BoxFuture<'_, ()> {
@@ -1106,6 +1744,7 @@ mod tests {
             reason,
             frames,
             selected,
+            ..
         }) = to_ipc(&paused)
         else {
             panic!("expected paused");

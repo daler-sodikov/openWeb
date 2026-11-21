@@ -21,16 +21,17 @@ pub use events::{
 use ferrule_core::{Session, SessionConfig};
 use ferrule_ipc::{
     AppInfo, BreakpointInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView,
-    CompletionDetails, CompletionList, DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit,
-    DocumentReload, DocumentReplace, EditorSelection, FileProblems, FindResults, FoldRanges,
-    FrontendReadyReport, GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode,
-    GitLineChanges, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
-    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
-    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
-    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TraceSample, UsageResults, WorkspaceEditResult,
+    CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
+    DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
+    EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
+    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStatus,
+    Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
+    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
+    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
+    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
+    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
+    UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -960,6 +961,69 @@ async fn debug_pause(session: SessionState<'_>, id: u32) -> Result<(), IpcError>
     session.debug_pause(id).await
 }
 
+/// Selects a frame of the current stop and returns its scopes.
+#[tauri::command]
+#[specta::specta]
+async fn debug_select_frame(
+    session: SessionState<'_>,
+    id: u32,
+    frame: String,
+) -> Result<Vec<DebugScope>, IpcError> {
+    session.debug_select_frame(id, frame).await
+}
+
+/// Reads up to 100 children of a scope or variable.
+#[tauri::command]
+#[specta::specta]
+async fn debug_variables(
+    session: SessionState<'_>,
+    id: u32,
+    variables_ref: String,
+    start: u32,
+    count: u32,
+) -> Result<DebugVariablesPage, IpcError> {
+    session
+        .debug_variables(id, variables_ref, start, count)
+        .await
+}
+
+/// Evaluates an expression in a frame of the current stop (runs project
+/// code; an error it throws is part of the result).
+#[tauri::command]
+#[specta::specta]
+async fn debug_evaluate(
+    session: SessionState<'_>,
+    id: u32,
+    frame: String,
+    expression: String,
+) -> Result<DebugEvaluation, IpcError> {
+    session.debug_evaluate(id, frame, expression).await
+}
+
+/// The watch expressions with their values.
+#[tauri::command]
+#[specta::specta]
+async fn watches(session: SessionState<'_>) -> Result<Vec<DebugWatch>, IpcError> {
+    session.watches().await
+}
+
+/// Adds a watch expression.
+#[tauri::command]
+#[specta::specta]
+async fn add_watch(
+    session: SessionState<'_>,
+    expression: String,
+) -> Result<Vec<DebugWatch>, IpcError> {
+    session.add_watch(expression).await
+}
+
+/// Removes the watch at an index.
+#[tauri::command]
+#[specta::specta]
+async fn remove_watch(session: SessionState<'_>, index: u32) -> Result<Vec<DebugWatch>, IpcError> {
+    session.remove_watch(index).await
+}
+
 /// Ends a debug session and its process tree (the run tab stays).
 #[tauri::command]
 #[specta::specta]
@@ -1192,6 +1256,12 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             update_breakpoint,
             remove_breakpoint,
             remove_all_breakpoints,
+            debug_select_frame,
+            debug_variables,
+            debug_evaluate,
+            watches,
+            add_watch,
+            remove_watch,
             stop_run,
             close_run,
             rerun,
