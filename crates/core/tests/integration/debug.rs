@@ -15,12 +15,15 @@ use std::time::{Duration, Instant};
 use ferrule_core::fake_debug::FakeConnector;
 use ferrule_core::{EventSink, Session, SessionConfig, SessionEvent};
 use ferrule_ipc::{
-    DebugEvent, DebugEventKind, DebugPauseReason, IpcErrorKind, RunConfig, RunKind, StartDebug,
-    TerminalFrame, TerminalSize,
+    DebugEvaluation, DebugEvent, DebugEventKind, DebugFrame, DebugPauseReason, DebugScope,
+    DebugScopeKind, DebugVariable, IpcErrorKind, RunConfig, RunKind, StartDebug, TerminalFrame,
+    TerminalSize,
 };
 use ferrule_run_debug::fake::FakeRunBackend;
 use ferrule_run_debug::fake_debug::{FakeDebug, ScriptItem};
-use ferrule_run_debug::{DebugError, Frame, Location, PauseInfo, PauseReason};
+use ferrule_run_debug::{
+    DebugError, Frame, Location, PauseInfo, PauseReason, Scope, ScopeKind, Variable,
+};
 
 #[derive(Default)]
 struct Events(Mutex<Vec<SessionEvent>>);
@@ -628,4 +631,466 @@ async fn a_build_without_a_debugger_says_so() {
     let err = s.start_debug(config(&[], &[]), SIZE).await.unwrap_err();
     assert_eq!(err.kind, IpcErrorKind::Internal);
     assert!(s.runs().await.unwrap().is_empty(), "no run may start");
+}
+
+// ---- frames, variables, evaluate and watches (M5b-7) ----
+
+fn var(name: &str, value: &str, expandable: Option<&str>) -> Variable {
+    Variable {
+        name: name.to_owned(),
+        value: value.to_owned(),
+        type_name: "object".to_owned(),
+        variables_ref: expandable.map(str::to_owned),
+        evaluate_name: Some(name.to_owned()),
+    }
+}
+
+/// A program that stops once, in a frame with one scope: `local` has
+/// `obj` (expandable) and 250 numbers in `big`.
+fn inspected() -> FakeDebug {
+    let frame = |id: &str, scopes| Frame {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        location: Location {
+            path_or_script: "main.js".to_owned(),
+            line: 2,
+            column: 0,
+            generated: None,
+        },
+        is_library: false,
+        scopes,
+    };
+    let local = Scope {
+        kind: ScopeKind::Local,
+        name: "Local".to_owned(),
+        variables_ref: "local".to_owned(),
+    };
+    let global = Scope {
+        kind: ScopeKind::Global,
+        name: "Global".to_owned(),
+        variables_ref: "global".to_owned(),
+    };
+    let mut info = PauseInfo::new(
+        PauseReason::Entry,
+        vec![frame("inner", vec![local]), frame("outer", vec![global])],
+    );
+    info.selected_frame = 0;
+    FakeDebug::new(vec![ScriptItem::Stop(info), ScriptItem::Exit(Some(0))])
+        .with_children(
+            "local",
+            vec![var("obj", "{a: 1}", Some("obj")), var("big", "Array(250)", Some("big"))],
+        )
+        .with_children("global", vec![var("process", "process", None)])
+        // A cycle: `obj.self` is `obj`.
+        .with_children(
+            "obj",
+            vec![var("a", "1", None), var("self", "{a: 1, self: …}", Some("obj"))],
+        )
+        .with_children(
+            "big",
+            (0..250).map(|i| var(&i.to_string(), &i.to_string(), None)).collect(),
+        )
+}
+
+async fn open_inspected(dir: &Path) -> (Arc<Session>, Arc<Events>, u32) {
+    let connector =
+        Arc::new(FakeConnector::new(inspected)) as Arc<dyn ferrule_core::DebugConnector>;
+    let (s, events) = open_with(
+        dir,
+        Arc::new(FakeRunBackend),
+        Some(connector),
+        "console.log('hi');\n",
+    )
+    .await;
+    s.trust_project().await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,2)"]).await;
+    (s, events, session)
+}
+
+fn value(evaluation: &DebugEvaluation) -> &DebugVariable {
+    match evaluation {
+        DebugEvaluation::Value { variable } => variable,
+        DebugEvaluation::Error { message } => panic!("expected a value, got error {message}"),
+    }
+}
+
+fn error(evaluation: &DebugEvaluation) -> &str {
+    match evaluation {
+        DebugEvaluation::Error { message } => message,
+        DebugEvaluation::Value { variable } => panic!("expected an error, got {variable:?}"),
+    }
+}
+
+#[tokio::test]
+async fn frames_have_scopes_and_variables_come_in_pages_of_100() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _events, session) = open_inspected(dir.path()).await;
+
+    let scopes = s.debug_select_frame(session, "inner".into()).await.unwrap();
+    assert_eq!(scopes.len(), 1);
+    assert_eq!(scopes[0].kind, DebugScopeKind::Local);
+    let outer = s.debug_select_frame(session, "outer".into()).await.unwrap();
+    assert_eq!(outer[0].kind, DebugScopeKind::Global);
+    assert_eq!(
+        s.debug_select_frame(session, "nope".into())
+            .await
+            .unwrap_err()
+            .kind,
+        IpcErrorKind::NotFound
+    );
+
+    let local = s
+        .debug_variables(session, scopes[0].variables_ref.clone(), 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(local.total, 2);
+    assert_eq!(local.variables[0].name, "obj");
+
+    // Lazy and cycle safe: each expansion is one request and one level.
+    let mut reference = "obj".to_owned();
+    for _ in 0..3 {
+        let page = s.debug_variables(session, reference, 0, 100).await.unwrap();
+        assert_eq!(page.total, 2);
+        reference = page.variables[1].variables_ref.clone().unwrap();
+    }
+
+    let first = s
+        .debug_variables(session, "big".into(), 0, 100_000)
+        .await
+        .unwrap();
+    assert_eq!(first.variables.len(), 100, "a page is at most 100");
+    assert_eq!(first.total, 250);
+    let tail = s
+        .debug_variables(session, "big".into(), 200, 100)
+        .await
+        .unwrap();
+    assert_eq!(tail.variables.len(), 50);
+    assert_eq!(tail.variables[0].name, "200");
+    let past = s
+        .debug_variables(session, "big".into(), 900, 100)
+        .await
+        .unwrap();
+    assert!(past.variables.is_empty());
+
+    assert_eq!(
+        s.debug_variables(session, "stale".into(), 0, 10)
+            .await
+            .unwrap_err()
+            .kind,
+        IpcErrorKind::Io,
+        "a reference the debugger does not know is an error"
+    );
+    assert_eq!(
+        s.debug_variables(99, "big".into(), 0, 10)
+            .await
+            .unwrap_err()
+            .kind,
+        IpcErrorKind::NotFound
+    );
+
+    s.stop_debug(session).await.unwrap();
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+}
+
+#[tokio::test]
+async fn evaluate_and_watches_report_errors_as_text() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events, session) = open_inspected(dir.path()).await;
+
+    let ok = s
+        .debug_evaluate(session, "inner".into(), "42".into())
+        .await
+        .unwrap();
+    assert_eq!(value(&ok).value, "42");
+    let thrown = s
+        .debug_evaluate(session, "inner".into(), "throw boom".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        error(&thrown),
+        "boom",
+        "a thrown error is a result, not an IPC error"
+    );
+
+    assert!(s.watches().await.unwrap().is_empty());
+    assert_eq!(
+        s.add_watch("   ".into()).await.unwrap_err().kind,
+        IpcErrorKind::InvalidArgument
+    );
+    let list = s.add_watch("7".into()).await.unwrap();
+    assert_eq!(value(list[0].result.as_ref().unwrap()).value, "7");
+    let list = s.add_watch("throw bad".into()).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(error(list[1].result.as_ref().unwrap()), "bad");
+    assert_eq!(
+        s.remove_watch(5).await.unwrap_err().kind,
+        IpcErrorKind::NotFound
+    );
+    let list = s.remove_watch(0).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].expression, "throw bad");
+
+    // A resumed program cannot be inspected; the watches keep their last values.
+    s.debug_resume(session).await.unwrap();
+    wait_for(
+        &events,
+        session,
+        &[
+            "started",
+            "paused(entry,2)",
+            "resumed",
+            "ended(stopped=false)",
+        ],
+    )
+    .await;
+    assert_eq!(
+        s.debug_evaluate(session, "inner".into(), "1".into())
+            .await
+            .unwrap_err()
+            .kind,
+        IpcErrorKind::Conflict,
+        "the session is over"
+    );
+    let list = s.watches().await.unwrap();
+    assert_eq!(error(list[0].result.as_ref().unwrap()), "bad");
+
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+}
+
+/// The last `Paused` event of a session.
+fn last_pause(events: &Events, session: u32) -> (Vec<DebugFrame>, Vec<ferrule_ipc::DebugWatch>) {
+    events
+        .debug(session)
+        .into_iter()
+        .rev()
+        .find_map(|d| match d.event {
+            DebugEventKind::Paused {
+                frames, watches, ..
+            } => Some((frames, watches)),
+            _ => None,
+        })
+        .expect("a pause")
+}
+
+const INSPECTED: &str = "function make(n) {\n\
+  const counter = n * 2;\n\
+  return function inner(x) {\n\
+    const local = { a: 1, nested: { deep: \"yes\" }, list: [10, 20, 30] };\n\
+    const cyc = { name: \"cyc\" };\n\
+    cyc.self = cyc;\n\
+    const big = Array.from({ length: 250 }, (_, i) => i);\n\
+    debugger;\n\
+    return local.a + counter + x + big.length;\n\
+  };\n\
+}\n\
+make(3)(4);\n\
+console.log(\"done\");\n";
+
+fn find<'a>(variables: &'a [DebugVariable], name: &str) -> &'a DebugVariable {
+    variables
+        .iter()
+        .find(|v| v.name == name)
+        .unwrap_or_else(|| panic!("no variable {name} in {variables:?}"))
+}
+
+#[tokio::test]
+async fn real_node_variables_expand_lazily_and_evaluate_uses_the_chosen_frame() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open_real(dir.path(), INSPECTED).await;
+    s.trust_project().await.unwrap();
+    let (session, run) = match s.start_debug(config(&[], &[]), SIZE).await.unwrap() {
+        StartDebug::Started { session, run } => (session, run.id),
+        other => panic!("expected a started session, got {other:?}"),
+    };
+    wait_for(&events, session, &["started", "paused(entry,11)"]).await;
+
+    // A watch added at the first line fails there (`counter` is not in
+    // scope) and is evaluated again by Rust at the next stop.
+    let list = s.add_watch("counter".into()).await.unwrap();
+    assert!(error(list[0].result.as_ref().unwrap()).contains("ReferenceError"));
+    let list = s.add_watch("nope.x".into()).await.unwrap();
+    assert!(error(list[1].result.as_ref().unwrap()).contains("ReferenceError"));
+
+    s.debug_resume(session).await.unwrap();
+    wait_until(&events, session, "the debugger statement", |k| {
+        k.last()
+            .is_some_and(|l| l.starts_with("paused(breakpoint,"))
+    })
+    .await;
+    let (frames, watches) = last_pause(&events, session);
+    assert_eq!(frames[0].name, "inner");
+    assert_eq!(
+        value(watches[0].result.as_ref().unwrap()).value,
+        "6",
+        "{watches:?}"
+    );
+    assert!(error(watches[1].result.as_ref().unwrap()).contains("ReferenceError"));
+
+    // Scopes: names and handles only; the contents are fetched on demand.
+    let scopes: Vec<DebugScope> = s
+        .debug_select_frame(session, frames[0].id.clone())
+        .await
+        .unwrap();
+    let local = scopes
+        .iter()
+        .find(|s| s.kind == DebugScopeKind::Local)
+        .unwrap();
+    let closure = scopes
+        .iter()
+        .find(|s| s.kind == DebugScopeKind::Closure)
+        .unwrap();
+    assert!(scopes.iter().any(|s| s.kind == DebugScopeKind::Global));
+
+    let page = s
+        .debug_variables(session, local.variables_ref.clone(), 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(find(&page.variables, "x").value, "4");
+    assert_eq!(
+        find(&page.variables, "x").evaluate_name.as_deref(),
+        Some("x")
+    );
+    let object = find(&page.variables, "local");
+    assert!(object.value.starts_with("{a: 1"), "{}", object.value);
+    let object_ref = object.variables_ref.clone().expect("an object expands");
+    assert!(find(&page.variables, "x").variables_ref.is_none());
+
+    let inner = s
+        .debug_variables(session, object_ref, 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(find(&inner.variables, "a").value, "1");
+    let nested = find(&inner.variables, "nested")
+        .variables_ref
+        .clone()
+        .unwrap();
+    let deep = s.debug_variables(session, nested, 0, 100).await.unwrap();
+    assert_eq!(find(&deep.variables, "deep").value, "\"yes\"");
+    let list_ref = find(&inner.variables, "list")
+        .variables_ref
+        .clone()
+        .unwrap();
+    assert_eq!(find(&inner.variables, "list").value, "Array(3)");
+    let list = s.debug_variables(session, list_ref, 0, 100).await.unwrap();
+    assert_eq!(
+        list.variables
+            .iter()
+            .map(|v| v.value.as_str())
+            .take(3)
+            .collect::<Vec<_>>(),
+        ["10", "20", "30"]
+    );
+
+    // A cycle is only as deep as it is expanded.
+    let cyc = find(&page.variables, "cyc").variables_ref.clone().unwrap();
+    let mut reference = cyc;
+    for _ in 0..3 {
+        let children = s.debug_variables(session, reference, 0, 100).await.unwrap();
+        assert_eq!(find(&children.variables, "name").value, "\"cyc\"");
+        reference = find(&children.variables, "self")
+            .variables_ref
+            .clone()
+            .unwrap();
+    }
+
+    // 250 elements: pages of 100, the tail has the rest and `length`.
+    let big = find(&page.variables, "big").variables_ref.clone().unwrap();
+    let first = s
+        .debug_variables(session, big.clone(), 0, 100_000)
+        .await
+        .unwrap();
+    assert_eq!(first.variables.len(), 100);
+    assert!(first.total >= 250);
+    assert_eq!(first.variables[99].name, "99");
+    let tail = s.debug_variables(session, big, 200, 100).await.unwrap();
+    assert_eq!(tail.variables[0].value, "200");
+
+    // The closure scope holds `counter`.
+    let closed = s
+        .debug_variables(session, closure.variables_ref.clone(), 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(find(&closed.variables, "counter").value, "6");
+
+    // Evaluate in the chosen frame: `counter` exists in `inner`, not in the caller.
+    let here = s
+        .debug_evaluate(session, frames[0].id.clone(), "typeof counter".into())
+        .await
+        .unwrap();
+    assert_eq!(value(&here).value, "\"number\"");
+    let sum = s
+        .debug_evaluate(
+            session,
+            frames[0].id.clone(),
+            "local.a + counter + x".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(value(&sum).value, "11");
+    let caller = frames.get(1).expect("a caller frame");
+    s.debug_select_frame(session, caller.id.clone())
+        .await
+        .unwrap();
+    let there = s
+        .debug_evaluate(session, caller.id.clone(), "typeof counter".into())
+        .await
+        .unwrap();
+    assert_eq!(value(&there).value, "\"undefined\"");
+    let object = s
+        .debug_evaluate(session, frames[0].id.clone(), "({ k: [1, 2] })".into())
+        .await
+        .unwrap();
+    let expandable = value(&object)
+        .variables_ref
+        .clone()
+        .expect("an object result expands");
+    let kids = s
+        .debug_variables(session, expandable, 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(find(&kids.variables, "k").value, "Array(2)");
+
+    // A throwing expression and a throwing watch: text, not an IPC error.
+    let thrown = s
+        .debug_evaluate(
+            session,
+            frames[0].id.clone(),
+            "(() => { throw new Error('boom'); })()".into(),
+        )
+        .await
+        .unwrap();
+    assert!(error(&thrown).contains("boom"), "{thrown:?}");
+    let list = s.watches().await.unwrap();
+    assert!(error(list[1].result.as_ref().unwrap()).contains("ReferenceError"));
+
+    // Resuming ends the stop: its handles are no longer served.
+    s.debug_resume(session).await.unwrap();
+    wait_until(&events, session, "the end", |k| {
+        k.last().is_some_and(|l| l == "ended(stopped=false)")
+    })
+    .await;
+    assert_eq!(
+        s.debug_variables(session, local.variables_ref.clone(), 0, 10)
+            .await
+            .unwrap_err()
+            .kind,
+        IpcErrorKind::Conflict,
+        "an ended session serves nothing"
+    );
+    wait_output(&events, run, "done").await;
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
 }

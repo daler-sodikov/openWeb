@@ -1689,6 +1689,8 @@ pub enum DebugEventKind {
         frames: Vec<DebugFrame>,
         /// Index into `frames`.
         selected: u32,
+        /// The watch expressions evaluated in the innermost frame.
+        watches: Vec<DebugWatch>,
     },
     /// The program runs again (also after a step).
     Resumed,
@@ -1703,6 +1705,87 @@ pub enum DebugEventKind {
         /// not attach; the view shows it. `None` for a normal end.
         message: Option<String>,
     },
+}
+
+/// The kind of a scope of a stack frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DebugScopeKind {
+    /// Function locals.
+    Local,
+    /// Variables closed over.
+    Closure,
+    /// A block.
+    Block,
+    /// A module's top level.
+    Module,
+    /// The global object.
+    Global,
+}
+
+/// A scope of a frame; its variables are read with `debug_variables`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugScope {
+    /// The kind.
+    pub kind: DebugScopeKind,
+    /// A display name.
+    pub name: String,
+    /// The handle to pass to `debug_variables`.
+    pub variables_ref: String,
+}
+
+/// A variable or a value, as a short preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugVariable {
+    /// The name or index.
+    pub name: String,
+    /// A preview of the value (cut to a fixed length).
+    pub value: String,
+    /// The type, for display.
+    pub type_name: String,
+    /// Present when the value can be expanded: pass it to `debug_variables`.
+    pub variables_ref: Option<String>,
+    /// An expression that reads the value again, for "add to watches".
+    pub evaluate_name: Option<String>,
+}
+
+/// One page of the children of a scope or variable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugVariablesPage {
+    /// The children in the asked range (at most 100).
+    pub variables: Vec<DebugVariable>,
+    /// How many children there are in all.
+    pub total: u32,
+}
+
+/// The result of evaluating an expression in the debuggee. An error thrown
+/// by the expression is a result, not an IPC error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum DebugEvaluation {
+    /// The value.
+    Value {
+        /// The value as a variable (expandable when it is an object).
+        variable: DebugVariable,
+    },
+    /// The expression threw, or could not be evaluated.
+    Error {
+        /// The error's text.
+        message: String,
+    },
+}
+
+/// A watch expression with its last value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugWatch {
+    /// The expression.
+    pub expression: String,
+    /// Its value at the last stop; `None` before the first one.
+    pub result: Option<DebugEvaluation>,
 }
 
 /// An event of a debug session (`debug-event`). `seq` grows by one per event
