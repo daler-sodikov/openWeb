@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5b-6: breakpoints in the core)
+
+- Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,
+  log message, enabled), `remove_breakpoint` and `remove_all_breakpoints`, and
+  a `BreakpointsChanged` debug event (project-wide, `session` 0 with its own
+  `seq`). They work without a session; each breakpoint says whether it is
+  verified and why not.
+- Breakpoints are stored per project in Ferrule's data folder
+  (`projects/<hash>.breakpoints.json`), survive closing and reopening the
+  project, and follow edits (typing, Enter, deleting lines, undo and redo, and
+  refactorings of files that are not open).
+- A running session gets the breakpoints when it attaches and whenever they
+  change. Conditions reach the debugger; a log point prints into the run
+  output without stopping the program. A breakpoint in a TypeScript file is
+  set through the source map (`.js.map` next to the compiled file or an
+  inline map), also for a script that loads later: it stays unverified until
+  the script loads, and stops the first time its code runs.
+
 ### Added (M5b-5: debug session lifecycle, groundwork for the debugger)
 
 - Commands `start_debug`, `debug_resume`, `debug_step_over`,

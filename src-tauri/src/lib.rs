@@ -20,17 +20,17 @@ pub use events::{
 
 use ferrule_core::{Session, SessionConfig};
 use ferrule_ipc::{
-    AppInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView, CompletionDetails,
-    CompletionList, DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload,
-    DocumentReplace, EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport,
-    GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges,
-    GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
-    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
-    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
-    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
-    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
-    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
-    UsageResults, WorkspaceEditResult,
+    AppInfo, BreakpointInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView,
+    CompletionDetails, CompletionList, DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit,
+    DocumentReload, DocumentReplace, EditorSelection, FileProblems, FindResults, FoldRanges,
+    FrontendReadyReport, GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode,
+    GitLineChanges, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
+    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
+    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
+    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
+    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
+    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
+    TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -967,6 +967,54 @@ async fn stop_debug(session: SessionState<'_>, id: u32) -> Result<(), IpcError> 
     session.stop_debug(id).await
 }
 
+/// Every breakpoint of the project with its state (works without a
+/// session).
+#[tauri::command]
+#[specta::specta]
+async fn breakpoints(session: SessionState<'_>) -> Result<Vec<BreakpointInfo>, IpcError> {
+    session.breakpoints().await
+}
+
+/// Adds a breakpoint on a line, or removes the one there (`None`).
+#[tauri::command]
+#[specta::specta]
+async fn toggle_breakpoint(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BreakpointInfo>, IpcError> {
+    session.toggle_breakpoint(path, line).await
+}
+
+/// Changes a breakpoint's condition, log message and enabled flag.
+#[tauri::command]
+#[specta::specta]
+async fn update_breakpoint(
+    session: SessionState<'_>,
+    id: u32,
+    condition: Option<String>,
+    log_message: Option<String>,
+    enabled: bool,
+) -> Result<BreakpointInfo, IpcError> {
+    session
+        .update_breakpoint(id, condition, log_message, enabled)
+        .await
+}
+
+/// Removes one breakpoint.
+#[tauri::command]
+#[specta::specta]
+async fn remove_breakpoint(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.remove_breakpoint(id).await
+}
+
+/// Removes every breakpoint.
+#[tauri::command]
+#[specta::specta]
+async fn remove_all_breakpoints(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.remove_all_breakpoints().await
+}
+
 /// Stops a run's processes (its output stays).
 #[tauri::command]
 #[specta::specta]
@@ -1139,6 +1187,11 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             debug_step_out,
             debug_pause,
             stop_debug,
+            breakpoints,
+            toggle_breakpoint,
+            update_breakpoint,
+            remove_breakpoint,
+            remove_all_breakpoints,
             stop_run,
             close_run,
             rerun,

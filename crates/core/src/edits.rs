@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ferrule_buffer::{Document, LinePos, Rope, offset_of};
+use ferrule_buffer::{Document, LinePos, LspChange, Rope, offset_of};
 use ferrule_ipc as ipc;
 use ferrule_lsp_client::lsp_types::{
     self as lsp, DocumentChangeOperation, DocumentChanges, OneOf, TextDocumentEdit, WorkspaceEdit,
@@ -216,7 +216,10 @@ pub(crate) fn apply(
             Ok(Some(doc)) => {
                 open_edits(&doc, &file, expect).map(|edits| open_documents.push(edits))
             }
-            Ok(None) => write_closed(&file, expect).map(|()| files_written.push(display.clone())),
+            Ok(None) => write_closed(&file, expect).map(|()| {
+                follow_breakpoints(session, &display, &file.edits);
+                files_written.push(display.clone());
+            }),
             Err(error) => Err(error.message),
         };
         if let Err(reason) = outcome {
@@ -227,6 +230,36 @@ pub(crate) fn apply(
         open_documents,
         files_written,
         skipped,
+    }
+}
+
+/// Moves the breakpoints of a file that was rewritten on disk the way its
+/// edits moved the lines (an open document gets the same through the view's
+/// own edit), and gives a running debugger the file again.
+fn follow_breakpoints(session: &Session, path: &str, edits: &[lsp::TextEdit]) {
+    // The edits do not overlap, and positions are those before all of them,
+    // so applying them from the bottom keeps the earlier ones valid.
+    let mut sorted: Vec<&lsp::TextEdit> = edits.iter().collect();
+    sorted.sort_by_key(|e| (e.range.start.line, e.range.start.character));
+    let changes: Vec<LspChange> = sorted
+        .into_iter()
+        .rev()
+        .map(|e| LspChange {
+            start: LinePos::new(
+                e.range.start.line as usize,
+                e.range.start.character as usize,
+            ),
+            end: LinePos::new(e.range.end.line as usize, e.range.end.character as usize),
+            text: e.new_text.clone(),
+        })
+        .collect();
+    if !session.breakpoints_follow_edits(path, &changes) {
+        return;
+    }
+    if let (Ok(session), Ok(runtime)) = (session.self_arc(), tokio::runtime::Handle::try_current())
+    {
+        let path = path.to_owned();
+        runtime.spawn(async move { session.push_breakpoints(&path).await });
     }
 }
 
@@ -270,6 +303,30 @@ mod tests {
             range: lsp::Range::new(lsp::Position::new(sl, sc), lsp::Position::new(el, ec)),
             new_text: text.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_rewritten_closed_file_moves_its_breakpoints_from_the_bottom_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("p");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("a.ts"), "0\n1\n2\n3\n4\n").unwrap();
+        let session =
+            Session::new(dir.path().join("data"), Arc::new(crate::events::NoEvents)).unwrap();
+        session
+            .open_project(project.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        session.toggle_breakpoint("a.ts".into(), 3).await.unwrap();
+        // Positions are those of the file before any edit: delete line 1,
+        // then add two lines at the top. Line 3 ends up on line 4.
+        follow_breakpoints(
+            &session,
+            "a.ts",
+            &[edit(0, 0, 0, 0, "x\ny\n"), edit(1, 0, 2, 0, "")],
+        );
+        let all = session.breakpoints().await.unwrap();
+        assert_eq!(all.iter().map(|b| b.line).collect::<Vec<_>>(), [4]);
     }
 
     #[test]

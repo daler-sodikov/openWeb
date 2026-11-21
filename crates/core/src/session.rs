@@ -743,7 +743,8 @@ impl Session {
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
         let trace = self.trace.clone();
-        let status = blocking(move || {
+        let session = self.clone();
+        let (status, moved) = blocking(move || {
             let _span = tracing::debug_span!("apply_changes", doc = doc_id.0).entered();
             let started = Instant::now();
             let txs: Vec<Transaction> = transactions
@@ -766,12 +767,16 @@ impl Session {
             if let Some(lsp) = &lsp {
                 lsp.sync(&h, &mut state, &outcome.lsp_changes);
             }
+            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
             if let Some(trace) = &trace {
                 trace.record("rust.apply_changes", started.elapsed());
             }
-            Ok(state.status())
+            Ok((state.status(), moved))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         self.schedule_autosave(handle);
         Ok(status)
     }
@@ -803,7 +808,8 @@ impl Session {
         let handle = self.doc(doc_id)?;
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
-        let update = blocking(move || {
+        let session = self.clone();
+        let (update, moved) = blocking(move || {
             let mut state = h.lock()?;
             let outcome = if undo {
                 state.doc.undo(version)
@@ -812,7 +818,7 @@ impl Session {
             }
             .map_err(buffer_error)?;
             let Some(outcome) = outcome else {
-                return Ok(None);
+                return Ok((None, false));
             };
             if let Some(syntax) = &mut state.syntax {
                 syntax.edit(&outcome.byte_edits);
@@ -820,17 +826,24 @@ impl Session {
             if let Some(lsp) = &lsp {
                 lsp.sync(&h, &mut state, &outcome.lsp_changes);
             }
-            Ok(Some(ipc::RemoteUpdate {
-                updates: outcome
-                    .updates
-                    .iter()
-                    .map(|edits| edits.iter().map(edit_to_ipc).collect())
-                    .collect(),
-                selection: selection_to_ipc(&outcome.selection),
-                status: state.status(),
-            }))
+            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            Ok((
+                Some(ipc::RemoteUpdate {
+                    updates: outcome
+                        .updates
+                        .iter()
+                        .map(|edits| edits.iter().map(edit_to_ipc).collect())
+                        .collect(),
+                    selection: selection_to_ipc(&outcome.selection),
+                    status: state.status(),
+                }),
+                moved,
+            ))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         if update.is_some() {
             self.schedule_autosave(handle);
         }
