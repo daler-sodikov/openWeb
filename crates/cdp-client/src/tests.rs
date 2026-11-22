@@ -294,6 +294,46 @@ async fn an_event_flood_is_delivered_completely_and_in_order() -> TestResult {
     Ok(())
 }
 
+/// The deadlock behind the real-Node flake (B-T15): `Debugger.enable` makes
+/// Node send hundreds of `scriptParsed` events before its answer. A caller
+/// that waits for the answer before reading events must still get it, however
+/// many events come first.
+#[tokio::test]
+async fn a_call_is_answered_even_if_more_events_than_the_buffer_precede_the_answer() -> TestResult {
+    const COUNT: u32 = 2_000;
+    let server = FakeCdpServer::start(|request| {
+        if request["method"] == "Enable" {
+            vec![
+                Reply::Flood {
+                    method: "Debugger.scriptParsed".into(),
+                    count: COUNT,
+                },
+                Reply::Result(json!({ "debuggerId": "d" })),
+            ]
+        } else {
+            echo(request)
+        }
+    })
+    .await?;
+    let (client, mut events) = connect(&server).await?;
+    // Nobody reads `events` while the call is in flight.
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        client.call::<_, Value>("Enable", ()),
+    )
+    .await
+    .map_err(|_| "the answer never arrived: events blocked the socket")??;
+    assert_eq!(answer, json!({ "debuggerId": "d" }));
+    // The events were kept, complete and in order.
+    for expected in 0..COUNT {
+        match next(&mut events).await? {
+            CdpEvent::Event { params, .. } => assert_eq!(params["n"], expected),
+            other => return Err(format!("unexpected {other:?}").into()),
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn malformed_and_unknown_messages_are_ignored() -> TestResult {
     let server = FakeCdpServer::start(|request| {
