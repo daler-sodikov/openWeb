@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T17: breakpoints follow every edit)
+
+- Pressing Enter above a breakpoint moved the text but not the breakpoint. All
+  edits that change a document's lines now go through one hook
+  (`text_changed` in `ferrule-core`): typing and every view edit (multi-line
+  paste, delete, move and duplicate line, several carets, replace all in the
+  editor, formatting), Enter, undo and redo, and the edits a save makes
+  (EditorConfig). Replace in Files on a file that is not open moves its stored
+  breakpoints too. Reloading a file that changed on disk keeps them where they
+  are, as designed.
+
 ### Added (M5b-6: breakpoints in the core)
 
 - Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,

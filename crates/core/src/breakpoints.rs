@@ -308,6 +308,32 @@ fn line_change(change: &LspChange) -> (u32, u32, u32) {
     }
 }
 
+/// The changes `edits` make to `text`, as positions: `(from, to, insert)` in
+/// UTF-16 offsets of the original text, sorted and not overlapping. They come
+/// bottom-up, so each position is still valid when the changes before it
+/// have been applied (what [`Breakpoints::on_edits`] expects).
+pub(crate) fn changes_for_offset_edits(
+    text: &str,
+    edits: &[(usize, usize, &str)],
+) -> Vec<LspChange> {
+    let rope = ferrule_buffer::Rope::from_str(text);
+    let position = |offset: usize| {
+        let at = rope.utf16_cu_to_char(offset.min(rope.len_utf16_cu()));
+        let line = rope.char_to_line(at);
+        let start = rope.char_to_utf16_cu(rope.line_to_char(line));
+        ferrule_buffer::LinePos::new(line, rope.char_to_utf16_cu(at) - start)
+    };
+    edits
+        .iter()
+        .rev()
+        .map(|(from, to, insert)| LspChange {
+            start: position(*from),
+            end: position(*to),
+            text: (*insert).to_owned(),
+        })
+        .collect()
+}
+
 /// The condition the debugger gets: the user's condition, the log point's
 /// printing (which is never true), or both (print only when the condition
 /// holds).
@@ -992,6 +1018,26 @@ mod tests {
         let only_log = condition_for(&bp).unwrap();
         assert!(only_log.contains("console.log"), "{only_log}");
         assert!(only_log.ends_with("return false})()"), "{only_log}");
+    }
+
+    #[test]
+    fn offset_edits_become_bottom_up_changes() {
+        let text = "a\nbb\nccc\n";
+        let changes = changes_for_offset_edits(text, &[(0, 0, "x\ny\n"), (5, 7, "")]);
+        assert_eq!(changes.len(), 2);
+        // The later edit first: `cc` at line 2, columns 0..2.
+        assert_eq!(
+            (
+                changes[0].start.line,
+                changes[0].start.character,
+                changes[0].end.character
+            ),
+            (2, 0, 2)
+        );
+        assert_eq!(
+            (changes[1].start.line, changes[1].text.as_str()),
+            (0, "x\ny\n")
+        );
     }
 
     #[test]

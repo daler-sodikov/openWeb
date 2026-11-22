@@ -256,7 +256,8 @@ impl Session {
             ));
         }
         let open = self.open_texts()?;
-        blocking(move || {
+        let (result, moved) = blocking(move || {
+            let mut moved: Vec<String> = Vec::new();
             let paths: Vec<(String, u64)> = {
                 let guard = runtime
                     .index
@@ -308,6 +309,16 @@ impl Session {
                 let bytes = ferrule_vfs::encode(&new_text, file.line_ending, file.bom);
                 ferrule_vfs::write_atomic(&abs, &bytes)
                     .map_err(|e| vfs_error(ferrule_vfs::VfsError::Io(e)))?;
+                // The file has no document, so its stored breakpoints follow
+                // the replacement here (an open one does through the view's edit).
+                let offsets: Vec<(usize, usize, &str)> = edits
+                    .iter()
+                    .map(|e| (e.from, e.to, e.insert.as_str()))
+                    .collect();
+                let changes = crate::breakpoints::changes_for_offset_edits(&file.text, &offsets);
+                if runtime.debug.breakpoints.on_edits(&path, &changes) {
+                    moved.push(path.clone());
+                }
                 result.files_written += 1;
                 result.replacements += to_u32(edits.len());
             }
@@ -317,9 +328,13 @@ impl Session {
                 replacements = result.replacements,
                 "replace in files"
             );
-            Ok(result)
+            Ok((result, moved))
         })
-        .await
+        .await?;
+        for path in moved {
+            self.push_breakpoints(&path).await;
+        }
+        Ok(result)
     }
 
     fn generation_handle(&self) -> Arc<std::sync::atomic::AtomicU64> {
