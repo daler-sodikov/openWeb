@@ -36,10 +36,18 @@ fn free_port() -> Result<u16, std::io::Error> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-async fn next(events: &mut CdpEvents) -> Result<CdpEvent, Box<dyn std::error::Error>> {
-    tokio::time::timeout(Duration::from_secs(15), events.recv())
-        .await?
-        .ok_or_else(|| "event stream ended".into())
+/// Names what a failed step was waiting for, so a timeout on a slow runner
+/// says where it stopped.
+fn waiting<T, E: std::fmt::Display>(what: &str, result: Result<T, E>) -> Result<T, String> {
+    result.map_err(|e| format!("while waiting for {what}: {e}"))
+}
+
+async fn next(events: &mut CdpEvents, what: &str) -> Result<CdpEvent, Box<dyn std::error::Error>> {
+    let event = waiting(
+        what,
+        tokio::time::timeout(Duration::from_secs(15), events.recv()).await,
+    )?;
+    event.ok_or_else(|| format!("while waiting for {what}: the event stream ended").into())
 }
 
 #[tokio::test]
@@ -67,17 +75,35 @@ async fn debug_a_two_line_script_on_real_node() -> TestResult {
     let mut node = Node(child);
 
     let cancel = CancellationToken::new();
-    let url = discover(port, Duration::from_secs(15), &cancel).await?;
-    let (client, mut events) = CdpClient::connect(&url, cancel).await?;
+    let url = waiting(
+        "the inspector to listen (GET /json/list)",
+        discover(port, Duration::from_secs(15), &cancel).await,
+    )?;
+    let (client, mut events) = waiting(
+        "the WebSocket handshake",
+        CdpClient::connect(&url, cancel).await,
+    )?;
 
-    client.send(RuntimeEnable).await?;
-    let enabled = client.send(DebuggerEnable::default()).await?;
+    // No event is read while these calls wait: `Debugger.enable` makes Node
+    // send an event per loaded script before its answer (see the transport's
+    // backlog), so the answers must still arrive.
+    waiting("Runtime.enable", client.send(RuntimeEnable).await)?;
+    let enabled = waiting(
+        "Debugger.enable",
+        client.send(DebuggerEnable::default()).await,
+    )?;
     assert!(!enabled.debugger_id.is_empty());
-    client.send(RunIfWaitingForDebugger).await?;
+    waiting(
+        "Runtime.runIfWaitingForDebugger",
+        client.send(RunIfWaitingForDebugger).await,
+    )?;
 
     // Node stops on the first line of the script.
     let paused = loop {
-        match next(&mut events).await?.typed()? {
+        match next(&mut events, "Debugger.paused (break on start)")
+            .await?
+            .typed()?
+        {
             Some(Event::Paused(paused)) => break paused,
             _ => continue,
         }
@@ -85,12 +111,12 @@ async fn debug_a_two_line_script_on_real_node() -> TestResult {
     assert_eq!(paused.reason, "Break on start");
     assert!(!paused.call_frames.is_empty());
 
-    client.send(Resume::default()).await?;
+    waiting("Debugger.resume", client.send(Resume::default()).await)?;
     // The script runs to its end; Node then waits for the debugger to
     // disconnect, so the connection is closed from this side.
     client.close().await;
     loop {
-        if let CdpEvent::Closed { .. } = next(&mut events).await? {
+        if let CdpEvent::Closed { .. } = next(&mut events, "the connection to close").await? {
             break;
         }
     }
@@ -102,7 +128,7 @@ async fn debug_a_two_line_script_on_real_node() -> TestResult {
             break;
         }
         if Instant::now() > deadline {
-            return Err("node did not exit after the debugger disconnected".into());
+            return Err("while waiting for node to exit after the debugger disconnected".into());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

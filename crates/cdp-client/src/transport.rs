@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,10 +21,18 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time `close` waits for the connection task to finish.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
-/// Events buffered between the connection task and the consumer. When full,
-/// the task stops reading the socket, so a flooding debuggee is throttled by
-/// TCP rather than buffered without bound.
+/// Events buffered between the connection task and the consumer. When full
+/// and no call is waiting for its answer, the task stops reading the socket,
+/// so a flooding debuggee is throttled by TCP rather than buffered without
+/// bound.
 const EVENT_BUFFER: usize = 256;
+/// While a call waits for its answer the socket is read regardless, because
+/// the answer may sit behind any number of events (`Debugger.enable` makes
+/// Node send one `scriptParsed` per loaded script first) and a caller often
+/// awaits the answer before it reads events. The events wait in a backlog;
+/// past this many the connection is ended instead of growing further. A call
+/// lasts at most ten seconds, so this bounds the memory too.
+const BACKLOG_LIMIT: usize = 100_000;
 /// Calls queued for the connection task.
 const COMMAND_BUFFER: usize = 64;
 
@@ -229,6 +237,8 @@ async fn run(
 ) {
     let mut pending: HashMap<u64, oneshot::Sender<Result<Value, CdpError>>> = HashMap::new();
     let mut consumer_gone = false;
+    // Events not yet handed to the consumer, in arrival order.
+    let mut backlog: VecDeque<CdpEvent> = VecDeque::new();
 
     let (end_reason, fail_with) = loop {
         tokio::select! {
@@ -252,7 +262,21 @@ async fn run(
                     }
                 }
             },
-            message = ws.next() => match message {
+            // Hand the oldest event over as soon as the consumer has room.
+            permit = events.reserve(), if !backlog.is_empty() && !consumer_gone => match permit {
+                Ok(permit) => {
+                    if let Some(event) = backlog.pop_front() {
+                        permit.send(event);
+                    }
+                }
+                Err(_) => {
+                    consumer_gone = true;
+                    backlog.clear();
+                }
+            },
+            // Backpressure: with a full buffer and nobody waiting for an
+            // answer the socket is not read. Cancelling still wins.
+            message = ws.next(), if backlog.len() < EVENT_BUFFER || !pending.is_empty() => match message {
                 None => break ("the inspector closed the connection".to_string(), CdpError::Closed),
                 Some(Err(error)) => break (format!("socket error: {error}"), CdpError::Closed),
                 Some(Ok(Message::Close(_))) => {
@@ -263,14 +287,13 @@ async fn run(
                     if consumer_gone {
                         continue;
                     }
-                    // Backpressure: while the buffer is full the socket is
-                    // not read. Cancelling still wins.
-                    tokio::select! {
-                        () = cancel.cancelled() => {
-                            break ("cancelled".to_string(), CdpError::Cancelled);
-                        }
-                        sent = events.send(event) => consumer_gone = sent.is_err(),
+                    if backlog.len() >= BACKLOG_LIMIT {
+                        break (
+                            format!("more than {BACKLOG_LIMIT} events arrived while a call waited"),
+                            CdpError::Closed,
+                        );
                     }
+                    backlog.push_back(event);
                 }
                 // Pings are answered by the library; binary frames are not
                 // part of the inspector protocol.
@@ -286,6 +309,21 @@ async fn run(
     let _ = tokio::time::timeout(Duration::from_millis(200), ws.close(None)).await;
     drop(ws);
     let _ = finished.send(true);
+    // Events that arrived before the end come before it, unless the owner
+    // cancelled: then nobody wants them.
+    if !consumer_gone {
+        for event in backlog {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                sent = events.send(event) => {
+                    if sent.is_err() {
+                        consumer_gone = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if !consumer_gone {
         let _ = events.send(CdpEvent::Closed { reason: end_reason }).await;
     }
