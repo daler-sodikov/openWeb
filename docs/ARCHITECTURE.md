@@ -1199,15 +1199,37 @@ No debugger logic in TypeScript: the view sends commands and draws events.
   first, then runs, then the rest, with the M4 Windows rule: it waits until
   the debug tasks, the sockets and the processes have ended and reports
   what did not. `Ended` events are sent before the runtime is dropped.
-- **Test runners and child processes.** Only the process Ferrule starts is
-  attached. A test framework that runs tests in worker processes needs
-  options that keep the test in the debugged process. **Open question
-  (M5b-10):** which options, per framework and version. Candidates to
-  check, not yet confirmed here: Vitest `--inspectBrk` with
-  `--no-file-parallelism` and the `forks` pool, Jest `--runInBand`;
-  Playwright is checked only after those two work. M5b-10 verifies each
-  on the installed tool and records the evidence here; a framework or
-  version that fails the check is reported as unsupported.
+- **Test runners and child processes (checked in M5b-10).** Only the
+  process Ferrule starts, or the one process that runs the tests, is
+  attached. A test tool that runs tests in worker processes needs options
+  that keep the test in the debugged process. Each was run against the
+  installed tool with a CDP client that attached, sent
+  `Runtime.runIfWaitingForDebugger`, and listed which process parsed the
+  test file (Node 24.19.0, 2026-11):
+
+  | Tool (version)  | Command (shortened)                                                               | Result                                                                                                                                                                       |
+  | --------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Vitest 5.1.0    | `node vitest.mjs run <file> -t <name> --inspect-brk=127.0.0.1:<port>`             | Refused: `You cannot use --inspect-brk without "--no-file-parallelism"`.                                                                                                     |
+  | Vitest 5.1.0    | the same with `--no-file-parallelism`                                             | **Works.** The test file and the code under test are parsed in the inspected worker, which stops once at its start; the run passes (exit 0).                                 |
+  | Jest 30.5.2     | `node --inspect-brk=127.0.0.1:<port> jest.js <file> --runInBand` (two test files) | **Works.** The test file is parsed in the inspected process.                                                                                                                 |
+  | Jest 30.5.2     | the same without `--runInBand` (two test files)                                   | The test file is **not** parsed in the inspected process: Jest ran it in a worker. (With one test file Jest runs in band by itself, so that case proves nothing.)            |
+  | Playwright 1.64 | `node --inspect-brk=127.0.0.1:<port> cli.js test <file> --workers=1`              | Only the coordinator is inspected; the worker that runs the test inherits the option and fails with `Starting inspector on 127.0.0.1:<port> failed: address already in use`. |
+
+  What Ferrule runs: Vitest with `--inspect-brk=127.0.0.1:<port>
+--no-file-parallelism` appended to its arguments (Node's own flag would
+  stop only the coordinator); Jest with `--inspect-brk=127.0.0.1:<port>` as
+  a Node option and `--runInBand` appended. Jest's version is not checked
+  (`--runInBand` is old); Vitest must be 5 or newer, the version this was
+  verified on, and an older one is refused with the version in the message.
+  **Playwright is not supported:** its tests run in workers that no option
+  tried could attach to. A refusal happens before anything starts, so no run
+  and no session is left behind. Limits: the Vitest worker is one process
+  per test file, so a run with several files is debugged for its first file
+  only (the gutter runs one test); the stop at the worker's start is
+  reported as a breakpoint stop, because V8 labels it `other`.
+  Vitest's modules arrive wrapped, with negative start columns in
+  `scriptParsed` and `paused` (the CDP types read negatives as 0) and with
+  inline source maps, and frames show positions of that wrapped code.
   Auto-attaching to child processes (`NodeWorker`/`Target.setAutoAttach`)
   is a follow-up, not M5b.
 

@@ -729,10 +729,10 @@ merged. A slice does not start before the ones it needs are merged.
 
 **Open questions, answered inside the slice that needs them** (not guessed
 here): which Vitest/Jest/Playwright options keep a test in the debugged
-process for the installed versions (M5b-10; Jim reports Vitest 5 has
-`--inspectBrk` and `--no-file-parallelism` with `forks` as the default
-pool, and Jest `--runInBand`, on Node 24.19, but the evidence is not in
-this plan yet, so this stays open until it is); where a log point's
+process for the installed versions (M5b-10: answered, with the command
+and result per tool, in ARCHITECTURE 4.10.7: Vitest 5.1 needs its own
+`--inspect-brk` with `--no-file-parallelism`, Jest `--runInBand` with
+Node's `--inspect-brk`, Playwright is not supported); where a log point's
 output shows (M5b-6); whether `setBlackboxPatterns` for `^node:` keeps
 stepping out of Node's modules (M5b-2); whether the pick-then-release
 port race shows in practice (M5b-1); the Windows path-case rules of
@@ -868,6 +868,11 @@ slices 8 and 9 only need the fake backend from slice 5.
     breakpoint in the test file and in the code under test hits (real
     Vitest where available); unsupported frameworks or
     versions give a clear message and no half-started session.
+    _Status:_ the core side is done and tested on real Vitest 5.1 and Jest
+    30 (options and evidence in ARCHITECTURE 4.10.7; Playwright and Vitest
+    older than 5 are refused). **Not done:** the gutter action on a test
+    block and `e2e/ui/debug.spec.ts`, which wait for the breakpoint
+    gutter (M5b-8, B-T10).
 11. **M5b-11 Close-out.** _Needs:_ 1 to 10.
     _Files:_ `e2e/ui/debug.spec.ts` (real-Node spec under
     `FERRULE_E2E_REAL_RUNS=1`), `perf/` (idle CPU and memory with a paused
