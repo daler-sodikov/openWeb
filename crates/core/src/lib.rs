@@ -3,6 +3,7 @@
 //! [`Session`] holds the open project and documents. Every public method
 //! returns IPC DTOs and [`IpcError`]s, so `ferrule-app` only forwards calls.
 
+mod breakpoints;
 mod completion;
 mod convert;
 mod debug;

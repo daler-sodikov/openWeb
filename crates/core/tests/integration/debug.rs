@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 use ferrule_core::fake_debug::FakeConnector;
 use ferrule_core::{EventSink, Session, SessionConfig, SessionEvent};
 use ferrule_ipc::{
-    DebugEvaluation, DebugEvent, DebugEventKind, DebugFrame, DebugPauseReason, DebugScope,
-    DebugScopeKind, DebugVariable, IpcErrorKind, RunConfig, RunKind, StartDebug, TerminalFrame,
-    TerminalSize,
+    BreakpointInfo, BreakpointStatus, ChangeTransaction, DebugEvaluation, DebugEvent,
+    DebugEventKind, DebugFrame, DebugPauseReason, DebugScope, DebugScopeKind, DebugVariable,
+    EditKind, EditorSelection, IpcErrorKind, RunConfig, RunKind, SelectionRange, StartDebug,
+    TerminalFrame, TerminalSize, TextEdit,
 };
 use ferrule_run_debug::fake::FakeRunBackend;
 use ferrule_run_debug::fake_debug::{FakeDebug, ScriptItem};
@@ -54,6 +55,7 @@ impl Events {
                 DebugEventKind::Started => "started".to_owned(),
                 DebugEventKind::Resumed => "resumed".to_owned(),
                 DebugEventKind::Ended { stopped, .. } => format!("ended(stopped={stopped})"),
+                DebugEventKind::BreakpointsChanged { .. } => "breakpoints".to_owned(),
                 DebugEventKind::Paused { reason, frames, .. } => format!(
                     "paused({},{})",
                     match reason {
@@ -359,6 +361,7 @@ impl ferrule_core::DebugConnector for Failing {
     fn connect(
         &self,
         _port: u16,
+        _root: std::path::PathBuf,
         _cancel: tokio_util::sync::CancellationToken,
     ) -> ferrule_core::BoxFuture<'_, Result<ferrule_core::Connection, DebugError>> {
         Box::pin(async { Err(DebugError::Backend("nothing is listening".into())) })
@@ -1090,6 +1093,447 @@ async fn real_node_variables_expand_lazily_and_evaluate_uses_the_chosen_frame() 
         "an ended session serves nothing"
     );
     wait_output(&events, run, "done").await;
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
+}
+
+// ---- Breakpoints (M5b-6) ------------------------------------------------------
+
+impl Events {
+    /// The lists the project's own stream (session 0) sent, in order.
+    fn breakpoint_lists(&self) -> Vec<Vec<BreakpointInfo>> {
+        self.debug(0)
+            .into_iter()
+            .filter_map(|d| match d.event {
+                DebugEventKind::BreakpointsChanged { breakpoints } => Some(breakpoints),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn caret(pos: u32) -> EditorSelection {
+    EditorSelection {
+        ranges: vec![SelectionRange {
+            anchor: pos,
+            head: pos,
+        }],
+        main: 0,
+    }
+}
+
+fn typing(at: u32, text: &str) -> ChangeTransaction {
+    let len = u32::try_from(text.encode_utf16().count()).unwrap();
+    ChangeTransaction {
+        edits: vec![TextEdit {
+            from: at,
+            to: at,
+            insert: text.into(),
+        }],
+        kind: EditKind::Typing,
+        selection_before: caret(at),
+        selection_after: caret(at + len),
+    }
+}
+
+/// Waits until the project's breakpoints satisfy `ok`.
+async fn wait_breakpoints(
+    s: &Session,
+    what: &str,
+    ok: impl Fn(&[BreakpointInfo]) -> bool,
+) -> Vec<BreakpointInfo> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let now = s.breakpoints().await.unwrap();
+        if ok(&now) {
+            return now;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "waiting for {what}; the breakpoints are {now:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn lines(all: &[BreakpointInfo]) -> Vec<u32> {
+    all.iter().map(|b| b.line).collect()
+}
+
+const FOUR_LINES: &str = "const a = 1;\nconst b = 2;\nconst c = 3;\nconsole.log(a + b + c);\n";
+
+#[tokio::test]
+async fn breakpoints_work_without_a_session_and_survive_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open_with(dir.path(), Arc::new(FakeRunBackend), None, FOUR_LINES).await;
+
+    assert!(s.breakpoints().await.unwrap().is_empty());
+    let added = s
+        .toggle_breakpoint("main.js".into(), 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (added.path.as_str(), added.line, added.enabled),
+        ("main.js", 2, true)
+    );
+    assert!(
+        matches!(added.status, BreakpointStatus::Unverified { .. }),
+        "no session, so nothing is verified"
+    );
+    let edited = s
+        .update_breakpoint(
+            added.id,
+            Some("a > 0".into()),
+            Some("c is {c}".into()),
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(edited.condition.as_deref(), Some("a > 0"));
+    assert_eq!(edited.log_message.as_deref(), Some("c is {c}"));
+    let other = s
+        .toggle_breakpoint("main.js".into(), 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        lines(&s.breakpoints().await.unwrap()),
+        [0, 2],
+        "sorted by line"
+    );
+
+    // Every change was announced on the project's own stream, in order.
+    let lists = events.breakpoint_lists();
+    assert_eq!(lists.len(), 3, "{lists:?}");
+    assert_eq!(lists[2].len(), 2);
+    let seqs: Vec<u32> = events.debug(0).iter().map(|d| d.seq).collect();
+    assert_eq!(seqs, [1, 2, 3]);
+
+    // They are in Ferrule's data folder, not in the project.
+    let projects = dir.path().join("data/projects");
+    let stored: Vec<_> = fs::read_dir(&projects)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with(".breakpoints.json")
+        })
+        .collect();
+    assert_eq!(stored.len(), 1, "one file per project");
+    assert!(
+        fs::read_dir(dir.path().join("p")).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("breakpoint")),
+        "nothing is written into the project"
+    );
+
+    s.close_project().await.unwrap();
+    s.open_project(dir.path().join("p").to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    let again = s.breakpoints().await.unwrap();
+    assert_eq!(lines(&again), [0, 2]);
+    assert_eq!(again[1].condition.as_deref(), Some("a > 0"));
+    assert_eq!(again[1].id, added.id, "ids are stable across sessions");
+
+    s.remove_breakpoint(other.id).await.unwrap();
+    assert_eq!(
+        s.remove_breakpoint(other.id).await.unwrap_err().kind,
+        IpcErrorKind::NotFound
+    );
+    assert!(
+        s.toggle_breakpoint("main.js".into(), 2)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(s.breakpoints().await.unwrap().is_empty());
+    s.toggle_breakpoint("gone.js".into(), 5).await.unwrap();
+    s.remove_all_breakpoints().await.unwrap();
+    assert!(s.breakpoints().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn breakpoints_follow_typing_enter_undo_and_redo() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _events) = open_with(dir.path(), Arc::new(FakeRunBackend), None, FOUR_LINES).await;
+    let doc = s.open_document("main.js".into()).await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 2).await.unwrap();
+    let at = |s: &Arc<Session>| {
+        let s = s.clone();
+        async move { lines(&s.breakpoints().await.unwrap()) }
+    };
+
+    // A line inserted above (Enter at the start of the file).
+    let status = s
+        .apply_changes(doc.doc_id, 0, vec![typing(0, "\n")])
+        .await
+        .unwrap();
+    assert_eq!(at(&s).await, [3]);
+    // Typing in the breakpoint's own line keeps it.
+    let l: Vec<&str> = FOUR_LINES.lines().collect();
+    let end_of_line_3 = 1 + l[0].len() + 1 + l[1].len() + 1 + l[2].len();
+    let status = s
+        .apply_changes(
+            doc.doc_id,
+            status.version,
+            vec![typing(u32::try_from(end_of_line_3).unwrap(), "x")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(at(&s).await, [3]);
+    // Enter at the end of a line above pushes it down by one.
+    let end_of_line_1 = u32::try_from(1 + l[0].len()).unwrap();
+    let status = s
+        .apply_changes(
+            doc.doc_id,
+            status.version,
+            vec![typing(end_of_line_1, "\n")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(at(&s).await, [4]);
+
+    // Undo and redo move it back and forth (the typing path users hit).
+    let undo = s.undo(doc.doc_id, status.version).await.unwrap().unwrap();
+    assert_eq!(at(&s).await, [3], "undo of the Enter");
+    let redo = s
+        .redo(doc.doc_id, undo.status.version)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(at(&s).await, [4], "redo of the Enter");
+    assert!(redo.status.dirty);
+
+    // Deleting the line removes the breakpoint.
+    let current = s.open_document("main.js".into()).await.unwrap().text;
+    let start = current
+        .find("const c = 3;x\n")
+        .unwrap_or_else(|| panic!("text is {current:?}"));
+    let del = ChangeTransaction {
+        edits: vec![TextEdit {
+            from: u32::try_from(start).unwrap(),
+            to: u32::try_from(start + "const c = 3;x\n".len()).unwrap(),
+            insert: String::new(),
+        }],
+        kind: EditKind::Deleting,
+        selection_before: caret(0),
+        selection_after: caret(0),
+    };
+    s.apply_changes(doc.doc_id, redo.status.version, vec![del])
+        .await
+        .unwrap();
+    assert!(
+        at(&s).await.is_empty(),
+        "the line is gone, so is its breakpoint"
+    );
+}
+
+#[tokio::test]
+async fn a_running_session_gets_breakpoints_and_follows_edits() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open(dir.path(), true).await;
+    s.trust_project().await.unwrap();
+    let before = s
+        .toggle_breakpoint("main.js".into(), 4)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(before.status, BreakpointStatus::Unverified { .. }));
+
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+    // Given to the debugger when it attached, and verified.
+    wait_breakpoints(&s, "the stored breakpoint verified", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 4 }
+    })
+    .await;
+    // One set while the session runs.
+    s.toggle_breakpoint("main.js".into(), 7).await.unwrap();
+    wait_breakpoints(&s, "the new one verified", |b| {
+        b.len() == 2 && b[1].status == BreakpointStatus::Verified { line: 7 }
+    })
+    .await;
+    // An edit above moves both, and the debugger is given the new lines.
+    let doc = s.open_document("main.js".into()).await.unwrap();
+    s.apply_changes(doc.doc_id, 0, vec![typing(0, "\n")])
+        .await
+        .unwrap();
+    wait_breakpoints(&s, "both moved down and verified again", |b| {
+        b.len() == 2
+            && b[0].status == BreakpointStatus::Verified { line: 5 }
+            && b[1].status == BreakpointStatus::Verified { line: 8 }
+    })
+    .await;
+
+    // Without a session nothing is verified.
+    s.stop_debug(session).await.unwrap();
+    wait_breakpoints(&s, "states back to no session", |b| {
+        b.iter()
+            .all(|b| matches!(b.status, BreakpointStatus::Unverified { .. }))
+    })
+    .await;
+    s.close_project().await.unwrap();
+}
+
+/// What a TypeScript program under the debugger needs: the fixture's
+/// sources, and a `main.js` that loads its compiled file a little after the
+/// debugger attached (so its breakpoints are Unverified until then).
+const LAZY_MAIN: &str = "console.log('main ready');\n\
+setTimeout(() => require('./dist/app.js'), 700);\n";
+
+fn copy_fixture(project: &Path) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/debug-app");
+    for file in ["src/app.ts", "dist/app.js", "dist/app.js.map"] {
+        let to = project.join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(fixture.join(file), to).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn real_node_a_ts_breakpoint_hits_with_a_condition_and_a_log_point_prints() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open_real(dir.path(), LAZY_MAIN).await;
+    copy_fixture(&dir.path().join("p"));
+
+    // `sum += item.price` (line 9) stops only for the book: 12 > 5. The log
+    // point on `return sum;` (line 12) prints and never stops.
+    let hit = s
+        .toggle_breakpoint("src/app.ts".into(), 9)
+        .await
+        .unwrap()
+        .unwrap();
+    s.update_breakpoint(hit.id, Some("item.price > 5".into()), None, true)
+        .await
+        .unwrap();
+    let log = s
+        .toggle_breakpoint("src/app.ts".into(), 12)
+        .await
+        .unwrap()
+        .unwrap();
+    s.update_breakpoint(log.id, None, Some("sum is {sum}".into()), true)
+        .await
+        .unwrap();
+
+    s.trust_project().await.unwrap();
+    let (session, run) = match s.start_debug(config(&[], &[]), SIZE).await.unwrap() {
+        StartDebug::Started { session, run } => (session, run.id),
+        other => panic!("expected a started session, got {other:?}"),
+    };
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+
+    // The script is not loaded yet: set, but not verified, and says why.
+    let waiting = wait_breakpoints(&s, "breakpoints waiting for their script", |b| {
+        b.iter().all(|b| {
+            matches!(&b.status, BreakpointStatus::Unverified { reason }
+                if reason.contains("not loaded yet"))
+        })
+    })
+    .await;
+    assert_eq!(lines(&waiting), [9, 12]);
+
+    // The program loads dist/app.js (whose code runs right away, so the
+    // breakpoints must already be set when it does).
+    s.debug_resume(session).await.unwrap();
+    wait_until(&events, session, "the breakpoint to hit", |k| {
+        k.iter().any(|k| k.starts_with("paused(breakpoint,"))
+    })
+    .await;
+    let verified = s.breakpoints().await.unwrap();
+    assert_eq!(
+        verified
+            .iter()
+            .map(|b| b.status.clone())
+            .collect::<Vec<_>>(),
+        [
+            BreakpointStatus::Verified { line: 9 },
+            BreakpointStatus::Verified { line: 12 }
+        ],
+        "resolved through the source map, in the original file's lines"
+    );
+    let pauses: Vec<String> = events
+        .kinds(session)
+        .into_iter()
+        .filter(|k| k.starts_with("paused(breakpoint,"))
+        .collect();
+    assert_eq!(
+        pauses,
+        ["paused(breakpoint,4)"],
+        "only the book (12 > 5) stopped"
+    );
+    assert!(
+        !events.output(run).contains("sum is"),
+        "the log point has not run yet:\n{}",
+        events.output(run)
+    );
+
+    s.debug_resume(session).await.unwrap();
+    wait_output(&events, run, "sum is 14").await;
+    wait_for_end(&events, session).await;
+    let stops = events
+        .kinds(session)
+        .iter()
+        .filter(|k| k.starts_with("paused(breakpoint,"))
+        .count();
+    assert_eq!(stops, 1, "the log point never stopped the program");
+    wait_output(&events, run, "total 14").await;
+    wait_breakpoints(&s, "back to no session", |b| {
+        b.iter()
+            .all(|b| matches!(b.status, BreakpointStatus::Unverified { .. }))
+    })
+    .await;
+
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
+}
+
+async fn wait_for_end(events: &Events, session: u32) {
+    wait_until(events, session, "the session to end", |k| {
+        k.last().is_some_and(|l| l.starts_with("ended("))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open_real(dir.path(), LAZY_MAIN).await;
+    copy_fixture(&dir.path().join("p"));
+    // The compiled file itself, no map involved: line 4 is `sum += item.price`.
+    s.toggle_breakpoint("dist/app.js".into(), 4).await.unwrap();
+    s.trust_project().await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+    wait_breakpoints(&s, "waiting for the script", |b| {
+        matches!(&b[0].status, BreakpointStatus::Unverified { reason } if reason.contains("not loaded yet"))
+    })
+    .await;
+    s.debug_resume(session).await.unwrap();
+    wait_breakpoints(&s, "verified once the script loaded", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 4 }
+    })
+    .await;
+    wait_until(&events, session, "the hit", |k| {
+        k.iter().any(|k| k == "paused(breakpoint,4)")
+    })
+    .await;
+    s.stop_debug(session).await.unwrap();
     let report = s.close_project().await.unwrap();
     assert!(report.still_running.is_empty(), "{report:?}");
     crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);

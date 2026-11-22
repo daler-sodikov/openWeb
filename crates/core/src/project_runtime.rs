@@ -133,7 +133,14 @@ impl ProjectRuntime {
             project.root().to_path_buf(),
             data_dir.join("runs").join(&hash),
         );
-        let debug = crate::debug::Debugs::new(sink.clone(), debug_connector);
+        let breakpoints = crate::breakpoints::Breakpoints::load(
+            data_dir
+                .join("projects")
+                .join(format!("{hash}.breakpoints.json")),
+            project.root().to_path_buf(),
+            sink.clone(),
+        );
+        let debug = crate::debug::Debugs::new(sink.clone(), debug_connector, breakpoints);
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
