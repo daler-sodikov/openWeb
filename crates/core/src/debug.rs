@@ -543,36 +543,50 @@ async fn drive(d: Drive) {
     let initial = push_all(backend.clone(), d.breakpoints.clone());
     tokio::pin!(initial);
     let mut pushed = false;
+    // What happened before the breakpoints were all given to the debugger
+    // (the first stop, usually) is announced after, so a program resumed
+    // from that stop meets every breakpoint.
+    let mut held: std::collections::VecDeque<rd::DebugEvent> = std::collections::VecDeque::new();
     loop {
-        tokio::select! {
-            () = d.cancel.cancelled() => break,
-            () = &mut initial, if !pushed => pushed = true,
-            next = events.recv() => {
-                let Some(event) = next else { break };
-                if let Ok(mut state) = d.state.lock() {
-                    *state = state.after(&event);
+        let held_event = if pushed { held.pop_front() } else { None };
+        let event = match held_event {
+            Some(event) => event,
+            None => tokio::select! {
+                () = d.cancel.cancelled() => break,
+                () = &mut initial, if !pushed => {
+                    pushed = true;
+                    continue;
                 }
-                if let rd::DebugEvent::BreakpointState { id, state } = &event {
-                    d.breakpoints.set_state(*id, state.clone());
-                }
-                if let Some(mut kind) = to_ipc(&event) {
-                    if let (
-                        ipc::DebugEventKind::Paused { watches, .. },
-                        rd::DebugEvent::Paused(info),
-                    ) = (&mut kind, &event)
-                    {
-                        // Evaluated by Rust at each stop, in the innermost frame.
-                        if let Some(frame) = info.selected() {
-                            *watches = refresh_watches(&d.watches, &*backend, &frame.id).await;
-                        }
+                next = events.recv() => {
+                    let Some(event) = next else { break };
+                    if let rd::DebugEvent::BreakpointState { id, state } = &event {
+                        d.breakpoints.set_state(*id, state.clone());
                     }
-                    emit(kind);
+                    if !pushed && !matches!(event, rd::DebugEvent::BreakpointState { .. }) {
+                        held.push_back(event);
+                        continue;
+                    }
+                    event
                 }
-                if matches!(event, rd::DebugEvent::Ended { .. }) {
-                    ended = true;
-                    break;
+            },
+        };
+        if let Ok(mut state) = d.state.lock() {
+            *state = state.after(&event);
+        }
+        if let Some(mut kind) = to_ipc(&event) {
+            if let (ipc::DebugEventKind::Paused { watches, .. }, rd::DebugEvent::Paused(info)) =
+                (&mut kind, &event)
+            {
+                // Evaluated by Rust at each stop, in the innermost frame.
+                if let Some(frame) = info.selected() {
+                    *watches = refresh_watches(&d.watches, &*backend, &frame.id).await;
                 }
             }
+            emit(kind);
+        }
+        if matches!(event, rd::DebugEvent::Ended { .. }) {
+            ended = true;
+            break;
         }
     }
     if !ended {

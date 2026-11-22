@@ -1622,50 +1622,49 @@ fn test_config(framework: TestFramework, file: &str, name: &[&str]) -> RunConfig
 }
 
 impl Events {
-    /// Where each stop of the session was, as `(reason, file)`.
-    fn stops(&self, session: u32) -> Vec<(String, String)> {
+    /// Where each stop of the session was, as `(file, line)`.
+    fn stops(&self, session: u32) -> Vec<(String, u32)> {
         self.debug(session)
             .into_iter()
             .filter_map(|d| match d.event {
-                DebugEventKind::Paused { reason, frames, .. } => Some((
-                    format!("{reason:?}"),
-                    frames
-                        .first()
-                        .map(|f| f.location.path_or_script.clone())
-                        .unwrap_or_default(),
-                )),
+                DebugEventKind::Paused { frames, .. } => frames
+                    .first()
+                    .map(|f| (f.location.path_or_script.clone(), f.location.line)),
                 _ => None,
             })
             .collect()
     }
 }
 
-/// Resumes until the program stops in a file ending with `suffix` (the tool
-/// stops once on its own first, in a file of its own). Returns that stop.
-async fn resume_until_in(
+/// Resumes until the program stops at `line` of a file ending with
+/// `suffix` (the tool stops on its own first, in files of its own).
+async fn resume_until_at(
     s: &Session,
     events: &Events,
     session: u32,
     suffix: &str,
-) -> (String, String) {
+    line: Option<u32>,
+) {
     let deadline = Instant::now() + Duration::from_secs(60);
     // Stops before this call were handled by the caller.
     let mut handled = events.stops(session).len();
     loop {
         let stops = events.stops(session);
-        if let Some(found) = stops.iter().find(|(_, file)| file.ends_with(suffix)) {
-            return found.clone();
+        if stops[handled.min(stops.len())..]
+            .iter()
+            .any(|(file, at)| file.ends_with(suffix) && line.is_none_or(|l| *at == l))
+        {
+            return;
         }
         if stops.len() > handled {
             handled = stops.len();
-            // Paused in a file of the tool: let it go on.
-            if s.debug_resume(session).await.is_err() {
-                // Not paused any more: the next event decides.
-            }
+            // Paused somewhere else: let it go on. A failure means it is
+            // not paused any more, and the next event decides.
+            let _ = s.debug_resume(session).await;
         }
         assert!(
             Instant::now() < deadline,
-            "waiting for a stop in {suffix}; the stops are {stops:?}, events {:?}",
+            "waiting for a stop at {suffix} {line:?}; the stops are {stops:?}, events {:?}",
             events.kinds(session)
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -1699,30 +1698,25 @@ async fn real_vitest_a_single_test_stops_at_breakpoints_in_the_test_and_the_code
         StartDebug::Started { session, run } => (session, run.id),
         other => panic!("expected a started session, got {other:?}"),
     };
-    let (_, in_test) = resume_until_in(&s, &events, session, "src/math.test.ts").await;
-    assert!(in_test.ends_with("src/math.test.ts"), "{in_test}");
-    let frame = events
-        .debug(session)
-        .into_iter()
-        .find_map(|d| match d.event {
-            DebugEventKind::Paused { frames, .. }
-                if frames[0]
-                    .location
-                    .path_or_script
-                    .ends_with("src/math.test.ts") =>
-            {
-                Some(frames[0].clone())
-            }
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(frame.location.line, 6, "the test's own line");
+    resume_until_at(&s, &events, session, "src/math.test.ts", Some(6)).await;
     s.debug_resume(session).await.unwrap();
-    resume_until_in(&s, &events, session, "src/math.ts").await;
+    // Frames show positions of the code Vitest ran, not of math.ts.
+    resume_until_at(&s, &events, session, "src/math.ts", None).await;
     s.debug_resume(session).await.unwrap();
     wait_for_end(&events, session).await;
     // The run is a normal test run: its result is read as usual.
     wait_run_finished(&events, run).await;
+    let files: Vec<String> = events
+        .stops(session)
+        .iter()
+        .skip(1)
+        .map(|(file, _)| file.rsplit('/').next().unwrap_or(file).to_owned())
+        .collect();
+    assert_eq!(
+        files,
+        ["math.test.ts", "math.ts"],
+        "after the first stop of the worker: the test's breakpoint, then the code under test, and no stop at a wrong line"
+    );
     let verified = s.breakpoints().await.unwrap();
     assert_eq!(verified.len(), 2);
 
@@ -1759,9 +1753,9 @@ async fn real_jest_a_single_test_stops_at_breakpoints_in_the_test_and_the_code_u
         StartDebug::Started { session, run } => (session, run.id),
         other => panic!("expected a started session, got {other:?}"),
     };
-    resume_until_in(&s, &events, session, "jest/math.test.cjs").await;
+    resume_until_at(&s, &events, session, "jest/math.test.cjs", Some(4)).await;
     s.debug_resume(session).await.unwrap();
-    resume_until_in(&s, &events, session, "jest/math.cjs").await;
+    resume_until_at(&s, &events, session, "jest/math.cjs", Some(1)).await;
     s.debug_resume(session).await.unwrap();
     wait_for_end(&events, session).await;
     wait_run_finished(&events, run).await;

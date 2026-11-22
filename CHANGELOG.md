@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5b-10: debugging a single test)
+
+- `start_debug` accepts a test configuration for Vitest and Jest (a test, a
+  suite or a file): the test runs in the debugged process, breakpoints in the
+  test file and in the code under test stop it, and the run is a normal test
+  run whose results are read as usual. Vitest runs with its own
+  `--inspect-brk=127.0.0.1:<port>` and `--no-file-parallelism`; Jest with
+  Node's `--inspect-brk` and `--runInBand`.
+- Playwright tests, and a Vitest older than 5, are refused with a message that
+  says why, before anything starts (no run and no session is left behind).
+- A session announces its first stop only after all breakpoints were given to
+  the debugger, so resuming from it meets every breakpoint. A TypeScript
+  file's breakpoint is no longer set by the file's own URL before its script
+  (and source map) is known, which stopped at a wrong line in Vitest.
+- The debugger no longer loses a stop in a Vitest worker: V8 reports negative
+  columns for the modules Vitest wraps, which made the protocol events fail
+  to decode.
+
 ### Added (M5b-6: breakpoints in the core)
 
 - Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,

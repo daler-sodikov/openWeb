@@ -590,10 +590,20 @@ impl Engine {
             .values()
             .flatten()
             .any(|found| found.url == parsed.url);
-        let listed: Vec<String> = match &mapped {
+        let mut listed: Vec<String> = match &mapped {
             Some(m) if !covered => m.sources.iter().map(|(_, path)| path.clone()).collect(),
             _ => Vec::new(),
         };
+        // A script without a map is its own source (Node running TypeScript
+        // as it is): breakpoints in that file can be set now. A JavaScript
+        // file's breakpoints were set by its URL before it loaded; setting
+        // them again would remove them while the code runs.
+        if mapped.is_none()
+            && let Some(own) = rd::file_url_to_path(&parsed.url)
+            && !is_plain_script(&own)
+        {
+            listed.push(paths::relative_to(&own, &self.root).unwrap_or(own));
+        }
         self.scripts.insert(
             parsed.script_id,
             Script {
@@ -752,14 +762,22 @@ impl Engine {
                 }
             }
         }
-        if !mapped_any {
-            // No loaded script maps this file: its own URL, which also
-            // catches the script when it loads later.
-            let absolute = if paths::is_absolute(path) {
-                path.to_owned()
-            } else {
-                paths::join(&paths::normalize(&self.root.to_string_lossy()), path)
-            };
+        let absolute = if paths::is_absolute(path) {
+            path.to_owned()
+        } else {
+            paths::join(&paths::normalize(&self.root.to_string_lossy()), path)
+        };
+        // Where the file is its own script: JavaScript, which can be set by
+        // URL before it loads (also catching code that runs as it loads), or
+        // a loaded script that has no map. A TypeScript file whose script
+        // may still arrive with a map waits: the line of a breakpoint set
+        // by URL would be read as a line of the generated code.
+        let is_own_script = is_plain_script(path)
+            || self.scripts.values().any(|script| {
+                script.mapped.is_none()
+                    && rd::file_url_to_path(&script.url).is_some_and(|p| same_path(&p, &absolute))
+            });
+        if !mapped_any && is_own_script {
             let Some(url) = rd::path_to_file_url(&absolute) else {
                 return BreakpointState::Unverified {
                     reason: "The file has no address".to_owned(),
