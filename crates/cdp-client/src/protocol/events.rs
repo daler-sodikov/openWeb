@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::types::{CallFrame, ExceptionDetails, Location, RemoteObject, StackTrace};
+use super::types::{CallFrame, ExceptionDetails, Location, RemoteObject, StackTrace, non_negative};
 use crate::{CdpError, CdpEvent};
 
 /// `Debugger.paused`: execution stopped.
@@ -36,12 +36,16 @@ pub struct ScriptParsed {
     /// `file://...` for user code, `node:...` for Node's own.
     pub url: String,
     /// First line of the script within its resource.
+    #[serde(deserialize_with = "non_negative")]
     pub start_line: u32,
     /// First column.
+    #[serde(deserialize_with = "non_negative")]
     pub start_column: u32,
     /// Last line.
+    #[serde(deserialize_with = "non_negative")]
     pub end_line: u32,
     /// Last column.
+    #[serde(deserialize_with = "non_negative")]
     pub end_column: u32,
     /// The execution context.
     #[serde(default, skip_serializing_if = "Option::is_none")]

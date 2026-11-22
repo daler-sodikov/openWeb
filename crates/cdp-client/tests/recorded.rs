@@ -308,3 +308,30 @@ fn a_paused_event_with_negative_columns_decodes() -> TestResult {
     assert_eq!(top.location.column_number, Some(30));
     Ok(())
 }
+
+/// A `Debugger.scriptParsed` event captured from a Vitest 5.1 worker on
+/// Node 24 (a module Vitest wrapped): `startColumn` is -209. It must decode,
+/// so the script's URL and inline source map reach the debugger.
+#[test]
+fn a_script_parsed_event_with_a_negative_column_decodes() -> TestResult {
+    let path = format!(
+        "{}/tests/data/script-parsed-vitest-worker.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let params: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    assert_eq!(params["startColumn"], -209);
+    let Some(Event::ScriptParsed(script)) = Event::from_raw("Debugger.scriptParsed", &params)?
+    else {
+        return Err("not a scriptParsed event".into());
+    };
+    assert_eq!(script.start_column, 0);
+    assert_eq!(script.end_line, 12);
+    assert!(script.url.ends_with("/src/math.ts"));
+    assert!(
+        script
+            .source_map_url
+            .as_deref()
+            .is_some_and(|u| u.starts_with("data:application/json;base64,"))
+    );
+    Ok(())
+}
