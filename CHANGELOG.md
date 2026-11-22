@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (CI)
+
+- The `Bundle (<os>)` jobs are removed from the GitHub Actions workflow
+  (`.github/workflows/ci.yml`). They ran `bun tauri build` on Linux, macOS and
+  Windows for pushes to `main` and release tags and added little: when the
+  tests pass, bundling almost always does too. `Check` (build, tests, clippy,
+  rustfmt, ESLint, Prettier, TypeScript, Vitest, Playwright) and `cargo-deny`
+  are unchanged. Release bundles are built by hand with `bun tauri build`
+  until there is a release workflow.
+
 ### Added (M5b-7: frames, variables, evaluate and watches)
 
 - Commands `debug_select_frame` (returns the frame's scopes), `debug_variables`
