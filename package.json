@@ -25,7 +25,8 @@
     "@codemirror/state": "^6",
     "@codemirror/view": "^6",
     "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-dialog": "^2"
+    "@tauri-apps/plugin-dialog": "^2",
+    "lucide-static": "1.77.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

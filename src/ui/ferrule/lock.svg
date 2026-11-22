@@ -1,0 +1,5 @@
+<!-- Copyright 2026 The Ferrule contributors. Licensed under the Apache License, Version 2.0 (see LICENSE). Original artwork. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+  <path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke-width="1.5" stroke-linecap="round" style="stroke: var(--ui-icon-lock)" />
+  <rect x="3" y="7" width="10" height="7" rx="2" style="fill: var(--ui-icon-lock)" />
+</svg>
