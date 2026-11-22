@@ -1705,6 +1705,52 @@ pub enum DebugEventKind {
         /// not attach; the view shows it. `None` for a normal end.
         message: Option<String>,
     },
+    /// The project's breakpoints changed (added, edited, moved by an edit,
+    /// or verified or refused by the debugger). Carries all of them, sorted
+    /// by path then line. Sent with `session` 0 (the project's own stream,
+    /// with its own `seq`), also when no session is running.
+    #[serde(rename_all = "camelCase")]
+    BreakpointsChanged {
+        /// Every breakpoint with its current state.
+        breakpoints: Vec<BreakpointInfo>,
+    },
+}
+
+/// What the debugger made of a breakpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum BreakpointStatus {
+    /// Not set in a debugger: no session, the script is not loaded yet, or
+    /// there is no code at that line.
+    Unverified {
+        /// Why, for the tooltip.
+        reason: String,
+    },
+    /// Set; `line` is where the debugger put it, possibly later than asked.
+    Verified {
+        /// The resolved zero-based line.
+        line: u32,
+    },
+}
+
+/// A breakpoint of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakpointInfo {
+    /// Ferrule's id, stable across sessions.
+    pub id: u32,
+    /// Project-relative with `/` when inside the project, else absolute.
+    pub path: String,
+    /// Zero-based line the breakpoint was set on.
+    pub line: u32,
+    /// Pause only when this expression is truthy.
+    pub condition: Option<String>,
+    /// Print this message (`text {expr} text`) instead of pausing.
+    pub log_message: Option<String>,
+    /// A disabled breakpoint is kept but not set.
+    pub enabled: bool,
+    /// What the debugger made of it.
+    pub status: BreakpointStatus,
 }
 
 /// The kind of a scope of a stack frame.

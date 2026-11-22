@@ -988,13 +988,14 @@ Vec<BreakpointState>`, `resume`, `step_over`, `step_into`, `step_out`,
   never pauses: `(()=>{try{console.log(`…${expr}…`)}catch(e){}return false})()`.
   The message's backticks, `${` and backslashes are escaped; a `{expr}`
   is the only way to evaluate anything. Pure, unit-tested including
-  hostile input. **Open question (M5b-6):** where the output shows. With
-  `console.log` in the condition it goes to the program's stdout (the Run
-  tab, in order with the program's output) and, if the inspector also
-  reports `Runtime.consoleAPICalled` for it, to the Debug console as
-  well; whether it arrives there with the message intact, and whether it
-  then appears twice, is checked on real Node in M5b-6 and the answer is
-  recorded here. Until then the plan does not rely on either place.
+  hostile input. **Where the output shows (checked on real Node in
+  M5b-6):** the message goes to the program's stdout, so it appears in the
+  Run tab in order with the program's own output (a test prints `sum is 14`
+  from a log point on `return sum;`) and the program never stops. The
+  Debug console does not get it: `Runtime.enable` is not called yet, so
+  `Runtime.consoleAPICalled` is not reported and nothing appears twice. If
+  the console is fed from that event later, log point lines must be left
+  out of it, or the Run tab and the console would both show them.
 
 #### 4.10.3 Source maps (`run-debug`, no new dependency)
 
@@ -1044,6 +1045,21 @@ later under the same URL is also covered). Modules load lazily, so a
 breakpoint stays `Unverified { "not loaded yet" }` until a matching
 `scriptParsed` arrives, and is then resolved and verified without the
 user doing anything. `.js` files with no map use their own URL directly.
+
+**Scripts that have not loaded (M5b-6).** V8 does not stop before a
+CommonJS module runs (a probe against Node 24 showed that
+`Debugger.setInstrumentationBreakpoint` with `beforeScriptExecution`
+never fires for `require`), so resolving a breakpoint only after
+`scriptParsed` would miss the code a module runs when it is first loaded,
+which is most of it. When no loaded script maps the file, core therefore
+reads the `*.js.map`, `*.mjs.map` and `*.cjs.map` files of the project
+(not under `node_modules` or `.git`; at most 2000 files, each at most
+50 MB) whose `sources` list the file, takes the generated script's URL
+from the map's own name (without `.map`), and sets the breakpoint by that
+URL. V8 places it as the script parses, before it runs, and the breakpoint
+turns `Verified` on `Debugger.breakpointResolved`. A map outside the
+project, or one that is not next to its script, is only used after its
+script has loaded.
 Paths are compared after `file://` URL decoding with drive-letter and
 case rules per OS (Windows: case-insensitive and `\` ≡ `/`; macOS:
 case-insensitive; Linux: exact).

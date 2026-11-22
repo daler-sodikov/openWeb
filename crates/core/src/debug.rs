@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,6 +21,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::breakpoints::Breakpoints;
 use crate::events::{EventSink, SessionEvent};
 use crate::runs::Runs;
 use crate::session::{Session, lock};
@@ -31,6 +33,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long Stop waits for a session's task to end.
 const TASK_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long giving the debugger one file's breakpoints may take.
+const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A boxed future, so the backend traits can be used as `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -40,6 +44,16 @@ pub trait DebugBackend: Send + Sync {
     /// Resume, a step or pause. Stop is not sent: the session ends by
     /// cancelling its task, which calls [`DebugBackend::close`].
     fn command(&self, command: DebugCommand) -> BoxFuture<'_, Result<(), DebugError>>;
+
+    /// Makes `breakpoints` the breakpoints of the file `path` (project
+    /// relative), replacing what was set for it. What the debugger made of
+    /// each comes back as [`rd::DebugEvent::BreakpointState`] events, also
+    /// later (a script that loads late).
+    fn set_breakpoints(
+        &self,
+        path: &str,
+        breakpoints: &[rd::Breakpoint],
+    ) -> BoxFuture<'_, Result<(), DebugError>>;
 
     /// A page of the children of a scope or variable: `count` (at most
     /// [`rd::PAGE_SIZE`]) from `start`. Only while paused.
@@ -83,10 +97,12 @@ pub struct Connection {
 
 /// Attaches to a debuggee that waits on `127.0.0.1:<port>`.
 pub trait DebugConnector: Send + Sync {
-    /// Connects, or fails. Must give up when `cancel` fires.
+    /// Connects, or fails. Must give up when `cancel` fires. `root` is the
+    /// project folder (source maps and breakpoint paths are relative to it).
     fn connect(
         &self,
         port: u16,
+        root: PathBuf,
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<Connection, DebugError>>;
 }
@@ -112,6 +128,8 @@ pub(crate) struct Debugs {
     next: AtomicU32,
     sink: Arc<dyn EventSink>,
     connector: Option<Arc<dyn DebugConnector>>,
+    /// The project's breakpoints (they exist without a session too).
+    pub(crate) breakpoints: Arc<Breakpoints>,
     /// The project's watch expressions with their last values.
     watches: Arc<Mutex<Vec<Watch>>>,
 }
@@ -123,14 +141,35 @@ struct Watch {
 }
 
 impl Debugs {
-    pub fn new(sink: Arc<dyn EventSink>, connector: Option<Arc<dyn DebugConnector>>) -> Arc<Self> {
+    pub fn new(
+        sink: Arc<dyn EventSink>,
+        connector: Option<Arc<dyn DebugConnector>>,
+        breakpoints: Arc<Breakpoints>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             live: Mutex::new(HashMap::new()),
             next: AtomicU32::new(1),
             sink,
             connector,
+            breakpoints,
             watches: Arc::new(Mutex::new(Vec::new())),
         })
+    }
+
+    /// The debuggers of the sessions that are attached and not over.
+    pub(crate) fn backends(&self) -> Vec<Arc<dyn DebugBackend>> {
+        let Ok(live) = self.live.lock() else {
+            return Vec::new();
+        };
+        live.values()
+            .filter(|entry| {
+                entry
+                    .state
+                    .lock()
+                    .is_ok_and(|s| !matches!(*s, DebugState::Ended { .. }))
+            })
+            .filter_map(|entry| entry.backend.lock().ok().and_then(|b| b.clone()))
+            .collect()
     }
 
     /// Ends every session and waits for its task. Called before the runs
@@ -398,13 +437,46 @@ struct Drive {
     sink: Arc<dyn EventSink>,
     runs: Arc<Runs>,
     run: u32,
+    root: PathBuf,
+    breakpoints: Arc<Breakpoints>,
     watches: Arc<Mutex<Vec<Watch>>>,
+}
+
+/// Counts a session as active for the breakpoints until it is dropped.
+struct Active(Arc<Breakpoints>);
+
+impl Active {
+    fn begin(breakpoints: Arc<Breakpoints>) -> Self {
+        breakpoints.session_started();
+        Self(breakpoints)
+    }
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.session_ended();
+    }
+}
+
+/// Gives the debugger every file's breakpoints. Each file takes its own
+/// time; a debugger that does not answer is not waited for beyond this.
+async fn push_all(backend: Arc<dyn DebugBackend>, breakpoints: Arc<Breakpoints>) {
+    for path in breakpoints.paths() {
+        let wanted = breakpoints.for_path(&path);
+        let sent = tokio::time::timeout(PUSH_TIMEOUT, backend.set_breakpoints(&path, &wanted));
+        match sent.await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => tracing::warn!(%err, path, "setting breakpoints failed"),
+            Err(_) => tracing::warn!(path, "setting breakpoints timed out"),
+        }
+    }
 }
 
 /// What a session's task does: attaches, forwards events with a sequence
 /// number, and on the way out always sends `Ended` once and closes the
 /// connection.
 async fn drive(d: Drive) {
+    let _active = Active::begin(d.breakpoints.clone());
     let mut seq = 0_u32;
     let mut emit = |kind: ipc::DebugEventKind| {
         seq = seq.saturating_add(1);
@@ -418,7 +490,7 @@ async fn drive(d: Drive) {
     // attaching failed, and the view is told why.
     let attached: Result<Connection, Option<String>> = tokio::select! {
         () = d.cancel.cancelled() => Err(None),
-        r = tokio::time::timeout(CONNECT_TIMEOUT, d.connector.connect(d.port, d.cancel.clone())) => match r {
+        r = tokio::time::timeout(CONNECT_TIMEOUT, d.connector.connect(d.port, d.root.clone(), d.cancel.clone())) => match r {
             Ok(Ok(connection)) => Ok(connection),
             Ok(Err(err)) => {
                 tracing::warn!(session = d.id, %err, "attaching the debugger failed");
@@ -455,13 +527,22 @@ async fn drive(d: Drive) {
         *slot = Some(backend.clone());
     }
     let mut ended = false;
+    // Alongside the events: the debugger answers by events, and a queue
+    // nobody reads would hold the answers back.
+    let initial = push_all(backend.clone(), d.breakpoints.clone());
+    tokio::pin!(initial);
+    let mut pushed = false;
     loop {
         tokio::select! {
             () = d.cancel.cancelled() => break,
+            () = &mut initial, if !pushed => pushed = true,
             next = events.recv() => {
                 let Some(event) = next else { break };
                 if let Ok(mut state) = d.state.lock() {
                     *state = state.after(&event);
+                }
+                if let rd::DebugEvent::BreakpointState { id, state } = &event {
+                    d.breakpoints.set_state(*id, state.clone());
                 }
                 if let Some(mut kind) = to_ipc(&event) {
                     if let (
@@ -537,6 +618,8 @@ impl Session {
             sink: debugs.sink.clone(),
             runs: runtime.runs.clone(),
             run: run.id,
+            root: runtime.project.root().to_path_buf(),
+            breakpoints: debugs.breakpoints.clone(),
             watches: debugs.watches.clone(),
         }));
         live.insert(
@@ -787,8 +870,15 @@ mod cdp_backend {
     use tokio::sync::mpsc;
     use tokio_util::sync::CancellationToken;
 
+    use std::path::PathBuf;
+    use tokio::sync::oneshot;
+
     use super::{BoxFuture, Connection, DebugBackend, DebugConnector, Evaluation};
 
+    use crate::breakpoints::{EngineHandle, Job, spawn_engine};
+
+    /// How long setting one file's breakpoints may take.
+    const SET_TIMEOUT: Duration = Duration::from_secs(10);
     /// How long discovering the inspector's URL may take.
     const DISCOVER_TIMEOUT: Duration = Duration::from_secs(10);
     /// How long `Debugger.disable` may take when closing.
@@ -826,6 +916,8 @@ mod cdp_backend {
         /// must leave the socket open until `Debugger.disable` was sent.
         link: CancellationToken,
         cause: Arc<Mutex<Cause>>,
+        /// Sets breakpoints and follows scripts (and their source maps).
+        engine: EngineHandle,
         /// The scope objects of the current stop: their variables can be
         /// read again by name, so they get an `evaluate_name`.
         scope_refs: Arc<Mutex<HashSet<String>>>,
@@ -894,6 +986,31 @@ mod cdp_backend {
                     }
                 };
                 sent.map_err(|e| backend_error(&e))
+            })
+        }
+
+        fn set_breakpoints(
+            &self,
+            path: &str,
+            breakpoints: &[rd::Breakpoint],
+        ) -> BoxFuture<'_, Result<(), DebugError>> {
+            let (done, answered) = oneshot::channel();
+            let queued = self.engine.send(Job::Set {
+                path: path.to_owned(),
+                breakpoints: breakpoints.to_vec(),
+                done,
+            });
+            Box::pin(async move {
+                if !queued {
+                    return Err(DebugError::Backend("the debugger has ended".into()));
+                }
+                match tokio::time::timeout(SET_TIMEOUT, answered).await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(_)) => Err(DebugError::Backend("the debugger has ended".into())),
+                    Err(_) => Err(DebugError::Backend(
+                        "the debugger did not answer in time".into(),
+                    )),
+                }
             })
         }
 
@@ -990,6 +1107,7 @@ mod cdp_backend {
         fn connect(
             &self,
             port: u16,
+            root: PathBuf,
             cancel: CancellationToken,
         ) -> BoxFuture<'_, Result<Connection, DebugError>> {
             Box::pin(async move {
@@ -1000,12 +1118,13 @@ mod cdp_backend {
                 let (client, events) = CdpClient::connect(&url, link.clone())
                     .await
                     .map_err(|e| backend_error(&e))?;
-                match start(&client, events).await {
-                    Ok((events, cause, scope_refs)) => Ok(Connection {
+                match start(&client, events, root, link.clone()).await {
+                    Ok((events, cause, scope_refs, engine)) => Ok(Connection {
                         backend: Arc::new(CdpBackend {
                             client,
                             link,
                             cause,
+                            engine,
                             scope_refs,
                         }),
                         events,
@@ -1025,11 +1144,17 @@ mod cdp_backend {
         mpsc::Receiver<rd::DebugEvent>,
         Arc<Mutex<Cause>>,
         Arc<Mutex<HashSet<String>>>,
+        EngineHandle,
     );
 
     /// Enables the debugger, lets the waiting program run and starts the task
     /// that turns inspector events into session events.
-    async fn start(client: &CdpClient, inspector: CdpEvents) -> Result<Started, DebugError> {
+    async fn start(
+        client: &CdpClient,
+        inspector: CdpEvents,
+        root: PathBuf,
+        link: CancellationToken,
+    ) -> Result<Started, DebugError> {
         let backend_failed = |e: CdpError| backend_error(&e);
         client
             .send(cdp::DebuggerEnable::default())
@@ -1054,12 +1179,19 @@ mod cdp_backend {
             .map_err(|_| DebugError::Backend("the session ended while attaching".into()))?;
         let cause = Arc::new(Mutex::new(Cause::Unknown));
         let scope_refs = Arc::new(Mutex::new(HashSet::new()));
-        tokio::spawn(pump(inspector, tx, cause.clone(), scope_refs.clone()));
+        let engine = spawn_engine(client.clone(), root, tx.downgrade(), link);
+        tokio::spawn(pump(
+            inspector,
+            tx,
+            cause.clone(),
+            scope_refs.clone(),
+            engine.clone(),
+        ));
         client
             .send(cdp::RunIfWaitingForDebugger)
             .await
             .map_err(backend_failed)?;
-        Ok((rx, cause, scope_refs))
+        Ok((rx, cause, scope_refs, engine))
     }
 
     /// Reads the inspector's events until the connection ends; the end of the
@@ -1069,6 +1201,7 @@ mod cdp_backend {
         tx: mpsc::Sender<rd::DebugEvent>,
         cause: Arc<Mutex<Cause>>,
         scope_refs: Arc<Mutex<HashSet<String>>>,
+        engine: EngineHandle,
     ) {
         // Script id -> URL, for the file of a frame.
         let mut scripts: HashMap<String, String> = HashMap::new();
@@ -1090,7 +1223,13 @@ mod cdp_backend {
             }
             let session_event = match event.typed() {
                 Ok(Some(Event::ScriptParsed(script))) => {
-                    scripts.insert(script.script_id, script.url);
+                    scripts.insert(script.script_id.clone(), script.url.clone());
+                    // Breakpoints and source maps are the engine's.
+                    engine.send(Job::Script(Box::new(script)));
+                    None
+                }
+                Ok(Some(Event::BreakpointResolved(resolved))) => {
+                    engine.send(Job::Resolved(resolved));
                     None
                 }
                 Ok(Some(Event::Paused(paused))) => {
@@ -1417,6 +1556,29 @@ pub mod fake {
             })
         }
 
+        fn set_breakpoints(
+            &self,
+            _path: &str,
+            breakpoints: &[ferrule_run_debug::Breakpoint],
+        ) -> BoxFuture<'_, Result<(), DebugError>> {
+            // The scripted program has code on every line.
+            let states = breakpoints
+                .iter()
+                .map(|bp| DebugEvent::BreakpointState {
+                    id: bp.id,
+                    state: if bp.enabled {
+                        ferrule_run_debug::BreakpointState::Verified { line: bp.line }
+                    } else {
+                        ferrule_run_debug::BreakpointState::Unverified {
+                            reason: "The breakpoint is disabled".to_owned(),
+                        }
+                    },
+                })
+                .collect();
+            self.send(states);
+            Box::pin(async { Ok(()) })
+        }
+
         fn variables(
             &self,
             reference: &str,
@@ -1469,6 +1631,7 @@ pub mod fake {
         fn connect(
             &self,
             _port: u16,
+            _root: std::path::PathBuf,
             _cancel: CancellationToken,
         ) -> BoxFuture<'_, Result<Connection, DebugError>> {
             Box::pin(async move {
@@ -1600,7 +1763,13 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_registry_shuts_down_at_once() {
-        let debugs = Debugs::new(Arc::new(crate::events::NoEvents), None);
+        let sink: Arc<dyn EventSink> = Arc::new(crate::events::NoEvents);
+        let breakpoints = Breakpoints::load(
+            PathBuf::from("unused.json"),
+            PathBuf::from("unused"),
+            sink.clone(),
+        );
+        let debugs = Debugs::new(sink, None, breakpoints);
         debugs.shut_down().await;
         assert_eq!(debugs.count(), 0);
         assert!(debugs.get(1).is_err());
