@@ -599,7 +599,7 @@ impl Session {
                 config = fresh;
             }
             if inspect_port.is_some() {
-                crate::debug::check_debuggable(&config)?;
+                crate::debug::check_debuggable(&config, &root)?;
             }
             start(
                 &runtime.runs,
@@ -927,9 +927,18 @@ fn start(
     if let Some(port) = inspect_port {
         // Always an explicit loopback address, never the bare flag (which
         // listens on the fixed port 9229).
-        command
-            .args
-            .insert(0, format!("--inspect-brk=127.0.0.1:{port}"));
+        match &config.kind {
+            // A test tool needs its own options to keep the tests in the
+            // debugged process (see `rd::inspect_flags`).
+            RunKind::Test { framework, .. } => {
+                let flags = rd::inspect_flags(*framework, port);
+                command.args.splice(0..0, flags.node);
+                command.args.extend(flags.tool);
+            }
+            _ => command
+                .args
+                .insert(0, format!("--inspect-brk=127.0.0.1:{port}")),
+        }
     }
     let shown = command.display();
     if !trusted {

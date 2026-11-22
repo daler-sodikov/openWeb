@@ -112,6 +112,12 @@ pub enum CommandError {
     /// The working directory is missing.
     #[error("the working directory {0} does not exist")]
     NoWorkingDirectory(String),
+    /// The framework or its installed version cannot be debugged.
+    #[error("{reason}")]
+    NotDebuggable {
+        /// What cannot be done and why, for the person who clicked Debug.
+        reason: String,
+    },
 }
 
 /// The command `config` runs in the project at `root`. Test runs write
@@ -193,6 +199,94 @@ pub fn command_line(
         cwd,
         env,
     })
+}
+
+/// How a test framework is started so that its tests run in the process
+/// whose inspector listens on `127.0.0.1:<port>`. The options were checked
+/// against the installed tools (`docs/ARCHITECTURE.md`, 4.10.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectFlags {
+    /// Node options, placed before the tool's script.
+    pub node: Vec<String>,
+    /// Options of the tool itself, placed after its other arguments.
+    pub tool: Vec<String>,
+}
+
+/// The options that keep `framework`'s tests in the debugged process.
+///
+/// - Vitest starts its test workers itself, so Node's own `--inspect-brk`
+///   would stop only the coordinator. Its `--inspect-brk=<address>` opens the
+///   inspector in the worker that runs the file, and it refuses to start
+///   without `--no-file-parallelism` (one worker at a time).
+/// - Jest runs tests in worker processes unless `--runInBand`, so Node's
+///   `--inspect-brk` on Jest's script plus `--runInBand` keeps them in it.
+/// - Playwright runs tests in workers that inherit Node's options and fail
+///   to open a second inspector on the same port, so it has none (see
+///   [`debug_support`]).
+pub fn inspect_flags(framework: TestFramework, port: u16) -> InspectFlags {
+    let address = format!("--inspect-brk=127.0.0.1:{port}");
+    match framework {
+        TestFramework::Vitest => InspectFlags {
+            node: Vec::new(),
+            tool: vec![address, "--no-file-parallelism".to_owned()],
+        },
+        TestFramework::Jest => InspectFlags {
+            node: vec![address],
+            tool: vec!["--runInBand".to_owned()],
+        },
+        TestFramework::Playwright => InspectFlags {
+            node: vec![address],
+            tool: Vec::new(),
+        },
+    }
+}
+
+/// The oldest Vitest major the debug options were verified on (5.1.0).
+const MIN_VITEST_MAJOR: u32 = 5;
+
+/// Whether the framework installed for `cwd` can be debugged, with a message
+/// that says what to do when it cannot. Nothing is started before this.
+///
+/// # Errors
+/// [`CommandError::NotDebuggable`] for Playwright and for a Vitest older
+/// than the version the options were verified on.
+pub fn debug_support(framework: TestFramework, cwd: &Path) -> Result<(), CommandError> {
+    let refuse = |reason: String| Err(CommandError::NotDebuggable { reason });
+    match framework {
+        TestFramework::Playwright => refuse(
+            "Playwright tests cannot be debugged yet: it runs them in worker processes that the debugger does not attach to. Run them instead.".to_owned(),
+        ),
+        TestFramework::Jest => Ok(()),
+        TestFramework::Vitest => {
+            let (package, _) = framework.package();
+            match package_version(cwd, package) {
+                Some(version) if major(&version) >= Some(MIN_VITEST_MAJOR) => Ok(()),
+                Some(version) => refuse(format!(
+                    "Debugging Vitest tests is verified with Vitest {MIN_VITEST_MAJOR} and newer; this project has Vitest {version}. Update Vitest, or run the test without the debugger."
+                )),
+                None => refuse(
+                    "Vitest's version could not be read from node_modules/vitest/package.json, so the debugger options cannot be chosen; install the project's dependencies.".to_owned(),
+                ),
+            }
+        }
+    }
+}
+
+fn major(version: &str) -> Option<u32> {
+    version.split('.').next()?.parse().ok()
+}
+
+/// The `version` of `package` as Node finds it from `start` upwards.
+fn package_version(start: &Path, package: &str) -> Option<String> {
+    for dir in start.ancestors() {
+        let file = dir.join("node_modules").join(package).join("package.json");
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let json: Value = serde_json::from_str(&text).ok()?;
+        return json.get("version")?.as_str().map(str::to_owned);
+    }
+    None
 }
 
 /// `<pm> <args>`; on Windows a `.cmd`/`.bat` shim (npm, pnpm and yarn
@@ -359,6 +453,69 @@ mod tests {
             env: BTreeMap::new(),
             package_manager: None,
         }
+    }
+
+    #[test]
+    fn debug_options_keep_the_tests_in_the_debugged_process() {
+        let vitest = inspect_flags(TestFramework::Vitest, 9333);
+        assert!(vitest.node.is_empty());
+        assert_eq!(
+            vitest.tool,
+            ["--inspect-brk=127.0.0.1:9333", "--no-file-parallelism"]
+        );
+        let jest = inspect_flags(TestFramework::Jest, 9333);
+        assert_eq!(jest.node, ["--inspect-brk=127.0.0.1:9333"]);
+        assert_eq!(jest.tool, ["--runInBand"]);
+    }
+
+    fn with_package(name: &str, version: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("node_modules").join(name);
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(
+            package.join("package.json"),
+            format!(r#"{{ "name": "{name}", "version": "{version}" }}"#),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_verified_frameworks_and_versions_are_debugged() {
+        let nested = with_package("vitest", "5.1.0");
+        std::fs::create_dir_all(nested.path().join("packages/app")).unwrap();
+        assert_eq!(
+            debug_support(TestFramework::Vitest, &nested.path().join("packages/app")),
+            Ok(()),
+            "found in a parent folder, like Node does"
+        );
+        for old in ["4.9.9", "3.2.1", "0.34.6"] {
+            let dir = with_package("vitest", old);
+            let Err(CommandError::NotDebuggable { reason }) =
+                debug_support(TestFramework::Vitest, dir.path())
+            else {
+                panic!("Vitest {old} must be refused");
+            };
+            assert!(
+                reason.contains(old) && reason.contains("5 and newer"),
+                "{reason}"
+            );
+        }
+        let unreadable = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            debug_support(TestFramework::Vitest, unreadable.path()),
+            Err(CommandError::NotDebuggable { .. })
+        ));
+        assert_eq!(
+            debug_support(TestFramework::Jest, unreadable.path()),
+            Ok(())
+        );
+        let Err(CommandError::NotDebuggable { reason }) =
+            debug_support(TestFramework::Playwright, unreadable.path())
+        else {
+            panic!("Playwright must be refused");
+        };
+        assert!(reason.contains("Playwright"), "{reason}");
     }
 
     fn which_all(name: &str) -> Option<PathBuf> {

@@ -18,7 +18,7 @@ use ferrule_ipc::{
     BreakpointInfo, BreakpointStatus, ChangeTransaction, DebugEvaluation, DebugEvent,
     DebugEventKind, DebugFrame, DebugPauseReason, DebugScope, DebugScopeKind, DebugVariable,
     EditKind, EditorSelection, IpcErrorKind, RunConfig, RunKind, SelectionRange, StartDebug,
-    TerminalFrame, TerminalSize, TextEdit,
+    TerminalFrame, TerminalSize, TestFramework, TestRef, TestScope, TextEdit,
 };
 use ferrule_run_debug::fake::FakeRunBackend;
 use ferrule_run_debug::fake_debug::{FakeDebug, ScriptItem};
@@ -1537,4 +1537,287 @@ async fn real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads() {
     let report = s.close_project().await.unwrap();
     assert!(report.still_running.is_empty(), "{report:?}");
     crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
+}
+
+// ---- Debugging one test (M5b-10) -----------------------------------------------
+
+fn repo() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name == "node_modules" || name == "test-results" || name == "bun.lock" {
+            continue;
+        }
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &to.join(&name));
+        } else {
+            fs::copy(entry.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
+/// Links `target` (a `node_modules` folder holding `packages`) into the
+/// project copy; `false` (with a message) when the tool is not installed.
+fn link_node_modules(root: &Path, target: &Path, packages: &[&str], install: &str) -> bool {
+    for package in packages {
+        if !target.join(package).join("package.json").is_file() {
+            eprintln!("skipped: {package} is not installed (run `{install}`)");
+            return false;
+        }
+    }
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(target, root.join("node_modules"));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(target, root.join("node_modules"));
+    match linked {
+        Ok(()) => true,
+        Err(err) => {
+            eprintln!("skipped: cannot link node_modules: {err}");
+            false
+        }
+    }
+}
+
+/// A copy of `fixtures/test-runners` at `<dir>/p` on real PTYs and the real
+/// debugger.
+async fn open_test_project(dir: &Path) -> (Arc<Session>, Arc<Events>, std::path::PathBuf) {
+    let root = dir.join("p");
+    copy_dir(&repo().join("fixtures/test-runners"), &root);
+    let events = Arc::new(Events::default());
+    let mut config = SessionConfig::new(dir.join("data"));
+    config.run_backend = Some(Arc::new(ferrule_terminal::native::NativeBackend));
+    config.debug_connector = Some(Arc::new(ferrule_core::CdpConnector));
+    let s = Session::with_config(config, events.clone()).unwrap();
+    s.open_project(root.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    (s, events, root)
+}
+
+fn test_config(framework: TestFramework, file: &str, name: &[&str]) -> RunConfig {
+    RunConfig {
+        id: "adhoc:test".into(),
+        name: name.join(" "),
+        kind: RunKind::Test {
+            framework,
+            scope: TestScope {
+                files: Vec::new(),
+                tests: vec![TestRef {
+                    file: file.into(),
+                    name: name.iter().map(|n| (*n).to_owned()).collect(),
+                    line: None,
+                }],
+            },
+        },
+        cwd: String::new(),
+        args: Vec::new(),
+        env: Vec::new(),
+        package_manager: None,
+    }
+}
+
+impl Events {
+    /// Where each stop of the session was, as `(reason, file)`.
+    fn stops(&self, session: u32) -> Vec<(String, String)> {
+        self.debug(session)
+            .into_iter()
+            .filter_map(|d| match d.event {
+                DebugEventKind::Paused { reason, frames, .. } => Some((
+                    format!("{reason:?}"),
+                    frames
+                        .first()
+                        .map(|f| f.location.path_or_script.clone())
+                        .unwrap_or_default(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Resumes until the program stops in a file ending with `suffix` (the tool
+/// stops once on its own first, in a file of its own). Returns that stop.
+async fn resume_until_in(
+    s: &Session,
+    events: &Events,
+    session: u32,
+    suffix: &str,
+) -> (String, String) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    // Stops before this call were handled by the caller.
+    let mut handled = events.stops(session).len();
+    loop {
+        let stops = events.stops(session);
+        if let Some(found) = stops.iter().find(|(_, file)| file.ends_with(suffix)) {
+            return found.clone();
+        }
+        if stops.len() > handled {
+            handled = stops.len();
+            // Paused in a file of the tool: let it go on.
+            if s.debug_resume(session).await.is_err() {
+                // Not paused any more: the next event decides.
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "waiting for a stop in {suffix}; the stops are {stops:?}, events {:?}",
+            events.kinds(session)
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test]
+async fn real_vitest_a_single_test_stops_at_breakpoints_in_the_test_and_the_code_under_test() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events, root) = open_test_project(dir.path()).await;
+    if !link_node_modules(
+        &root,
+        &repo().join("node_modules"),
+        &["vitest"],
+        "bun install",
+    ) {
+        return;
+    }
+    // `expect(add(1, 2))` in the test and `return a + b;` in the code under test.
+    s.toggle_breakpoint("src/math.test.ts".into(), 6)
+        .await
+        .unwrap();
+    s.toggle_breakpoint("src/math.ts".into(), 1).await.unwrap();
+    s.trust_project().await.unwrap();
+
+    let config = test_config(TestFramework::Vitest, "src/math.test.ts", &["math", "adds"]);
+    let (session, run) = match s.start_debug(config, SIZE).await.unwrap() {
+        StartDebug::Started { session, run } => (session, run.id),
+        other => panic!("expected a started session, got {other:?}"),
+    };
+    let (_, in_test) = resume_until_in(&s, &events, session, "src/math.test.ts").await;
+    assert!(in_test.ends_with("src/math.test.ts"), "{in_test}");
+    let frame = events
+        .debug(session)
+        .into_iter()
+        .find_map(|d| match d.event {
+            DebugEventKind::Paused { frames, .. }
+                if frames[0]
+                    .location
+                    .path_or_script
+                    .ends_with("src/math.test.ts") =>
+            {
+                Some(frames[0].clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(frame.location.line, 6, "the test's own line");
+    s.debug_resume(session).await.unwrap();
+    resume_until_in(&s, &events, session, "src/math.ts").await;
+    s.debug_resume(session).await.unwrap();
+    wait_for_end(&events, session).await;
+    // The run is a normal test run: its result is read as usual.
+    wait_run_finished(&events, run).await;
+    let verified = s.breakpoints().await.unwrap();
+    assert_eq!(verified.len(), 2);
+
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&root, &report.still_running);
+}
+
+#[tokio::test]
+async fn real_jest_a_single_test_stops_at_breakpoints_in_the_test_and_the_code_under_test() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events, root) = open_test_project(dir.path()).await;
+    if !link_node_modules(
+        &root,
+        &repo().join("fixtures/test-runners/node_modules"),
+        &["jest"],
+        "bun install --cwd fixtures/test-runners",
+    ) {
+        return;
+    }
+    s.toggle_breakpoint("jest/math.test.cjs".into(), 4)
+        .await
+        .unwrap();
+    s.toggle_breakpoint("jest/math.cjs".into(), 1)
+        .await
+        .unwrap();
+    s.trust_project().await.unwrap();
+
+    let config = test_config(TestFramework::Jest, "jest/math.test.cjs", &["math", "adds"]);
+    let (session, run) = match s.start_debug(config, SIZE).await.unwrap() {
+        StartDebug::Started { session, run } => (session, run.id),
+        other => panic!("expected a started session, got {other:?}"),
+    };
+    resume_until_in(&s, &events, session, "jest/math.test.cjs").await;
+    s.debug_resume(session).await.unwrap();
+    resume_until_in(&s, &events, session, "jest/math.cjs").await;
+    s.debug_resume(session).await.unwrap();
+    wait_for_end(&events, session).await;
+    wait_run_finished(&events, run).await;
+
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&root, &report.still_running);
+}
+
+#[tokio::test]
+async fn tests_that_cannot_be_debugged_say_why_and_start_nothing() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events, root) = open_test_project(dir.path()).await;
+    s.trust_project().await.unwrap();
+
+    // Playwright: its tests run in workers the debugger does not attach to.
+    let playwright = test_config(TestFramework::Playwright, "e2e/math.spec.ts", &["adds"]);
+    let err = s.start_debug(playwright, SIZE).await.unwrap_err();
+    assert_eq!(err.kind, IpcErrorKind::InvalidArgument);
+    assert!(err.message.contains("Playwright"), "{}", err.message);
+
+    // A Vitest older than the version the options were verified on.
+    let old = root.join("node_modules/vitest");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(
+        old.join("package.json"),
+        r#"{ "name": "vitest", "version": "3.2.1", "bin": { "vitest": "vitest.mjs" } }"#,
+    )
+    .unwrap();
+    fs::write(old.join("vitest.mjs"), "").unwrap();
+    let vitest = test_config(TestFramework::Vitest, "src/math.test.ts", &["math", "adds"]);
+    let err = s.start_debug(vitest, SIZE).await.unwrap_err();
+    assert_eq!(err.kind, IpcErrorKind::InvalidArgument);
+    assert!(
+        err.message.contains("3.2.1") && err.message.contains("5 and newer"),
+        "{}",
+        err.message
+    );
+
+    // An inspector flag among the arguments of a test run.
+    let mut flagged = test_config(TestFramework::Jest, "jest/math.test.cjs", &["math", "adds"]);
+    flagged.args.push("--inspect".into());
+    let err = s.start_debug(flagged, SIZE).await.unwrap_err();
+    assert_eq!(err.kind, IpcErrorKind::InvalidArgument);
+
+    assert!(s.runs().await.unwrap().is_empty(), "no run was started");
+    assert_eq!(
+        s.debug_session_count().unwrap(),
+        0,
+        "no session was started"
+    );
+    assert!(events.debug(1).is_empty());
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&root, &report.still_running);
 }

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -392,12 +392,23 @@ fn to_ipc_error(err: &DebugError) -> IpcError {
 ///
 /// # Errors
 /// [`IpcErrorKind::InvalidArgument`] saying what to change.
-pub(crate) fn check_debuggable(config: &RunConfig) -> Result<(), IpcError> {
+pub(crate) fn check_debuggable(config: &RunConfig, root: &Path) -> Result<(), IpcError> {
     let refuse = |message: String| Err(IpcError::new(IpcErrorKind::InvalidArgument, message));
-    if !matches!(config.kind, RunKind::Node { .. }) {
-        return refuse(
-            "only a Node file can be debugged for now (npm scripts and tests come later)".into(),
-        );
+    match &config.kind {
+        RunKind::Node { .. } => {}
+        RunKind::Test { framework, .. } => {
+            // Before anything starts: a framework or version that cannot be
+            // debugged is explained, and no run or session is left behind.
+            if let Err(err) = rd::debug_support(*framework, &root.join(&config.cwd)) {
+                return refuse(err.to_string());
+            }
+        }
+        RunKind::NpmScript { .. } => {
+            return refuse(
+                "only a Node file or a Vitest or Jest test can be debugged for now (npm scripts come later)"
+                    .into(),
+            );
+        }
     }
     if let Some(arg) = config.args.iter().find(|a| a.starts_with("--inspect")) {
         return refuse(format!(
@@ -1683,24 +1694,32 @@ mod tests {
 
     #[test]
     fn inspector_flags_in_a_configuration_are_refused() {
-        assert!(check_debuggable(&node(&[], &[])).is_ok());
-        assert!(check_debuggable(&node(&["--verbose", "x"], &[("A", "b")])).is_ok());
+        assert!(check_debuggable(&node(&[], &[]), Path::new(".")).is_ok());
+        assert!(
+            check_debuggable(&node(&["--verbose", "x"], &[("A", "b")]), Path::new(".")).is_ok()
+        );
         for arg in [
             "--inspect",
             "--inspect-brk=0.0.0.0:9229",
             "--inspect-port=1",
         ] {
-            let err = check_debuggable(&node(&[arg], &[])).unwrap_err();
+            let err = check_debuggable(&node(&[arg], &[]), Path::new(".")).unwrap_err();
             assert_eq!(err.kind, IpcErrorKind::InvalidArgument, "{arg}");
         }
         for key in ["NODE_OPTIONS", "node_options"] {
-            let err =
-                check_debuggable(&node(&[], &[(key, "--max-old-space-size=1 --inspect-brk")]))
-                    .unwrap_err();
+            let err = check_debuggable(
+                &node(&[], &[(key, "--max-old-space-size=1 --inspect-brk")]),
+                Path::new("."),
+            )
+            .unwrap_err();
             assert_eq!(err.kind, IpcErrorKind::InvalidArgument, "{key}");
         }
         assert!(
-            check_debuggable(&node(&[], &[("NODE_OPTIONS", "--max-old-space-size=1")])).is_ok()
+            check_debuggable(
+                &node(&[], &[("NODE_OPTIONS", "--max-old-space-size=1")]),
+                Path::new(".")
+            )
+            .is_ok()
         );
     }
 
@@ -1711,7 +1730,7 @@ mod tests {
             script: "dev".into(),
         };
         assert_eq!(
-            check_debuggable(&config).unwrap_err().kind,
+            check_debuggable(&config, Path::new(".")).unwrap_err().kind,
             IpcErrorKind::InvalidArgument
         );
     }
