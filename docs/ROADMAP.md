@@ -880,11 +880,11 @@ slices 8 and 9 only need the fake backend from slice 5.
     recorded (or listed as open, never claimed); `du -sh target` is
     reported.
 
-## M6: UI design (not started)
+## M6: UI design (Part 1 in progress; Part 2 not approved)
 
-Spec: [M6-DESIGN.md](M6-DESIGN.md). Start only when the maintainer says
-"start M6"; Part 2 only after "continue with M6 part 2". Until then features
-are built functionally, using CSS variables where easy.
+Spec: [M6-DESIGN.md](M6-DESIGN.md). The maintainer said M6 may start in
+parallel with M5b; Part 2 only after "continue with M6 part 2". Features
+still in flight (M5b) are built functionally and migrated later.
 
 **Done when** (from the spec):
 
@@ -958,6 +958,63 @@ are built functionally, using CSS variables where easy.
 
 Part 2 (settings dialog, notification toasts, welcome screen) is planned in
 the spec and gets its own done-when when it starts.
+
+### M6 plan (Part 1)
+
+**Branching.** M6 work lives on the long-lived branch `m6` (from `m5a`).
+Every M6 PR targets `m6`, not `m5a`; `m6` is merged as one piece when the
+maintainer approves the result. M5b PRs keep targeting `m5a`; `m6` takes
+`m5a` in with merges, never rebases, so the M6 history stays stable.
+
+**Slices, in order** (each is one task and one PR; "needs" are hard
+dependencies):
+
+| Slice | Task    | Content                                                                                                                                          | Needs      |
+| ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| M6-1  | MUD-T01 | This plan, `tokens.css` (dark and light), bundled fonts, shared primitives with unit tests, a primitives gallery (`?primitives`) to look at them | nothing    |
+| M6-2  | MUD-T02 | Icon system: Lucide UI icons, file-type icons with the license procedure and an allowlist test, our own icons in `src/ui/ferrule/`               | M6-1       |
+| M6-3  | MUD-T03 | Islands shell: frame, rounded panels, tool window stripes, resizable and persisted workspace, minimum window size                                | M6-1       |
+| M6-4  | MUD-T04 | Top bar, main menu (real actions only), status bar with breadcrumbs                                                                              | M6-2, M6-3 |
+| M6-5  | MUD-T05 | Project tree and editor chrome (tabs, gutter, inspection widget, empty state)                                                                    | M6-2, M6-3 |
+| M6-6  | MUD-T06 | Migrate all popups and panels to the shared style, theme switch (system / dark / light)                                                          | M6-4, M6-5 |
+| M6-7  | MUD-T07 | Visual verification in dark and light, clipped-text check, typing latency re-measure (Part 3)                                                    | M6-6       |
+
+**What is verified, and how.**
+
+| What                            | How                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Token values and theme parity   | Unit test parses `tokens.css`: dark values equal the spec, both light blocks equal each other, same variable set               |
+| Contrast (WCAG AA)              | Unit test: text and muted text on panel, editor, line, popup and frame backgrounds, links and states, in dark and light        |
+| No hardcoded colors or sizes    | Unit test scans the primitives' CSS and TypeScript for hex and `rgb()` colors, `px` sizes and inline styles                    |
+| Primitive behavior and keyboard | One unit test file per primitive group (happy-dom): roles, aria state, click, Enter, Space, Esc, arrows, focus trap, mnemonics |
+| Fonts load offline              | Files are bundled under `src/assets/fonts/`; CSP stays `default-src 'self'`; the gallery run in Chromium reports them loaded   |
+| Looks right in both themes      | Screenshots of the gallery (M6-1) and of every key screen (M6-7) in dark and light, opened and compared with the written spec  |
+| Resizing, persistence           | Playwright drag, limits, reset, collapse, reload (M6-3)                                                                        |
+| Icon licenses                   | A test fails on an icon file that is not allowlisted, lacks its header, or has no `THIRD_PARTY_LICENSES.md` entry (M6-2)       |
+| Typing latency                  | `perf/` harness before and after, on a real display if available (M6-7)                                                        |
+
+**Risks.**
+
+- **Reference screenshots are not in the repo or visible to the agents.** The
+  written spec and the token values are the source of truth; any detail
+  that only a screenshot answers is asked of the maintainer (through the
+  lead) and recorded in the spec once answered.
+- **Migrating while M5b still changes screens** (Run window, gutter, Debug
+  window). Primitives use their own `ui-*` class names and `--ui-*`
+  variables, so they coexist with `--fr-*` until M6-6; M5b UI work keeps
+  using `--fr-*` and is migrated in M6-6.
+- **Paint cost.** Typing latency was 37 to 53 ms on Xvfb before M6. Shadows
+  and translucent layers over the editor are kept off the editor's own
+  surface; M6-7 profiles before and after.
+- **Fonts.** Latin subsets only (smaller files); Inter 400/500/600/700 and
+  JetBrains Mono 400/700. A file that needs other scripts falls back to the
+  system font. JetBrains Mono's ligatures are on by default; M6-5 decides
+  whether the editor turns them off.
+- **Icon licenses** (M6-2): the procedure in the spec is mandatory; where a
+  path's license is unclear we draw our own.
+- **Theme switch** (M6-6): `data-theme` on `<html>` is already honored by
+  `tokens.css`; the old `--fr-*` light theme follows only the OS until
+  migrated, so a forced theme is checked screen by screen in M6-6.
 
 ## After M5 (feature scope phases 3 and 4)
 

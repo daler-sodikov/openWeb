@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-1: design tokens, fonts and shared primitives)
+
+- `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
+  properties: dark colors from the design spec, an equally complete light
+  theme (WCAG AA text contrast, unit-tested for both), a 4px spacing scale,
+  radii, shadows, control sizes and layers. The theme follows the OS;
+  `data-theme="dark"` or `"light"` on `<html>` forces one.
+- Bundled fonts (Latin subset, SIL OFL 1.1, licenses recorded): Inter for the
+  UI and JetBrains Mono for code, loaded from our own origin.
+- Shared UI primitives in `src/ui/primitives/`: button, icon button, input,
+  tab, tree row, list row, menu (separators, shortcuts, mnemonics,
+  submenus), tooltip, panel header, status bar item and dialog (focus trap,
+  Esc, Enter), with keyboard behavior and unit tests. A test rejects
+  hardcoded colors and pixel sizes in them.
+- Demo: run `bun run dev`, open `http://localhost:1420/?primitives` (add
+  `&theme=light` for the light theme) and you see every primitive in its
+  states; Tab through the dialog to check the focus trap.
+- The M6 plan (slices, branching, verification, risks) is in
+  `docs/ROADMAP.md`. Existing screens are unchanged.
+
 ### Added (M5b-7: frames, variables, evaluate and watches)
 
 - Commands `debug_select_frame` (returns the frame's scopes), `debug_variables`
