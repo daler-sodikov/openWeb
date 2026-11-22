@@ -16,6 +16,7 @@ const keys = {
   stepInto: "F7",
   stepOut: "Shift+F8",
   stop: isMac ? "Meta+F2" : "Control+F2",
+  toggleBreakpoint: isMac ? "Meta+F8" : "Control+F8",
 };
 
 const SCRIPT = [
@@ -90,4 +91,152 @@ test("Stop ends a paused session and clears the line", async ({ page, project })
   // A step key with no session says so instead of doing nothing.
   await page.keyboard.press(keys.stepOver);
   await expect(page.getByTestId("status-notice")).toContainText("No debug session");
+});
+
+// ---- the breakpoint column (M5b-8, part 2) ----
+
+interface Listed {
+  id: number;
+  path: string;
+  line: number;
+  enabled: boolean;
+}
+
+/** Rust's list: the single source of truth the gutter must match. */
+async function listed(): Promise<Listed[]> {
+  return (await backend("breakpoints", {})) as Listed[];
+}
+
+/** The gutter cell of a zero-based line (the first cell is CodeMirror's spacer). */
+function cell(page: Page, line: number) {
+  return page
+    .locator(".editor-host:not([hidden]) .cm-breakpoint-gutter .cm-gutterElement")
+    .nth(line + 1);
+}
+
+function markers(page: Page) {
+  return page.locator(
+    ".editor-host:not([hidden]) [data-testid=breakpoint-marker]:not(.breakpoint-spacer)",
+  );
+}
+
+async function openScript(page: Page, project: string): Promise<void> {
+  fs.writeFileSync(path.join(project, "main.js"), SCRIPT);
+  await openApp(page, project);
+  await backend("trust_project", {});
+  await openFile(page, "main.js");
+}
+
+test("a gutter click and Ctrl+F8 toggle a breakpoint that Rust keeps", async ({
+  page,
+  project,
+}) => {
+  await openScript(page, project);
+
+  await cell(page, 2).click();
+  await expect(markers(page)).toHaveCount(1);
+  await expect(markers(page).first()).toHaveAttribute("data-state", "unverified");
+  await expect(markers(page).first()).toHaveAttribute("title", /No debug session/);
+  expect((await listed()).map((b) => b.line)).toEqual([2]);
+
+  // A second click removes it.
+  await cell(page, 2).click();
+  await expect(markers(page)).toHaveCount(0);
+  expect(await listed()).toEqual([]);
+
+  // Ctrl+F8 toggles on the caret's line (line 4 here).
+  await page.locator(".editor-host:not([hidden]) .cm-content").click();
+  await page.keyboard.press("ControlOrMeta+Home");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press(keys.toggleBreakpoint);
+  await expect(markers(page)).toHaveCount(1);
+  expect((await listed()).map((b) => b.line)).toEqual([3]);
+  await page.keyboard.press(keys.toggleBreakpoint);
+  await expect(markers(page)).toHaveCount(0);
+});
+
+test("the gutter never holds line numbers of its own: an edit moves the marker as Rust says", async ({
+  page,
+  project,
+}) => {
+  await openScript(page, project);
+  await cell(page, 3).click();
+  await expect(markers(page)).toHaveCount(1);
+
+  // The marker carries no line number; where it is drawn is where Rust put it.
+  await expect(markers(page).first()).not.toHaveAttribute("data-line", /.*/);
+
+  // Insert two lines at the top: the breakpoint moves from line 4 to line 6.
+  await page.locator(".editor-host:not([hidden]) .cm-content").click();
+  await page.keyboard.press("ControlOrMeta+Home");
+  // Inserted as one input event (like a paste): Enter has its own path in Rust.
+  await page.keyboard.insertText("// a\n// b\n");
+  await expect.poll(async () => (await listed()).map((b) => b.line)).toEqual([5]);
+
+  const marker = await markers(page).first().boundingBox();
+  const sixth = await page.locator(".editor-host:not([hidden]) .cm-line").nth(5).boundingBox();
+  expect(marker && sixth).toBeTruthy();
+  if (marker && sixth) {
+    const middle = marker.y + marker.height / 2;
+    expect(middle).toBeGreaterThanOrEqual(sixth.y);
+    expect(middle).toBeLessThanOrEqual(sixth.y + sixth.height);
+  }
+  await expect(markers(page)).toHaveCount(1);
+});
+
+test("the popup edits a condition, a log message and the enabled state", async ({
+  page,
+  project,
+}) => {
+  await openScript(page, project);
+  await cell(page, 1).click({ button: "right" });
+  const popup = page.getByTestId("breakpoint-popup");
+  await expect(popup).toBeVisible();
+  await expect(markers(page)).toHaveCount(1);
+
+  await popup.getByTestId("breakpoint-condition").fill("first > 0");
+  await popup.getByTestId("breakpoint-done").click();
+  await expect(popup).toBeHidden();
+  await expect(markers(page).first()).toHaveAttribute("data-kind", "conditional");
+  await expect(markers(page).first()).toHaveAttribute("title", /Condition: first > 0/);
+  expect(await listed()).toMatchObject([{ line: 1, condition: "first > 0" }]);
+
+  // A log message replaces pausing: the marker becomes a log point.
+  await cell(page, 1).click({ button: "right" });
+  await popup.getByTestId("breakpoint-condition").fill("");
+  await popup.getByTestId("breakpoint-log").fill("first is {first}");
+  await popup.getByTestId("breakpoint-log").press("Enter");
+  await expect(markers(page).first()).toHaveAttribute("data-kind", "log");
+  expect(await listed()).toMatchObject([{ logMessage: "first is {first}" }]);
+
+  // Disabled: kept, drawn as such.
+  await cell(page, 1).click({ button: "right" });
+  await popup.getByTestId("breakpoint-enabled").uncheck();
+  await popup.getByTestId("breakpoint-done").click();
+  await expect(markers(page).first()).toHaveAttribute("data-state", "disabled");
+  expect(await listed()).toMatchObject([{ enabled: false }]);
+
+  // Remove from the popup.
+  await cell(page, 1).click({ button: "right" });
+  await popup.getByTestId("breakpoint-remove").click();
+  await expect(markers(page)).toHaveCount(0);
+  expect(await listed()).toEqual([]);
+});
+
+test("a breakpoint is unverified without a session and verified once one runs", async ({
+  page,
+  project,
+}) => {
+  await openScript(page, project);
+  await cell(page, 3).click();
+  await expect(markers(page).first()).toHaveAttribute("data-state", "unverified");
+
+  await page.keyboard.press(keys.debug);
+  await expect.poll(() => stoppedOn(page)).toBe("const first = 1;");
+  await expect(markers(page).first()).toHaveAttribute("data-state", "verified");
+
+  // Stopping the session sets it back to unverified.
+  await page.keyboard.press(keys.stop);
+  await expect.poll(() => stoppedOn(page)).toBeNull();
+  await expect(markers(page).first()).toHaveAttribute("data-state", "unverified");
 });

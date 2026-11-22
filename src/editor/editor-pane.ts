@@ -46,6 +46,7 @@ import {
 
 import {
   commands,
+  type BreakpointInfo_Deserialize as BreakpointInfo,
   type CaretInfo,
   type CompletionList_Serialize as CompletionList,
   type DocumentEdit_Serialize as DocumentEdit,
@@ -59,6 +60,7 @@ import {
   type TestBlock,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
+import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
@@ -130,6 +132,10 @@ export interface PaneHost {
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void;
   /** A test run marker was clicked: run the block at zero-based `line`. */
   runTest(pane: EditorPane, line: number): void;
+  /** The breakpoint column was clicked: toggle one at zero-based `line`. */
+  toggleBreakpoint(pane: EditorPane, line: number): void;
+  /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
+  editBreakpoint(pane: EditorPane, line: number, event: MouseEvent): void;
 }
 
 // Folding ranges from Rust, mapped through edits until fresh ones arrive.
@@ -262,6 +268,10 @@ export class EditorPane implements DocPane {
 
   setTestBlocks(blocks: readonly TestBlock[]): void {
     this.view.dispatch({ effects: setTestBlocks.of(blocks) });
+  }
+
+  setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
+    this.view.dispatch({ effects: setBreakpointMarks.of(breakpoints) });
   }
 
   setExecutionLine(line: number | null): void {
@@ -569,6 +579,14 @@ export class EditorPane implements DocPane {
         colorScheme.of(colorSchemeFlag(prefersDark())),
         editorChrome,
         blameGutter,
+        breakpointGutter({
+          toggle: (line) => {
+            this.host.toggleBreakpoint(this, line);
+          },
+          edit: (line, event) => {
+            this.host.editBreakpoint(this, line, event);
+          },
+        }),
         lineNumbers(),
         executionLine(),
         testGutter((block) => {

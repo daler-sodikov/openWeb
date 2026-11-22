@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added (M5b-8, part 1: debug keys and the execution line)
+### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
   open Node file when none is selected; F9 resumes, F8, F7 and Shift+F8 step,
@@ -15,8 +15,16 @@ All notable changes to this project are documented here. The format follows
   exited. A toolbar button starts a session too.
 - A paused program opens its file and marks the line it stopped on; the mark
   is cleared when the program runs again or the session ends.
-- Not done yet in this slice (waits for the breakpoint commands of M5b-6):
-  the breakpoint gutter, its popup, and Ctrl+F8.
+- A breakpoint column left of the line numbers: a click or Ctrl+F8 (Cmd+F8 on
+  macOS) toggles a breakpoint, a right click opens a popup for its condition,
+  log message and enabled state (or removes it). Markers show verified,
+  unverified (with the reason as a tooltip), disabled, conditional and log
+  point. Rust owns the breakpoints; the column draws what `breakpoints()` and
+  the `breakpointsChanged` event say, keeps no line numbers of its own, and a
+  test inserts lines above a breakpoint to check the marker follows Rust.
+- Known gap (core, M5b-6): pressing Enter above a breakpoint does not move it,
+  because the Enter path in Rust does not call the breakpoint edit hook; typed
+  characters, paste, undo and redo do.
 
 ### Added (M5b-6: breakpoints in the core)
 

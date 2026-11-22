@@ -218,6 +218,10 @@ export class Workbench implements PaneHost, DocHost {
       startDebug: () => {
         this.runs.startDebug();
       },
+      activePane: () => this.active,
+      showPopup: (popup) => {
+        this.showPopup(popup);
+      },
       sessionEnded: (session) => {
         this.runs.debugEnded(session);
       },
@@ -618,6 +622,7 @@ export class Workbench implements PaneHost, DocHost {
       document.title = `${this.info.name} — ${project.name}`;
       this.hasProject = true;
       void this.git.load();
+      void this.debug.loadBreakpoints();
       this.tree.setRoot(unwrap(await commands.listDir("")));
       this.notify("");
       this.renderWelcome(project.name);
@@ -662,6 +667,7 @@ export class Workbench implements PaneHost, DocHost {
         const opened = unwrap(await openDocumentAt(path));
         const doc = new DocModel(opened, this);
         this.docs.set(path, doc);
+        this.debug.docOpened(doc);
         this.notify(opened.restored ? `Restored unsaved changes in ${doc.name}` : "");
         return doc;
       } catch (error: unknown) {
@@ -1064,6 +1070,14 @@ export class Workbench implements PaneHost, DocHost {
     ]) {
       if (other !== element) other.hidden = true;
     }
+  }
+
+  toggleBreakpoint(pane: EditorPane, line: number): void {
+    this.debug.toggleAt(pane.path, line);
+  }
+
+  editBreakpoint(pane: EditorPane, line: number): void {
+    this.debug.edit(pane.path, line);
   }
 
   runTest(pane: EditorPane, line: number): void {
