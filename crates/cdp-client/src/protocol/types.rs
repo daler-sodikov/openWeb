@@ -1,7 +1,23 @@
 //! Shared protocol types (`Runtime` and `Debugger` domains).
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+
+/// A 0-based column. V8 reports `-1` and other negative numbers for the
+/// start of a function that was wrapped by a loader (Vitest's workers send
+/// `-196`), so the number is read signed and negatives become 0: a decode
+/// error here would drop the whole `Debugger.paused` event and the program
+/// would sit stopped without the debugger ever hearing of it.
+fn column<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = i64::deserialize(deserializer)?;
+    Ok(u32::try_from(value.clamp(0, i64::from(u32::MAX))).unwrap_or(0))
+}
+
+/// [`column`] for an optional field.
+fn optional_column<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<i64>::deserialize(deserializer)?
+        .map(|value| u32::try_from(value.clamp(0, i64::from(u32::MAX))).unwrap_or(0)))
+}
 
 /// A script position, 0-based line and column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,8 +27,12 @@ pub struct Location {
     pub script_id: String,
     /// 0-based line.
     pub line_number: u32,
-    /// 0-based column.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// 0-based column (negative values from V8 read as 0).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_column"
+    )]
     pub column_number: Option<u32>,
 }
 
@@ -192,7 +212,8 @@ pub struct StackFrame {
     pub url: String,
     /// 0-based line.
     pub line_number: u32,
-    /// 0-based column.
+    /// 0-based column (negative values from V8 read as 0).
+    #[serde(deserialize_with = "column")]
     pub column_number: u32,
 }
 
@@ -220,7 +241,8 @@ pub struct ExceptionDetails {
     pub text: String,
     /// 0-based line.
     pub line_number: u32,
-    /// 0-based column.
+    /// 0-based column (negative values from V8 read as 0).
+    #[serde(deserialize_with = "column")]
     pub column_number: u32,
     /// The script id.
     #[serde(default, skip_serializing_if = "Option::is_none")]

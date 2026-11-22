@@ -276,3 +276,35 @@ fn unknown_events_and_fields_are_ignored() -> TestResult {
     assert!(Event::from_raw("Debugger.paused", &serde_json::json!({ "reason": 5 })).is_err());
     Ok(())
 }
+
+/// A `Debugger.paused` event captured from a Vitest 5.1 worker on Node 24:
+/// its first frame has `columnNumber: -196` (function location) and `-1`
+/// (scope start). It must decode, with those columns read as 0.
+#[test]
+fn a_paused_event_with_negative_columns_decodes() -> TestResult {
+    let path = format!(
+        "{}/tests/data/paused-vitest-worker.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let params: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    assert!(params.to_string().contains("\"columnNumber\":-196"));
+    let Some(Event::Paused(paused)) = Event::from_raw("Debugger.paused", &params)? else {
+        return Err("not a paused event".into());
+    };
+    assert_eq!(paused.reason, "other");
+    let top = &paused.call_frames[0];
+    assert_eq!(
+        top.function_location.as_ref().and_then(|l| l.column_number),
+        Some(0)
+    );
+    assert_eq!(
+        top.scope_chain[0]
+            .start_location
+            .as_ref()
+            .and_then(|l| l.column_number),
+        Some(0)
+    );
+    // The real position is untouched.
+    assert_eq!(top.location.column_number, Some(30));
+    Ok(())
+}
