@@ -25,6 +25,19 @@ All notable changes to this project are documented here. The format follows
   without regenerating the IPC types); `lint`, `typecheck` and `test` are
   unchanged. No check was dropped on any OS.
 
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
+  code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
+  back and never calls `origin()` or handles `blob:` URLs; whether Tauri's own
+  use of `url` reaches `origin()` was not checked.
+- `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
+  (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
+  both crates are in the lockfile and `cargo deny` fails without them.
+
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
