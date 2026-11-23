@@ -420,6 +420,22 @@ pub(crate) fn check_debuggable(config: &RunConfig) -> Result<(), IpcError> {
     Ok(())
 }
 
+/// The frames of a stop name files inside the project by project-relative
+/// path, like the open documents and breakpoints the frontend matches them
+/// with. Node reports absolute paths. Library frames (`node_modules`, Node's
+/// own) and files outside the project keep theirs: the frontend opens those
+/// read-only.
+fn project_relative(kind: &mut ipc::DebugEventKind, root: &std::path::Path) {
+    let ipc::DebugEventKind::Paused { frames, .. } = kind else {
+        return;
+    };
+    for frame in frames.iter_mut().filter(|f| !f.is_library) {
+        if let Some(relative) = rd::paths::relative_to(&frame.location.path_or_script, root) {
+            frame.location.path_or_script = relative;
+        }
+    }
+}
+
 /// A free loopback port. The window between closing it and Node binding it
 /// is tiny; if it is lost, attaching fails and the session ends.
 pub(crate) fn free_port() -> Result<u16, IpcError> {
@@ -548,6 +564,7 @@ async fn drive(d: Drive) {
                     d.breakpoints.set_state(*id, state.clone());
                 }
                 if let Some(mut kind) = to_ipc(&event) {
+                    project_relative(&mut kind, &d.root);
                     if let (
                         ipc::DebugEventKind::Paused { watches, .. },
                         rd::DebugEvent::Paused(info),
@@ -1851,6 +1868,60 @@ mod tests {
         assert_eq!(frames[0].location.generated.unwrap().line, 9);
         assert!(frames[0].is_library);
         assert!(to_ipc(&rd::DebugEvent::Output { text: "x".into() }).is_none());
+    }
+
+    #[test]
+    fn project_files_of_a_stop_are_shown_relative_and_library_files_are_not() {
+        let root = std::path::Path::new("/work/app");
+        let frame = |path: &str, is_library: bool| rd::Frame {
+            id: path.into(),
+            name: "f".into(),
+            location: rd::Location {
+                path_or_script: path.into(),
+                line: 6,
+                column: 4,
+                generated: None,
+            },
+            is_library,
+            scopes: Vec::new(),
+        };
+        let paused = rd::DebugEvent::Paused(rd::PauseInfo::new(
+            rd::PauseReason::Breakpoint,
+            vec![
+                frame("/work/app/src/math.test.ts", false),
+                frame("/work/app/node_modules/vitest/dist/run.js", true),
+                frame("/elsewhere/lib.js", false),
+                frame("node:vm", true),
+                frame("src/already.ts", false),
+            ],
+        ));
+        let Some(mut kind) = to_ipc(&paused) else {
+            panic!("expected an event");
+        };
+        project_relative(&mut kind, root);
+        let ipc::DebugEventKind::Paused { frames, .. } = kind else {
+            panic!("expected paused");
+        };
+        let paths: Vec<_> = frames
+            .iter()
+            .map(|f| f.location.path_or_script.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "src/math.test.ts",
+                "/work/app/node_modules/vitest/dist/run.js",
+                "/elsewhere/lib.js",
+                "node:vm",
+                "src/already.ts",
+            ]
+        );
+        // Only the path changes: the line and column are as Node said.
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.location.line == 6 && f.location.column == 4)
+        );
     }
 
     #[tokio::test]

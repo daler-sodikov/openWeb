@@ -49,6 +49,22 @@ All notable changes to this project are documented here. The format follows
   (its workers inherit `--inspect-brk` and fail with "address already in use";
   open item in ROADMAP.md), npm scripts, anything but exactly one test file,
   Vitest older than 5 and Jest older than 29.
+- Fixed (found with real Vitest, affects every real session): a stop named
+  its file by absolute path, while open documents, breakpoints and the
+  frontend's match use project-relative paths, so the execution line was never
+  marked and a second document was opened for the absolute path. Stops in
+  project files are now project-relative; library files (`node_modules`,
+  Node's own) and files outside the project keep their absolute path and open
+  read-only. The scripted debugger of the e2e tests uses relative paths, which
+  is why nothing caught it before.
+- A real-Vitest e2e test (`FERRULE_E2E_REAL_RUNS=1`) debugs one test from the
+  gutter: a breakpoint in the test file stops on the right line, a breakpoint
+  in the code under test stops in `src/math.ts`, and the test passes.
+- Known gap (M5b-7, still open): stops are not mapped back through source
+  maps. For a file that a transformer rewrites (Vitest's `src/math.ts`: the
+  stop on `return a + b;`, line index 1, is reported at line index 3) the
+  marked line is the generated one. The breakpoint itself is set on the right
+  statement. Listed in ROADMAP.md.
 - Found while checking, not fixed here (M5a): for Vitest older than 5 the
   `-t` pattern joins names with `" > "`, which matches nothing, so running a
   single test from the gutter skips every test.

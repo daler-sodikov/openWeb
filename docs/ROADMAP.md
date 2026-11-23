@@ -713,6 +713,16 @@ Playwright test is clicked and starts nothing. Supporting it needs
 auto-attach to child processes (`NodeWorker` / `Target.setAutoAttach`).
 Evidence: ARCHITECTURE.md, 4.10.7.
 
+**Open item (found in M5b-10, from M5b-7): stops are not mapped through source
+maps.** A paused frame shows the position Node reports, which is the generated
+one. Breakpoints are set through source maps (original to generated), but the
+way back is missing. In a file that a transformer rewrites, such as Vitest's
+`src/math.ts` (the stop on `return a + b;`, line index 1, is reported at line
+index 3), the editor marks the wrong line, and the same holds for a `.js` file
+compiled from TypeScript. `DebugLocation.generated` is there for this. The
+decoder maps both ways (`run-debug`, `sourcemap.rs`); core would need each
+script's `sourceMapURL` from `Debugger.scriptParsed` and a map per script.
+
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
 "Start M5b"). Work continues on the `m5a` branch until CI on `main` is

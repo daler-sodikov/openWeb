@@ -1240,8 +1240,9 @@ No debugger logic in TypeScript: the view sends commands and draws events.
   - Vitest runs modules inside a wrapper with a negative column offset, so
     its `Debugger.scriptParsed` and `Debugger.paused` events carry negative
     columns (`startColumn` -209, `functionLocation.columnNumber` -196 in the
-    check above). The protocol types must accept them (see the CHANGELOG
-    entry of M5b-10), or the stops in a Vitest test are dropped.
+    check above). The protocol types take signed columns for this (B-T23);
+    with unsigned ones the `Debugger.paused` of every stop in a Vitest module
+    failed to decode and was dropped.
     Auto-attaching to child processes (`NodeWorker`/`Target.setAutoAttach`)
     is a follow-up, not M5b; it is what Playwright would need.
 
