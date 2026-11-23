@@ -1,5 +1,6 @@
 import "./styles.css";
 import "./styles/tokens.css";
+import "./styles/layout.css";
 import "./ui/primitives/primitives.css";
 
 import { renderFatal, renderedAppName } from "./app/shell";

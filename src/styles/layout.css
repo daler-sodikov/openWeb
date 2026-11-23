@@ -1,0 +1,282 @@
+/* Islands shell (M6-3): a frame with rounded panels, gaps that double as
+   drag handles, and stripes of tool window buttons. Sizes of the panels are
+   runtime values set by src/layout/islands.ts as custom properties on
+   .islands-middle (--isl-left, --isl-right, --isl-bottom and their -gap). */
+
+:root {
+  /* The gap between panels is the drag handle: at least 6px to hit. */
+  --isl-handle: 6px;
+  --isl-stripe: 40px;
+  --isl-stripe-bottom: 32px;
+}
+
+/* clip, not hidden: `hidden` still lets focus or scrollIntoView scroll the
+   page sideways, which cut the first letters off the toolbar and panel titles. */
+html,
+body {
+  overflow: clip;
+}
+
+.islands {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  min-width: 640px;
+  min-height: 400px;
+  height: auto;
+  background: var(--ui-frame-bg);
+  color: var(--ui-text);
+  overflow: clip;
+}
+
+.islands > .toolbar {
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-bottom: 0;
+  background: transparent;
+}
+
+/* Keeps its own background: the legacy status colors are only readable
+   (4.5:1) on it, not on the frame. M6-4 restyles the bar. */
+.islands > .status {
+  border-top: 0;
+  padding: var(--ui-space-1) var(--ui-space-3);
+}
+
+.islands-middle {
+  /* Defaults until src/layout sets the remembered sizes. */
+  --isl-left: 260px;
+  --isl-right: 300px;
+  --isl-bottom: 240px;
+  display: grid;
+  /* Region and handle tracks are `auto`: a closed region and its handle
+     collapse to nothing by CSS alone (see :has below), in the same frame the
+     window un-hides, so a window that measures itself at once gets its size. */
+  grid-template-columns: var(--isl-stripe) auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0 var(--isl-handle) var(--isl-handle) 0;
+}
+
+.islands-center {
+  grid-column: 4;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.island {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: var(--ui-border-width) solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-panel-bg);
+}
+
+.island-editor {
+  grid-row: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.region {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A region without an open window takes no space and shows no border. Not
+   `visibility: hidden`: a window that shows itself and focuses itself in the
+   same tick would find its region still hidden and lose the focus. */
+.region:not(:has(> :not([hidden]))) {
+  width: 0;
+  height: 0;
+  border-width: 0;
+}
+
+.region-left {
+  grid-column: 2;
+  width: var(--isl-left);
+}
+
+.region-right {
+  grid-column: 6;
+  width: var(--isl-right);
+}
+
+.region-bottom {
+  grid-row: 3;
+  height: var(--isl-bottom);
+}
+
+/* Windows fill their region; the region sets the size. */
+.region > .sidebar,
+.region > .tool-window {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  border: 0;
+  background: transparent;
+}
+
+/* Handles */
+.splitter {
+  position: relative;
+  z-index: 1;
+  touch-action: none;
+  outline: none;
+}
+
+/* Handles show only while their region has an open window. */
+.splitter-side-left,
+.splitter-side-right,
+.splitter-side-bottom {
+  display: none;
+}
+
+.islands-middle:has(> .region-left > :not([hidden])) > .splitter-side-left,
+.islands-middle:has(> .region-right > :not([hidden])) > .splitter-side-right {
+  display: block;
+  width: var(--isl-handle);
+}
+
+.islands-center:has(> .region-bottom > :not([hidden])) > .splitter-side-bottom {
+  display: block;
+  height: var(--isl-handle);
+}
+
+.splitter-x {
+  cursor: col-resize;
+}
+
+.splitter-y {
+  cursor: row-resize;
+}
+
+.splitter-side-left {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.splitter-side-right {
+  grid-column: 5;
+  grid-row: 1;
+}
+
+.splitter-side-bottom {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: var(--ui-radius-pill);
+  background: transparent;
+  transition: background var(--ui-transition);
+}
+
+.splitter-x::after {
+  inset: var(--ui-space-2) calc(var(--isl-handle) / 2 - 1px);
+}
+
+.splitter-y::after {
+  inset: calc(var(--isl-handle) / 2 - 1px) var(--ui-space-2);
+}
+
+.splitter:hover::after {
+  background: var(--ui-text-faint);
+}
+
+.splitter.dragging::after,
+.splitter:focus-visible::after {
+  background: var(--ui-accent);
+}
+
+/* While dragging, the cursor and text selection stay put even over other panels. */
+:root[data-resizing] {
+  user-select: none;
+}
+
+:root[data-resizing="x"] * {
+  cursor: col-resize !important;
+}
+
+:root[data-resizing="y"] * {
+  cursor: row-resize !important;
+}
+
+/* Stripes */
+.stripe {
+  display: flex;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-1);
+  box-sizing: border-box;
+}
+
+.stripe[hidden] {
+  display: none;
+}
+
+.stripe-left {
+  grid-column: 1;
+  flex-direction: column;
+  align-items: center;
+  width: var(--isl-stripe);
+  padding-right: var(--ui-space-2);
+}
+
+.stripe-bottom {
+  flex-direction: row;
+  padding-left: var(--isl-stripe);
+  min-height: var(--isl-stripe-bottom);
+}
+
+.stripe-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  padding: 0 var(--ui-space-1);
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font: var(--ui-font-weight-strong) var(--ui-font-size-sm) var(--ui-font-ui);
+  cursor: pointer;
+}
+
+.stripe-button:hover {
+  background: var(--ui-hover-bg);
+  color: var(--ui-text);
+}
+
+.stripe-button[aria-pressed="true"] {
+  background: var(--ui-selection-bg);
+  color: var(--ui-text);
+}
+
+.stripe-button:focus-visible {
+  outline: var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Split editor groups: the handle replaces the old 1px border. */
+.editor-groups > .editor-group {
+  min-width: 160px;
+}
+
+.editor-groups[data-split] > .editor-group:first-child {
+  flex: 0 1 var(--isl-group-a, calc((100% - var(--isl-handle)) / 2));
+}
+
+.editor-groups > .splitter {
+  flex: none;
+  width: var(--isl-handle);
+}
