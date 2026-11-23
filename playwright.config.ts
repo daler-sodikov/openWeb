@@ -14,6 +14,10 @@ const fakeTerminals = process.env.FERRULE_E2E_FAKE_TERMINAL === "1" ? " --fake-t
 // writes recorded test reports, unless FERRULE_E2E_REAL_RUNS=1: then they
 // start real Node, Vitest and Playwright (see e2e/ui/run.spec.ts).
 const fakeRuns = process.env.FERRULE_E2E_REAL_RUNS === "1" ? "" : " --fake-runs";
+// Debug sessions attach to a scripted program (e2e/ui/debug.spec.ts), never
+// to Node's inspector. The flag implies fake runs, so it is left out when
+// real runs are asked for (the debug spec then skips itself).
+const fakeDebug = process.env.FERRULE_E2E_REAL_RUNS === "1" ? "" : " --fake-debug";
 // Optional local override: path to an already installed Chromium/Chrome
 // binary, for machines where `bunx playwright install chromium` is not
 // possible. CI does not set it.
@@ -53,7 +57,7 @@ export default defineConfig({
       timeout: 600_000,
     },
     {
-      command: `cargo run --quiet -p ferrule-app${native} --features headless --bin ferrule-headless -- --port ${String(BACKEND_PORT)} --data-dir "${BACKEND_DATA}"${fakeTerminals}${fakeRuns}`,
+      command: `cargo run --quiet -p ferrule-app${native} --features headless --bin ferrule-headless -- --port ${String(BACKEND_PORT)} --data-dir "${BACKEND_DATA}"${fakeTerminals}${fakeRuns}${fakeDebug}`,
       url: `${BACKEND_URL}/health`,
       // Backend warnings and errors in the test output (tracing writes to
       // stdout, which Playwright drops by default).

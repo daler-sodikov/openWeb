@@ -17,6 +17,46 @@ All notable changes to this project are documented here. The format follows
   breakpoints too. Reloading a file that changed on disk keeps them where they
   are, as designed.
 
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
+  code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
+  back and never calls `origin()` or handles `blob:` URLs; whether Tauri's own
+  use of `url` reaches `origin()` was not checked.
+- `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
+  (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
+  both crates are in the lockfile and `cargo deny` fails without them.
+
+### Added (M5b-8: breakpoint gutter, execution line and debug keys)
+
+- Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
+  open Node file when none is selected; F9 resumes, F8, F7 and Shift+F8 step,
+  Pause has Mod+Alt+P. The keys also work with the Run tab focused. Stop
+  (Ctrl+F2) ends a live debug session, also when its process has already
+  exited. A toolbar button starts a session too.
+- A paused program opens its file and marks the line it stopped on; the mark
+  is cleared when the program runs again or the session ends.
+- A breakpoint column left of the line numbers: a click or Ctrl+F8 (Cmd+F8 on
+  macOS) toggles a breakpoint, a right click opens a popup for its condition,
+  log message and enabled state (or removes it). Markers show verified,
+  unverified (with the reason as a tooltip), disabled, conditional and log
+  point. Rust owns the breakpoints; the column draws what `breakpoints()` and
+  the `breakpointsChanged` event say, keeps no line numbers of its own, and a
+  test inserts lines above a breakpoint to check the marker follows Rust.
+
+### Changed (CI)
+
+- The `Bundle (<os>)` jobs are removed from the GitHub Actions workflow
+  (`.github/workflows/ci.yml`). They ran `bun tauri build` on Linux, macOS and
+  Windows for pushes to `main` and release tags and added little: when the
+  tests pass, bundling almost always does too. `Check` (build, tests, clippy,
+  rustfmt, ESLint, Prettier, TypeScript, Vitest, Playwright) and `cargo-deny`
+  are unchanged. Release bundles are built by hand with `bun tauri build`
+  until there is a release workflow.
+
 ### Added (M5b-6: breakpoints in the core)
 
 - Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,

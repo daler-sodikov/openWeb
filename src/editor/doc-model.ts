@@ -15,6 +15,7 @@ import {
   type DocumentEdit_Serialize as DocumentEdit,
   type EditorSelection as IpcSelection,
   type FoldSpan,
+  type BreakpointInfo_Deserialize as BreakpointInfo,
   type GitBlameLine,
   type GitHunk,
   type HoverResult,
@@ -52,6 +53,10 @@ export interface DocPane {
   setBlame(lines: readonly GitBlameLine[] | null): void;
   /** Run markers of describe/it/test blocks with their last status. */
   setTestBlocks(blocks: readonly TestBlock[]): void;
+  /** The line a paused program is on (zero-based), or null. */
+  setExecutionLine(line: number | null): void;
+  /** The breakpoints of this file, as Rust sent them. */
+  setBreakpoints(breakpoints: readonly BreakpointInfo[]): void;
   setCaretInfo(info: CaretInfo | null): void;
   showExternalChange(show: boolean): void;
   applyDocumentEdit(edit: DocumentEdit): void;
@@ -89,6 +94,8 @@ export class DocModel {
   readonly readOnly: boolean;
   dirty: boolean;
   readonly panes = new Set<DocPane>();
+  private executionLineValue: number | null = null;
+  private breakpointsValue: readonly BreakpointInfo[] = [];
   private hub: EditorState;
   private chain: Promise<void> = Promise.resolve();
   private pushQueued = false;
@@ -136,8 +143,26 @@ export class DocModel {
     return getSyncedVersion(this.hub);
   }
 
+  /** The line a paused program is on, drawn in every pane. */
+  get executionLine(): number | null {
+    return this.executionLineValue;
+  }
+
+  /** The breakpoints of this file; panes opened later get them too. */
+  setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
+    this.breakpointsValue = breakpoints;
+    for (const pane of this.panes) pane.setBreakpoints(breakpoints);
+  }
+
+  setExecutionLine(line: number | null): void {
+    this.executionLineValue = line;
+    for (const pane of this.panes) pane.setExecutionLine(line);
+  }
+
   attach(pane: DocPane): void {
     this.panes.add(pane);
+    if (this.executionLineValue !== null) pane.setExecutionLine(this.executionLineValue);
+    if (this.breakpointsValue.length > 0) pane.setBreakpoints(this.breakpointsValue);
     this.scheduleHighlights();
     this.scheduleFolds(0);
     this.scheduleDiagnostics(0);
