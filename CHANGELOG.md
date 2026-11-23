@@ -74,6 +74,15 @@ All notable changes to this project are documented here. The format follows
   because the Enter path in Rust does not call the breakpoint edit hook; typed
   characters, paste, undo and redo do.
 
+### Fixed (B-T18: the e2e index wait says what it waits for)
+
+- `waitForIndex` in `e2e/ui/harness.ts` (called by `openApp`) timed out at 20 s
+  on Windows CI in three run.spec tests while the fixture indexes in
+  milliseconds. It now samples `search_everywhere` itself, so a timeout says
+  whether the backend kept answering `indexing: true` or a call never
+  returned, how many calls were made, and whether `/health` still answers.
+  The timeout is unchanged.
+
 ### Changed (CI)
 
 - The `Bundle (<os>)` jobs are removed from the GitHub Actions workflow
