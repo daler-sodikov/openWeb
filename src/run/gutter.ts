@@ -2,7 +2,7 @@
 // (found by tree-sitter in Rust) with the block's last status. Clicking a
 // marker asks the host to run that block.
 import { type Extension, type Range, RangeSet, StateEffect, StateField } from "@codemirror/state";
-import { GutterMarker, gutter } from "@codemirror/view";
+import { type BlockInfo, type EditorView, GutterMarker, gutter } from "@codemirror/view";
 
 import type { TestBlock } from "../ipc/bindings";
 import { statusGlyph } from "./format";
@@ -54,25 +54,74 @@ const testMarkerField = StateField.define<RangeSet<TestMarker>>({
   },
 });
 
-export function testGutter(onClick: (block: TestBlock) => void): Extension {
+/** A debug icon on the same blocks (a second gutter column; Rust owns the blocks). */
+class DebugMarker extends GutterMarker {
+  constructor(readonly block: TestBlock) {
+    super();
+  }
+
+  override eq(other: GutterMarker): boolean {
+    return (
+      other instanceof DebugMarker &&
+      other.block.line === this.block.line &&
+      other.block.name.join("\u0000") === this.block.name.join("\u0000")
+    );
+  }
+
+  override toDOM(): Node {
+    const el = document.createElement("div");
+    el.className = "test-debug-marker";
+    el.dataset.testid = "test-debug-marker";
+    el.dataset.line = String(this.block.line);
+    el.textContent = "🐞";
+    const name = this.block.name[this.block.name.length - 1] ?? "";
+    el.title = `Debug '${name}'`;
+    return el;
+  }
+}
+
+/** The marker of a gutter line, with the block at the line's current position. */
+function blockAt(view: EditorView, from: number): TestBlock | null {
+  let found: TestMarker | null = null;
+  view.state.field(testMarkerField).between(from, from, (_f, _t, m) => {
+    found = m;
+  });
+  const marker = found as TestMarker | null;
+  // The block's line now (edits may have moved it).
+  return marker ? { ...marker.block, line: view.state.doc.lineAt(from).number - 1 } : null;
+}
+
+/**
+ * Two gutter columns: run markers (with the last status) and debug icons,
+ * one per describe/it/test block.
+ */
+export function testGutter(
+  onRun: (block: TestBlock) => void,
+  onDebug: (block: TestBlock) => void,
+): Extension {
+  const click = (handler: (block: TestBlock) => void) => (view: EditorView, line: BlockInfo) => {
+    const block = blockAt(view, line.from);
+    if (!block) return false;
+    handler(block);
+    return true;
+  };
   return [
     testMarkerField,
     gutter({
       class: "cm-test-gutter",
       markers: (view) => view.state.field(testMarkerField),
-      domEventHandlers: {
-        mousedown: (view, line) => {
-          let found: TestMarker | null = null;
-          view.state.field(testMarkerField).between(line.from, line.from, (_f, _t, m) => {
-            found = m;
-          });
-          const marker = found as TestMarker | null;
-          if (!marker) return false;
-          // The block's line now (edits may have moved it).
-          onClick({ ...marker.block, line: view.state.doc.lineAt(line.from).number - 1 });
-          return true;
-        },
+      domEventHandlers: { mousedown: click(onRun) },
+    }),
+    gutter({
+      class: "cm-test-debug-gutter",
+      markers: (view) => {
+        const markers: Range<DebugMarker>[] = [];
+        view.state.field(testMarkerField).between(0, view.state.doc.length, (from, _to, m) => {
+          markers.push(new DebugMarker(m.block).range(from));
+        });
+        return RangeSet.of(markers, true);
       },
+      domEventHandlers: { mousedown: click(onDebug) },
     }),
   ];
 }

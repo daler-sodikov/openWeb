@@ -704,6 +704,15 @@ Alt+4.
 
 Follow-ups, not M5: browser (Chrome) debugging, DAP for other languages.
 
+**Open item (found in M5b-10): Playwright tests cannot be debugged.**
+Playwright runs every test in a worker process. Started under Node's
+`--inspect-brk`, the worker inherits the flag and fails with "address already
+in use", and a breakpoint in the test body never hits (Playwright 1.65.1, with
+and without `--workers=1`). Ferrule says so when the debug icon of a
+Playwright test is clicked and starts nothing. Supporting it needs
+auto-attach to child processes (`NodeWorker` / `Target.setAutoAttach`).
+Evidence: ARCHITECTURE.md, 4.10.7.
+
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
 "Start M5b"). Work continues on the `m5a` branch until CI on `main` is
@@ -729,10 +738,10 @@ merged. A slice does not start before the ones it needs are merged.
 
 **Open questions, answered inside the slice that needs them** (not guessed
 here): which Vitest/Jest/Playwright options keep a test in the debugged
-process for the installed versions (M5b-10; Jim reports Vitest 5 has
-`--inspectBrk` and `--no-file-parallelism` with `forks` as the default
-pool, and Jest `--runInBand`, on Node 24.19, but the evidence is not in
-this plan yet, so this stays open until it is); where a log point's
+process for the installed versions (answered in M5b-10, with the evidence
+in ARCHITECTURE.md, 4.10.7: Vitest 5 `--inspectBrk` with
+`--no-file-parallelism`, Jest `--runInBand`, Playwright not supported);
+where a log point's
 output shows (M5b-6); whether `setBlackboxPatterns` for `^node:` keeps
 stepping out of Node's modules (M5b-2); whether the pick-then-release
 port race shows in practice (M5b-1); the Windows path-case rules of

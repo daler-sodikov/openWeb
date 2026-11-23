@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5b-10: debug a single test from the gutter)
+
+- A debug icon (a second gutter column, next to the run marker) on every
+  describe/it/test block starts a debug session for that block. The new
+  command `debug_at(docId, line, size)` is the debug twin of `run_at` and
+  shares its block lookup (`config_at` in core).
+- The options that keep the tests in the debugged process were checked
+  against the real tools (evidence in ARCHITECTURE.md, 4.10.7): Vitest 5 runs
+  with its own `--inspectBrk=127.0.0.1:<port> --no-file-parallelism` (Node's
+  `--inspect-brk` would debug the runner, not the worker with the tests), Jest
+  29 and 30 with Node's `--inspect-brk` and `--runInBand`.
+- Refused with a message, before any run or session exists: Playwright
+  (its workers inherit `--inspect-brk` and fail with "address already in use";
+  open item in ROADMAP.md), npm scripts, anything but exactly one test file,
+  Vitest older than 5 and Jest older than 29.
+- Known gap: Vitest's module wrapper gives real CDP events negative columns
+  (`startColumn` -209), which the protocol types of `cdp-client` reject, so a
+  stop inside a Vitest test file or in the code it imports is not shown yet.
+  Jest is not affected.
+- Found while checking, not fixed here (M5a): for Vitest older than 5 the
+  `-t` pattern joins names with `" > "`, which matches nothing, so running a
+  single test from the gutter skips every test.
+
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
