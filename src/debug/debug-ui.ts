@@ -8,10 +8,12 @@ import {
   type BreakpointInfo_Deserialize as BreakpointInfo,
   commands,
   type DebugEvent,
+  type DebugFrame_Deserialize as DebugFrame,
   type KeyAction,
 } from "../ipc/bindings";
 import type { Popup } from "../popup/popup";
 import { BreakpointPopup } from "./breakpoint-popup";
+import { DebugWindow } from "./debug-window";
 import { errorMessage, type IpcResult, unwrap } from "../ipc/result";
 
 export const DEBUG_ACTIONS: ReadonlySet<KeyAction> = new Set<KeyAction>([
@@ -22,6 +24,7 @@ export const DEBUG_ACTIONS: ReadonlySet<KeyAction> = new Set<KeyAction>([
   "stepOut",
   "pause",
   "toggleBreakpoint",
+  "toggleDebugWindow",
 ]);
 
 export interface DebugHost {
@@ -35,6 +38,9 @@ export interface DebugHost {
   sessionEnded(session: number): void;
   activePane(): EditorPane | null;
   showPopup(popup: Popup): void;
+  /** Shows one bottom tool window and hides the others. */
+  showBottom(element: HTMLElement | null): void;
+  focusEditor(): void;
 }
 
 type Phase = "none" | "running" | "paused";
@@ -51,7 +57,80 @@ export class DebugUi {
   /** The breakpoint stream has its own `seq` (session 0). */
   private lastBreakpointSeq = 0;
 
-  constructor(private readonly host: DebugHost) {}
+  readonly window: DebugWindow;
+  private frames: readonly DebugFrame[] = [];
+  private selectedFrame = 0;
+  /** The window opens by itself at the first stop of a session. */
+  private autoShownFor = -1;
+
+  constructor(private readonly host: DebugHost) {
+    this.window = new DebugWindow({
+      selectFrame: (index) => {
+        void this.selectFrame(index);
+      },
+      command: (action) => {
+        if (action === "stop") this.stop();
+        else this.run(action);
+      },
+      loadChildren: async (ref, start) => {
+        const session = this.requireSession();
+        return unwrap(await commands.debugVariables(session, ref, start, 100));
+      },
+      evaluate: async (expression) => {
+        const session = this.requireSession();
+        const frame = this.frames[this.selectedFrame];
+        if (!frame) throw new Error("The program is not paused.");
+        return unwrap(await commands.debugEvaluate(session, frame.id, expression));
+      },
+      addWatch: async (expression) => unwrap(await commands.addWatch(expression)),
+      removeWatch: async (index) => unwrap(await commands.removeWatch(index)),
+      onHide: () => {
+        host.focusEditor();
+      },
+    });
+  }
+
+  private requireSession(): number {
+    if (this.session === null) throw new Error("No debug session.");
+    return this.session;
+  }
+
+  /** Alt+5: shows the window and focuses it, or hides it when it has focus. */
+  toggleWindow(): void {
+    if (this.window.visible && this.window.hasFocus()) {
+      this.window.hide();
+    } else {
+      this.host.showBottom(this.window.element);
+      this.window.show();
+    }
+  }
+
+  /** Selects a frame of the stop: jumps to it and reads its scopes. */
+  private async selectFrame(index: number): Promise<void> {
+    const frame = this.frames[index];
+    const session = this.session;
+    if (!frame || session === null) return;
+    this.selectedFrame = index;
+    this.window.highlightFrame();
+    const epoch = this.window.currentEpoch;
+    if (!/^(node:|script )/.test(frame.location.pathOrScript)) {
+      void this.show(
+        session,
+        frame.location.pathOrScript,
+        frame.location.line,
+        frame.location.column,
+      );
+    }
+    try {
+      const scopes = unwrap(await commands.debugSelectFrame(session, frame.id));
+      if (epoch === this.window.currentEpoch) this.window.setScopes(scopes);
+    } catch (error: unknown) {
+      // The program ran on while the scopes were asked for.
+      if (epoch === this.window.currentEpoch) {
+        this.host.notify(`Frame: ${errorMessage(error)}`);
+      }
+    }
+  }
 
   /** The live session, for the Stop action. */
   get activeSession(): number | null {
@@ -65,6 +144,7 @@ export class DebugUi {
     this.session = session;
     this.phase = "running";
     this.clearLine();
+    this.window.setRunning();
   }
 
   /** Another project was opened. */
@@ -72,6 +152,7 @@ export class DebugUi {
     this.session = null;
     this.phase = "none";
     this.clearLine();
+    this.window.setNone();
     this.applyBreakpoints([]);
     this.lastBreakpointSeq = 0;
   }
@@ -169,6 +250,9 @@ export class DebugUi {
       case "pause":
         this.send(action, "running", commands.debugPause);
         return;
+      case "toggleDebugWindow":
+        this.toggleWindow();
+        return;
       case "toggleBreakpoint": {
         const pane = this.host.activePane();
         if (!pane) {
@@ -220,21 +304,26 @@ export class DebugUi {
       case "resumed":
         this.phase = "running";
         this.clearLine();
+        this.window.setRunning();
         return;
       case "paused": {
         this.phase = "paused";
-        const frame = kind.frames[kind.selected];
-        if (!frame) return;
-        const { pathOrScript, line, column } = frame.location;
-        // `node:fs` and `script 12` have no file to show.
-        if (/^(node:|script )/.test(pathOrScript)) return;
-        void this.show(event.session, pathOrScript, line, column);
+        this.frames = kind.frames;
+        this.window.setPaused(kind.frames, kind.watches);
+        if (this.autoShownFor !== event.session) {
+          this.autoShownFor = event.session;
+          this.host.showBottom(this.window.element);
+          this.window.element.hidden = false;
+        }
+        void this.selectFrame(kind.selected);
         return;
       }
       case "ended":
         this.phase = "none";
         this.session = null;
+        this.frames = [];
         this.clearLine();
+        this.window.setNone();
         if (kind.message) this.host.notify(kind.message);
         this.host.sessionEnded(event.session);
         return;
