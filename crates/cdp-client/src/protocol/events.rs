@@ -37,12 +37,13 @@ pub struct ScriptParsed {
     pub url: String,
     /// First line of the script within its resource.
     pub start_line: u32,
-    /// First column.
-    pub start_column: u32,
+    /// First column. Signed: a module wrapped with a column offset
+    /// (Vitest's vite-node) starts at a negative column.
+    pub start_column: i32,
     /// Last line.
     pub end_line: u32,
-    /// Last column.
-    pub end_column: u32,
+    /// Last column (signed, like `start_column`).
+    pub end_column: i32,
     /// The execution context.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_context_id: Option<i64>,

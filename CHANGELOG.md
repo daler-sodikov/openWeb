@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (cdp-client: negative columns from Vitest)
+
+- Real Vitest reports negative columns, because vite-node runs modules inside
+  a wrapper with a column offset: `Debugger.scriptParsed` `startColumn` -209,
+  and `Debugger.paused` `functionLocation.columnNumber` -196 and scope
+  `startLocation.columnNumber` -1 and -196 (recorded from the real worker,
+  `crates/cdp-client/tests/data/vitest-session.json`). The protocol types
+  declared them as `u32`, so the event was dropped ("invalid value: integer
+  -209, expected u32") and a stop in a Vitest test file or in the code it
+  imports was never shown. `Location.column_number` is now `Option<i32>` and
+  `ScriptParsed.start_column` / `end_column` are `i32`. Lines stay `u32`.
+- In core, the one place that reads a paused frame's column clamps negatives
+  to 0 (the column is only displayed). Lines are exact; no source-map lookup
+  uses a paused column.
+
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
