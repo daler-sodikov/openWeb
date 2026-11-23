@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
+
+- Running one test (gutter, test tree) or rerunning failed tests skipped every
+  test on Vitest 3 and 4: the `-t` pattern joined the titles with `" > "`, which
+  only Vitest 5 matches. The separator is now chosen by the installed Vitest
+  major, read from the nearest `node_modules/vitest/package.json` (a space for
+  3 and 4, `" > "` for 5); a version that cannot be read keeps `" > "` and is
+  logged. Checked against the real Vitest 3.2.7, 4.1.12 and 5.1.1.
+- New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
+  `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
+
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
