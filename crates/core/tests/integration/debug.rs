@@ -1524,7 +1524,13 @@ async fn real_node_a_ts_breakpoint_hits_with_a_condition_and_a_log_point_prints(
         k.iter().any(|k| k.starts_with("paused(breakpoint,"))
     })
     .await;
-    let verified = s.breakpoints().await.unwrap();
+    // The stop and the breakpoints' new state come from different tasks, so
+    // the state may follow the stop by a moment: wait for it.
+    let verified = wait_breakpoints(&s, "both breakpoints verified", |b| {
+        b.iter()
+            .all(|b| matches!(b.status, BreakpointStatus::Verified { .. }))
+    })
+    .await;
     assert_eq!(
         verified
             .iter()

@@ -43,6 +43,8 @@ export interface RunHost {
   /** Shows one bottom tool window and hides the others. */
   showBottom(element: HTMLElement | null): void;
   focusEditor(): void;
+  /** A debug session was started for a run. */
+  debugStarted(session: number): void;
 }
 
 type Launch = (size: TerminalSize) => Promise<IpcResult<StartRun>>;
@@ -58,8 +60,11 @@ export class RunUi {
   readonly toolbar = document.createElement("div");
   private readonly chooser = document.createElement("button");
   private readonly runButton = document.createElement("button");
+  private readonly debugButton = document.createElement("button");
   private readonly stopButton = document.createElement("button");
   private selected: RunConfig | null = null;
+  /** Run id -> debug session, so Stop on a debug run ends the session. */
+  private readonly debugSessions = new Map<number, number>();
 
   constructor(private readonly host: RunHost) {
     this.window = new RunWindow({
@@ -115,8 +120,63 @@ export class RunUi {
     this.stopButton.addEventListener("click", () => {
       this.run("stopRun");
     });
-    this.toolbar.append(this.chooser, this.runButton, this.stopButton);
+    this.debugButton.type = "button";
+    this.debugButton.className = "toolbar-button";
+    this.debugButton.dataset.testid = "debug-button";
+    this.debugButton.textContent = "🐞";
+    this.debugButton.title = "Debug (Shift+F9)";
+    this.debugButton.addEventListener("click", () => {
+      this.startDebug();
+    });
+    this.toolbar.append(this.chooser, this.runButton, this.debugButton, this.stopButton);
     this.updateToolbar();
+  }
+
+  /**
+   * Debugs the selected configuration, or the active file (a Node file) when
+   * none is selected.
+   */
+  startDebug(): void {
+    if (this.selected) {
+      this.debug(this.selected);
+      return;
+    }
+    const pane = this.host.activePane();
+    if (!pane) {
+      void this.choose(true);
+      return;
+    }
+    const file = pane.doc.path;
+    this.debug({
+      id: `adhoc:${file}`,
+      name: file,
+      kind: { type: "node", file },
+      cwd: "",
+      args: [],
+      env: [],
+      packageManager: null,
+    });
+  }
+
+  /** The session ended; a later Stop of its run is a plain stop. */
+  debugEnded(session: number): void {
+    for (const [run, id] of this.debugSessions) {
+      if (id === session) this.debugSessions.delete(run);
+    }
+  }
+
+  private debug(config: RunConfig): void {
+    void this.launch(
+      async (size) => {
+        const result = await commands.startDebug(config, size);
+        if (result.status === "error") return result;
+        if (result.data.type === "needsTrust") return { status: "ok", data: result.data };
+        this.debugSessions.set(result.data.run.id, result.data.session);
+        this.host.debugStarted(result.data.session);
+        return { status: "ok", data: { type: "started", run: result.data.run } };
+      },
+      { tests: false },
+    );
   }
 
   /** Runs a run action. */
@@ -141,7 +201,8 @@ export class RunUi {
         return;
       }
       case "stopRun": {
-        const id = this.window.runningId();
+        // A debug session is stopped even when its process has ended.
+        const id = this.window.runningId() ?? [...this.debugSessions.keys()].pop() ?? null;
         if (id === null) this.host.notify("Nothing is running.");
         else void this.stop(id);
         return;
@@ -157,7 +218,7 @@ export class RunUi {
         return;
       }
       case "chooseRunConfiguration":
-        void this.choose();
+        void this.choose(false);
         return;
       case "revokeProjectTrust":
         void this.revokeTrust();
@@ -220,7 +281,8 @@ export class RunUi {
 
   private async stop(id: number): Promise<void> {
     try {
-      unwrap(await commands.stopRun(id));
+      const session = this.debugSessions.get(id);
+      unwrap(await (session === undefined ? commands.stopRun(id) : commands.stopDebug(session)));
     } catch (error: unknown) {
       this.host.notify(`Stop failed: ${errorMessage(error)}`);
     }
@@ -270,7 +332,7 @@ export class RunUi {
     if (result.run.tests) this.refreshGutters();
   }
 
-  private async choose(): Promise<void> {
+  private async choose(debug = false): Promise<void> {
     let configs;
     try {
       configs = unwrap(await commands.runConfigurations());
@@ -284,7 +346,10 @@ export class RunUi {
         run: (config) => {
           this.selected = config;
           this.updateToolbar();
-          void this.launch((size) => commands.startRun(config, size), { tests: isTest(config) });
+          if (debug) this.debug(config);
+          else {
+            void this.launch((size) => commands.startRun(config, size), { tests: isTest(config) });
+          }
         },
         edit: (config) => {
           this.host.showPopup(this.editor(config ?? emptyConfig(), manager));
