@@ -12,11 +12,12 @@ All notable changes to this project are documented here. The format follows
   tags, pull requests are covered by `pull_request`, and the concurrency group
   is the branch name, so a newer push cancels the older run.
 - Each OS runs three parallel jobs (`Rust`, `JS`, `E2E`) instead of one long
-  job, the cheap checks first. Playwright runs in two shards per OS. Its
-  Chromium (by version) and the Linux `.deb` files (by day) are cached with
-  the official `actions/cache`, saved only on pushes to the long-lived
-  branches; the new `Cache warm-up` workflow refreshes them daily on the
-  default branch. The Rust cache is also saved only on those pushes.
+  job, the cheap checks first. Playwright runs in two shards per OS. Chromium
+  is installed with `--with-deps` on Linux only (Windows' Chromium step: 196 s
+  to about 12 s).
+- The Rust cache is saved only by pushes to `main`, `m5a` and `m6`; pull
+  requests restore it. Caching the Linux `.deb` files and Chromium was
+  measured and left out (no faster than the plain steps).
 - Jobs are named `Rust (<os>)`, `JS (<os>)`, `E2E (<os>, shard i/2)` and
   `cargo-deny`; the former `Check (<os>)` jobs are gone (no branch requires
   status checks).

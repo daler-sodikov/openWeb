@@ -44,45 +44,19 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
-      # The downloaded .deb files are cached by day (restore-keys: any day),
-      # so apt does not fetch them on every run. Pull requests only restore;
-      # pushes to the long-lived branches and the daily warm-up save.
-      - name: apt cache key
-        if: runner.os == 'Linux'
-        id: apt
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the apt packages
-        if: runner.os == 'Linux'
-        id: apt-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
-          restore-keys: apt-${{ runner.os }}-
-
+      # Not cached: restoring the .deb files was measured and did not help
+      # (the time goes into unpacking and configuring, not downloading).
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: |
           pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
           sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
-          mkdir -p ~/apt-debs
-          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
-          sudo chown -R "$USER" ~/apt-debs
-
-      - name: Save the apt packages
-        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       # Saved only for the long-lived branches; pull requests restore it.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
-          save-if: ${{ github.event_name == 'push' || github.head_ref == 'b-t19-ci-speed' }}
+          save-if: ${{ github.event_name == 'push' }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -143,39 +117,13 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
-      # The downloaded .deb files are cached by day (restore-keys: any day),
-      # so apt does not fetch them on every run. Pull requests only restore;
-      # pushes to the long-lived branches and the daily warm-up save.
-      - name: apt cache key
-        if: runner.os == 'Linux'
-        id: apt
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the apt packages
-        if: runner.os == 'Linux'
-        id: apt-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
-          restore-keys: apt-${{ runner.os }}-
-
+      # Not cached: restoring the .deb files was measured and did not help
+      # (the time goes into unpacking and configuring, not downloading).
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: |
           pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
           sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
-          mkdir -p ~/apt-debs
-          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
-          sudo chown -R "$USER" ~/apt-debs
-
-      - name: Save the apt packages
-        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -208,44 +156,18 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
-      # The downloaded .deb files are cached by day (restore-keys: any day),
-      # so apt does not fetch them on every run. Pull requests only restore;
-      # pushes to the long-lived branches and the daily warm-up save.
-      - name: apt cache key
-        if: runner.os == 'Linux'
-        id: apt
-        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the apt packages
-        if: runner.os == 'Linux'
-        id: apt-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
-          restore-keys: apt-${{ runner.os }}-
-
+      # Not cached: restoring the .deb files was measured and did not help
+      # (the time goes into unpacking and configuring, not downloading).
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: |
           pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
           sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
-          mkdir -p ~/apt-debs
-          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
-          sudo chown -R "$USER" ~/apt-debs
-
-      - name: Save the apt packages
-        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/apt-debs
-          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: e2e
-          save-if: ${{ github.event_name == 'push' || github.head_ref == 'b-t19-ci-speed' }}
+          save-if: ${{ github.event_name == 'push' }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -269,39 +191,18 @@ jobs:
           bun add -g typescript-language-server@6.0.3 typescript@6.0.3
           bun pm bin -g >> "$GITHUB_PATH"
 
-      # The browser is cached by the Playwright version, so only the first
-      # run after an upgrade downloads it.
-      - name: Playwright version
-        id: playwright
-        shell: bash
-        run: echo "version=$(bunx playwright --version | tr -d '\r' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Playwright browser
-        id: browser
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ runner.temp }}/pw-browsers
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
+      # Chromium is not cached: it installs in 12-18 s on every OS, and a
+      # cache restore was measured to save about 10 s on macOS and nothing on
+      # Linux and Windows. What made Windows slow (196 s) was `--with-deps`,
+      # which only Linux needs.
       - name: Install Playwright Chromium
         shell: bash
         run: |
-          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers"
-          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = "Linux" ]; then
-            # The browser comes from the cache when there is one; the system
-            # libraries are installed either way.
             bunx playwright install --with-deps chromium
           else
             bunx playwright install chromium
           fi
-
-      - name: Save the Playwright browser
-        if: (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.browser.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ runner.temp }}/pw-browsers
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       # Built here so its time shows as a step; Playwright's web server then
       # starts the finished binary.
