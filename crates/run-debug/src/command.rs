@@ -112,6 +112,9 @@ pub enum CommandError {
     /// The working directory is missing.
     #[error("the working directory {0} does not exist")]
     NoWorkingDirectory(String),
+    /// The run cannot be debugged; the message says why and what to do.
+    #[error("{0}")]
+    CannotDebug(String),
 }
 
 /// The command `config` runs in the project at `root`. Test runs write
@@ -252,6 +255,139 @@ fn find_bin(start: &Path, package: &str, bin: &str) -> Result<PathBuf, CommandEr
         package: package.into(),
         cwd: start.to_string_lossy().into_owned(),
     })
+}
+
+/// The version of `package` installed for `start`, found like [`find_bin`].
+fn installed_version(start: &Path, package: &str) -> Option<String> {
+    for dir in start.ancestors() {
+        let file = dir.join("node_modules").join(package).join("package.json");
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let json: Value = serde_json::from_str(&text).ok()?;
+        return json.get("version")?.as_str().map(str::to_owned);
+    }
+    None
+}
+
+/// What a test run needs so that its tests execute in the process the
+/// debugger attaches to. Checked against the real tools, see
+/// `docs/ARCHITECTURE.md`, 4.10.7.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebugFlags {
+    /// Start Node itself with `--inspect-brk=127.0.0.1:<port>` (Jest runs
+    /// its tests in that process).
+    pub node_inspector: bool,
+    /// Arguments for the framework, after its other arguments. Vitest opens
+    /// the inspector itself, in the process that runs the tests.
+    pub tool_args: Vec<String>,
+}
+
+/// The flags that keep the tests of `framework` in the debugged process, for
+/// the installed version (`None` when it could not be read).
+///
+/// # Errors
+/// [`CommandError::CannotDebug`] for Playwright, and for a version that was
+/// not verified (older than the oldest checked one).
+pub fn debug_flags(
+    framework: TestFramework,
+    installed: Option<&str>,
+    port: u16,
+) -> Result<DebugFlags, CommandError> {
+    // Vitest 5 is the oldest verified: older ones also skip every test,
+    // because `-t` joins names differently there (see `name_separator`).
+    let (name, needs, flags) = match framework {
+        TestFramework::Vitest => (
+            "Vitest",
+            5,
+            DebugFlags {
+                node_inspector: false,
+                tool_args: vec![
+                    format!("--inspectBrk=127.0.0.1:{port}"),
+                    "--no-file-parallelism".to_owned(),
+                ],
+            },
+        ),
+        TestFramework::Jest => (
+            "Jest",
+            29,
+            DebugFlags {
+                node_inspector: true,
+                tool_args: vec!["--runInBand".to_owned()],
+            },
+        ),
+        TestFramework::Playwright => {
+            return Err(CommandError::CannotDebug(
+                "Playwright tests cannot be debugged yet: Playwright runs them in worker \
+                 processes, and Ferrule attaches only to the process it starts (checked with \
+                 Playwright 1.65). Run them without the debugger."
+                    .into(),
+            ));
+        }
+    };
+    let Some(found) = installed else {
+        return Err(CommandError::CannotDebug(format!(
+            "could not read the installed {name} version; debugging a test needs {name} {needs} or newer"
+        )));
+    };
+    let major = found.split('.').next().and_then(|m| m.parse::<u32>().ok());
+    if major.is_none_or(|m| m < needs) {
+        return Err(CommandError::CannotDebug(format!(
+            "debugging a test needs {name} {needs} or newer; this project has {name} {found}"
+        )));
+    }
+    Ok(flags)
+}
+
+/// Like [`command_line`], for a debug run whose inspector listens on
+/// `127.0.0.1:<port>` and waits for the debugger. Always an explicit
+/// loopback address, never the bare flag (which listens on the fixed port
+/// 9229).
+///
+/// # Errors
+/// Everything [`command_line`] refuses, and [`CommandError::CannotDebug`]
+/// for a configuration that cannot be debugged (npm scripts, several test
+/// files, Playwright, an unverified framework version). Nothing is started
+/// by this function.
+pub fn debug_command_line(
+    config: &RunConfig,
+    root: &Path,
+    report: Option<&Path>,
+    tools: &Tools<'_>,
+    port: u16,
+) -> Result<CommandLine, CommandError> {
+    let mut line = command_line(config, root, report, tools)?;
+    let inspector = format!("--inspect-brk=127.0.0.1:{port}");
+    match &config.kind {
+        RunKind::Node { .. } => line.args.insert(0, inspector),
+        RunKind::NpmScript { .. } => {
+            return Err(CommandError::CannotDebug(
+                "only a Node file or a single test can be debugged for now (npm scripts come later)"
+                    .into(),
+            ));
+        }
+        RunKind::Test { framework, scope } => {
+            // One file: Vitest starts a worker per file, and a second worker
+            // would find the port taken and run its tests undebugged.
+            let mut files: Vec<&str> = scope.files.iter().map(String::as_str).collect();
+            files.extend(scope.tests.iter().map(|t| t.file.as_str()));
+            files.sort_unstable();
+            files.dedup();
+            if files.len() != 1 {
+                return Err(CommandError::CannotDebug(
+                    "debugging runs one test file at a time: choose a test or a file".into(),
+                ));
+            }
+            let (package, _) = framework.package();
+            let version = installed_version(&line.cwd, package);
+            let flags = debug_flags(*framework, version.as_deref(), port)?;
+            if flags.node_inspector {
+                line.args.insert(0, inspector);
+            }
+            line.args.extend(flags.tool_args);
+        }
+    }
+    Ok(line)
 }
 
 /// How a framework joins the titles of a full test name when it matches
@@ -534,6 +670,163 @@ mod tests {
                 program: "node".into()
             }
         );
+    }
+
+    /// A project whose installed frameworks have the given versions.
+    fn versioned(vitest: &str, jest: &str) -> tempfile::TempDir {
+        let dir = project();
+        let write = |rel: &str, text: String| {
+            std::fs::write(dir.path().join(rel), text).unwrap();
+        };
+        write(
+            "node_modules/vitest/package.json",
+            format!(r#"{{ "version": "{vitest}", "bin": {{ "vitest": "./vitest.mjs" }} }}"#),
+        );
+        write(
+            "node_modules/jest/package.json",
+            format!(r#"{{ "version": "{jest}", "bin": "./bin/jest.js" }}"#),
+        );
+        dir
+    }
+
+    fn one_test(framework: TestFramework) -> RunConfig {
+        config(RunKind::Test {
+            framework,
+            scope: TestScope {
+                files: Vec::new(),
+                tests: vec![TestRef {
+                    file: "src/math.test.ts".into(),
+                    name: vec!["math".into(), "adds".into()],
+                    line: Some(6),
+                }],
+            },
+        })
+    }
+
+    #[test]
+    fn vitest_5_opens_its_own_inspector_and_runs_in_one_worker() {
+        let flags = debug_flags(TestFramework::Vitest, Some("5.1.1"), 4242).unwrap();
+        // Node's own flag would debug the runner, not the worker with the tests.
+        assert!(!flags.node_inspector);
+        assert_eq!(
+            flags.tool_args,
+            ["--inspectBrk=127.0.0.1:4242", "--no-file-parallelism"]
+        );
+    }
+
+    #[test]
+    fn jest_runs_in_band_under_nodes_inspector() {
+        for version in ["29.7.0", "30.5.2"] {
+            let flags = debug_flags(TestFramework::Jest, Some(version), 1).unwrap();
+            assert!(flags.node_inspector, "{version}");
+            assert_eq!(flags.tool_args, ["--runInBand"], "{version}");
+        }
+    }
+
+    #[test]
+    fn unverified_versions_and_playwright_are_refused_with_a_reason() {
+        let refused = |framework, version: Option<&str>| {
+            debug_flags(framework, version, 1).unwrap_err().to_string()
+        };
+        assert!(refused(TestFramework::Vitest, Some("4.1.12")).contains("Vitest 5 or newer"));
+        assert!(refused(TestFramework::Vitest, Some("4.1.12")).contains("4.1.12"));
+        assert!(refused(TestFramework::Jest, Some("28.1.0")).contains("Jest 29 or newer"));
+        assert!(refused(TestFramework::Jest, None).contains("could not read"));
+        assert!(refused(TestFramework::Vitest, Some("next")).contains("Vitest 5 or newer"));
+        let playwright = refused(TestFramework::Playwright, Some("1.65.1"));
+        assert!(playwright.contains("worker processes"), "{playwright}");
+    }
+
+    #[test]
+    fn a_debug_command_line_has_the_inspector_in_the_right_place() {
+        let tools = Tools {
+            which: &which_all,
+            os: Os::Unix,
+        };
+        // Vitest: no Node flag, the tool's own flags after its arguments.
+        let dir = versioned("5.1.1", "30.5.2");
+        let line = debug_command_line(
+            &one_test(TestFramework::Vitest),
+            dir.path(),
+            None,
+            &tools,
+            777,
+        )
+        .unwrap();
+        assert!(line.args.iter().all(|a| !a.starts_with("--inspect-brk")));
+        assert!(line.args.contains(&"--inspectBrk=127.0.0.1:777".to_owned()));
+        assert!(line.args.contains(&"--no-file-parallelism".to_owned()));
+        assert_eq!(line.args[1], "run");
+        // Jest: Node's flag first, then --runInBand.
+        let line = debug_command_line(
+            &one_test(TestFramework::Jest),
+            dir.path(),
+            None,
+            &tools,
+            777,
+        )
+        .unwrap();
+        assert_eq!(line.args[0], "--inspect-brk=127.0.0.1:777");
+        assert!(line.args.contains(&"--runInBand".to_owned()));
+        // A plain Node file: Node's flag first.
+        let node = config(RunKind::Node {
+            file: "main.js".into(),
+        });
+        let line = debug_command_line(&node, dir.path(), None, &tools, 777).unwrap();
+        assert_eq!(line.args, ["--inspect-brk=127.0.0.1:777", "main.js"]);
+    }
+
+    #[test]
+    fn a_debug_command_line_refuses_what_cannot_be_debugged() {
+        let tools = Tools {
+            which: &which_all,
+            os: Os::Unix,
+        };
+        let old = versioned("4.1.12", "30.5.2");
+        let err = debug_command_line(
+            &one_test(TestFramework::Vitest),
+            old.path(),
+            None,
+            &tools,
+            1,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::CannotDebug(_)), "{err}");
+        let dir = versioned("5.1.1", "30.5.2");
+        let cannot = |c: &RunConfig| {
+            matches!(
+                debug_command_line(c, dir.path(), None, &tools, 1),
+                Err(CommandError::CannotDebug(_))
+            )
+        };
+        assert!(cannot(&one_test(TestFramework::Playwright)));
+        assert!(cannot(&config(RunKind::NpmScript {
+            script: "dev".into()
+        })));
+        // No file, or two files: one worker per file would find the port taken.
+        assert!(cannot(&config(RunKind::Test {
+            framework: TestFramework::Vitest,
+            scope: TestScope::default(),
+        })));
+        assert!(cannot(&config(RunKind::Test {
+            framework: TestFramework::Vitest,
+            scope: TestScope {
+                files: vec!["a.test.ts".into(), "b.test.ts".into()],
+                tests: Vec::new(),
+            },
+        })));
+        // The same file named twice is still one file.
+        assert!(!cannot(&config(RunKind::Test {
+            framework: TestFramework::Vitest,
+            scope: TestScope {
+                files: vec!["a.test.ts".into()],
+                tests: vec![TestRef {
+                    file: "a.test.ts".into(),
+                    name: vec!["x".into()],
+                    line: None,
+                }],
+            },
+        })));
     }
 
     #[test]

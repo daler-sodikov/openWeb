@@ -387,16 +387,19 @@ fn to_ipc_error(err: &DebugError) -> IpcError {
 }
 
 /// A debug run must not open a second inspector or move the port
-/// (`docs/ARCHITECTURE.md`, 4.10.7), and only a plain Node file is debugged
-/// in this slice.
+/// (`docs/ARCHITECTURE.md`, 4.10.7), and only a Node file or a test is
+/// debugged. Whether a test's framework and version can keep the tests in
+/// the debugged process is decided when the command is built
+/// (`ferrule_run_debug::debug_command_line`), before anything starts.
 ///
 /// # Errors
 /// [`IpcErrorKind::InvalidArgument`] saying what to change.
 pub(crate) fn check_debuggable(config: &RunConfig) -> Result<(), IpcError> {
     let refuse = |message: String| Err(IpcError::new(IpcErrorKind::InvalidArgument, message));
-    if !matches!(config.kind, RunKind::Node { .. }) {
+    if matches!(config.kind, RunKind::NpmScript { .. }) {
         return refuse(
-            "only a Node file can be debugged for now (npm scripts and tests come later)".into(),
+            "only a Node file or a single test can be debugged for now (npm scripts come later)"
+                .into(),
         );
     }
     if let Some(arg) = config.args.iter().find(|a| a.starts_with("--inspect")) {
