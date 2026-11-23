@@ -623,6 +623,109 @@ async fn real_node_a_program_that_ends_by_itself_ends_the_session() {
     crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
 }
 
+/// The frames of every stop of a session, in order: (path, is_library) of the
+/// top frame and the whole list of paths.
+fn stops(events: &Events, session: u32) -> Vec<Vec<(String, bool)>> {
+    events
+        .debug(session)
+        .into_iter()
+        .filter_map(|e| match e.event {
+            DebugEventKind::Paused { frames, .. } => Some(
+                frames
+                    .into_iter()
+                    .map(|f| (f.location.path_or_script, f.is_library))
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A real Node session, no scripted debugger: Node reports absolute paths,
+/// the frontend matches stops with open documents by project-relative path.
+/// (The scripted debugger of the e2e tests reports relative paths itself,
+/// which is why this was never seen there.) A file under the project root is
+/// shown relative; a library and a file outside the root keep their absolute
+/// path. The temporary folder also covers a root that is spelled through a
+/// symlink (macOS `/var`).
+#[tokio::test]
+async fn real_node_stops_under_the_project_root_are_project_relative() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside.js");
+    fs::write(&outside, "debugger;\n").unwrap();
+    let script = format!(
+        "require('./lib/helper.js');\nrequire('./node_modules/pkg/index.js');\nrequire({});\n",
+        serde_json::to_string(&outside.to_string_lossy()).unwrap()
+    );
+    let (s, events) = open_real(dir.path(), &script).await;
+    let root = dir.path().join("p");
+    for file in ["lib/helper.js", "node_modules/pkg/index.js"] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "debugger;\n").unwrap();
+    }
+    s.trust_project().await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+
+    // The entry stop, then one stop per `debugger;`.
+    let count = |k: &[String]| k.iter().filter(|e| e.starts_with("paused(")).count();
+    for stop in 1..=4 {
+        wait_until(&events, session, &format!("stop {stop}"), |k| {
+            count(k) >= stop
+        })
+        .await;
+        s.debug_resume(session).await.unwrap();
+    }
+    wait_for_end(&events, session).await;
+
+    let stops = stops(&events, session);
+    assert_eq!(stops.len(), 4, "{stops:?}");
+    let top = |n: usize| stops[n][0].clone();
+    assert_eq!(top(0), ("main.js".to_owned(), false), "the entry");
+    assert_eq!(
+        top(1),
+        ("lib/helper.js".to_owned(), false),
+        "a project file"
+    );
+    let (library, is_library) = top(2);
+    assert!(is_library, "node_modules is a library");
+    assert!(Path::new(&library).is_absolute(), "{library}");
+    assert!(
+        Path::new(&library).ends_with("node_modules/pkg/index.js"),
+        "{library}"
+    );
+    let (elsewhere, is_library) = top(3);
+    assert!(!is_library);
+    assert!(Path::new(&elsewhere).is_absolute(), "{elsewhere}");
+    assert_eq!(
+        fs::canonicalize(&elsewhere).unwrap(),
+        fs::canonicalize(&outside).unwrap()
+    );
+    // Further down the same stack: Node's own frames (past its module
+    // loader) stay `node:...`, the entry file that required the helper is
+    // relative too.
+    assert!(
+        stops[1].iter().any(|(path, lib)| path == "main.js" && !lib),
+        "{:?}",
+        stops[1]
+    );
+    assert!(
+        stops[1]
+            .iter()
+            .filter(|(_, lib)| *lib)
+            .all(|(path, _)| path.starts_with("node:")),
+        "{:?}",
+        stops[1]
+    );
+
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+    crate::cleanup::remove_project_dir(&root, &report.still_running);
+}
+
 #[tokio::test]
 async fn a_build_without_a_debugger_says_so() {
     if !node_available() {

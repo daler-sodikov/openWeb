@@ -34,6 +34,27 @@ All notable changes to this project are documented here. The format follows
   to 0 (the column is only displayed). Lines are exact; no source-map lookup
   uses a paused column.
 
+### Fixed (B-T10: stops under the project root are project-relative)
+
+This is a fix for B-T10 (M5b-8), found while testing B-T12 with real Vitest; it
+is not part of the single-test feature below.
+
+- A stop named its file by the absolute path Node reports, while open
+  documents, breakpoints and the frontend's match use project-relative paths.
+  On every real session (a plain Node script as well) the execution line was
+  never marked, and a second document was opened for the absolute path. Stops
+  in files under the project root are now shown project-relative. Library
+  files (`node_modules`, Node's own) and files outside the root keep their
+  absolute path and open read-only.
+- The root and each frame's file are compared as canonical paths, component by
+  component (`std::fs::canonicalize` and `Path::strip_prefix`), never as
+  string prefixes: a symlinked root (macOS `/var` is `/private/var`), the
+  drive letter's case, `/` against `\` and the `\\?\` prefix on Windows all
+  name the same folder, and `app-extra` is not inside `app`.
+- B-T10's e2e tests did not see it: they use the scripted debugger, which
+  reports relative paths itself. A core test now starts a real Node and checks
+  the paths of four real stops.
+
 ### Added (M5b-10: debug a single test from the gutter)
 
 - A debug icon (a second gutter column, next to the run marker) on every
@@ -49,14 +70,6 @@ All notable changes to this project are documented here. The format follows
   (its workers inherit `--inspect-brk` and fail with "address already in use";
   open item in ROADMAP.md), npm scripts, anything but exactly one test file,
   Vitest older than 5 and Jest older than 29.
-- Fixed (found with real Vitest, affects every real session): a stop named
-  its file by absolute path, while open documents, breakpoints and the
-  frontend's match use project-relative paths, so the execution line was never
-  marked and a second document was opened for the absolute path. Stops in
-  project files are now project-relative; library files (`node_modules`,
-  Node's own) and files outside the project keep their absolute path and open
-  read-only. The scripted debugger of the e2e tests uses relative paths, which
-  is why nothing caught it before.
 - A real-Vitest e2e test (`FERRULE_E2E_REAL_RUNS=1`) debugs one test from the
   gutter: a breakpoint in the test file stops on the right line, a breakpoint
   in the code under test stops in `src/math.ts`, and the test passes.

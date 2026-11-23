@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -423,17 +423,48 @@ pub(crate) fn check_debuggable(config: &RunConfig) -> Result<(), IpcError> {
 /// The frames of a stop name files inside the project by project-relative
 /// path, like the open documents and breakpoints the frontend matches them
 /// with. Node reports absolute paths. Library frames (`node_modules`, Node's
-/// own) and files outside the project keep theirs: the frontend opens those
-/// read-only.
-fn project_relative(kind: &mut ipc::DebugEventKind, root: &std::path::Path) {
+/// own, decided by the caller on the absolute path) and files outside the
+/// project keep theirs: the frontend opens those read-only.
+///
+/// `root` must be canonical (see [`canonical_root`]). Blocking: it asks the
+/// file system for each frame's canonical path.
+fn project_relative(kind: &mut ipc::DebugEventKind, root: &Path) {
     let ipc::DebugEventKind::Paused { frames, .. } = kind else {
         return;
     };
     for frame in frames.iter_mut().filter(|f| !f.is_library) {
-        if let Some(relative) = rd::paths::relative_to(&frame.location.path_or_script, root) {
+        if let Some(relative) = relative_to_root(root, &frame.location.path_or_script) {
             frame.location.path_or_script = relative;
         }
     }
+}
+
+/// The project root as the file system spells it: symlinks resolved (macOS
+/// `/var` is `/private/var`), the drive letter in its real case and the
+/// `\\?\` prefix on Windows, so that it compares with [`relative_to_root`]'s
+/// canonical file paths. Falls back to the given path if it cannot be read.
+/// Blocking.
+fn canonical_root(root: &Path) -> PathBuf {
+    std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
+}
+
+/// `file` relative to the canonical project `root`, joined with `/`, or
+/// `None` if it is not a file inside it (a library, Node's `node:vm` or
+/// `script 12`, a file that does not exist, a symlink that leads out). Both
+/// sides are canonical and compared component by component: a string prefix
+/// would take `/work/app-extra` for a file of `/work/app`, and would miss a
+/// root and a file that spell the same folder differently. Blocking.
+fn relative_to_root(root: &Path, file: &str) -> Option<String> {
+    let file = std::fs::canonicalize(file).ok()?;
+    let relative = file.strip_prefix(root).ok()?;
+    let parts: Vec<_> = relative
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => Some(part.to_string_lossy()),
+            _ => None,
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// A free loopback port. The window between closing it and Node binding it
@@ -496,6 +527,12 @@ async fn push_all(backend: Arc<dyn DebugBackend>, breakpoints: Arc<Breakpoints>)
 /// connection.
 async fn drive(d: Drive) {
     let _active = Active::begin(d.breakpoints.clone());
+    // Once: the root as the file system spells it, to compare stops with.
+    let root = {
+        let given = d.root.clone();
+        let canonical = tokio::task::spawn_blocking(move || canonical_root(&given)).await;
+        Arc::new(canonical.unwrap_or_else(|_| d.root.clone()))
+    };
     let mut seq = 0_u32;
     let mut emit = |kind: ipc::DebugEventKind| {
         seq = seq.saturating_add(1);
@@ -564,7 +601,18 @@ async fn drive(d: Drive) {
                     d.breakpoints.set_state(*id, state.clone());
                 }
                 if let Some(mut kind) = to_ipc(&event) {
-                    project_relative(&mut kind, &d.root);
+                    if matches!(kind, ipc::DebugEventKind::Paused { .. }) {
+                        // Asks the file system for each frame's real path,
+                        // so not on this task.
+                        let (shown, root) = (kind.clone(), root.clone());
+                        kind = tokio::task::spawn_blocking(move || {
+                            let mut shown = shown;
+                            project_relative(&mut shown, &root);
+                            shown
+                        })
+                        .await
+                        .unwrap_or(kind);
+                    }
                     if let (
                         ipc::DebugEventKind::Paused { watches, .. },
                         rd::DebugEvent::Paused(info),
@@ -1870,58 +1918,137 @@ mod tests {
         assert!(to_ipc(&rd::DebugEvent::Output { text: "x".into() }).is_none());
     }
 
-    #[test]
-    fn project_files_of_a_stop_are_shown_relative_and_library_files_are_not() {
-        let root = std::path::Path::new("/work/app");
-        let frame = |path: &str, is_library: bool| rd::Frame {
-            id: path.into(),
-            name: "f".into(),
-            location: rd::Location {
-                path_or_script: path.into(),
-                line: 6,
-                column: 4,
-                generated: None,
-            },
-            is_library,
-            scopes: Vec::new(),
-        };
-        let paused = rd::DebugEvent::Paused(rd::PauseInfo::new(
-            rd::PauseReason::Breakpoint,
-            vec![
-                frame("/work/app/src/math.test.ts", false),
-                frame("/work/app/node_modules/vitest/dist/run.js", true),
-                frame("/elsewhere/lib.js", false),
-                frame("node:vm", true),
-                frame("src/already.ts", false),
-            ],
-        ));
+    /// A stop whose top frames are at `frames` (path, is_library), as `to_ipc`
+    /// would hand them over, and what `project_relative` shows for them.
+    fn shown_paths(root: &Path, frames: &[(String, bool)]) -> Vec<String> {
+        let frames = frames
+            .iter()
+            .map(|(path, is_library)| rd::Frame {
+                id: path.clone(),
+                name: "f".into(),
+                location: rd::Location {
+                    path_or_script: path.clone(),
+                    line: 6,
+                    column: 4,
+                    generated: None,
+                },
+                is_library: *is_library,
+                scopes: Vec::new(),
+            })
+            .collect();
+        let paused =
+            rd::DebugEvent::Paused(rd::PauseInfo::new(rd::PauseReason::Breakpoint, frames));
         let Some(mut kind) = to_ipc(&paused) else {
             panic!("expected an event");
         };
-        project_relative(&mut kind, root);
+        project_relative(&mut kind, &canonical_root(root));
         let ipc::DebugEventKind::Paused { frames, .. } = kind else {
             panic!("expected paused");
         };
-        let paths: Vec<_> = frames
-            .iter()
-            .map(|f| f.location.path_or_script.as_str())
-            .collect();
-        assert_eq!(
-            paths,
-            [
-                "src/math.test.ts",
-                "/work/app/node_modules/vitest/dist/run.js",
-                "/elsewhere/lib.js",
-                "node:vm",
-                "src/already.ts",
-            ]
-        );
-        // Only the path changes: the line and column are as Node said.
+        // Only the path may change: the line and column are as Node said.
         assert!(
             frames
                 .iter()
                 .all(|f| f.location.line == 6 && f.location.column == 4)
         );
+        frames
+            .into_iter()
+            .map(|f| f.location.path_or_script)
+            .collect()
+    }
+
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    }
+
+    fn text(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn project_files_of_a_stop_are_shown_relative_and_the_rest_stay_as_they_are() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("app");
+        let inside = root.join("src/math.test.ts");
+        let library = root.join("node_modules/vitest/dist/run.js");
+        let outside = base.path().join("elsewhere/lib.js");
+        for file in [&inside, &library, &outside] {
+            touch(file);
+        }
+        let gone = root.join("src/gone.ts");
+        let shown = shown_paths(
+            &root,
+            &[
+                (text(&inside), false),
+                // The caller decided on the absolute path: a library frame.
+                (text(&library), true),
+                (text(&outside), false),
+                ("node:vm".to_owned(), true),
+                ("script 12".to_owned(), false),
+                (text(&gone), false),
+                // A path that goes round: the same file.
+                (text(&root.join("src/../src/math.test.ts")), false),
+            ],
+        );
+        assert_eq!(shown[0], "src/math.test.ts");
+        assert_eq!(shown[1], text(&library), "library frames stay absolute");
+        assert_eq!(shown[2], text(&outside), "files outside the root stay");
+        assert_eq!(shown[3], "node:vm");
+        assert_eq!(shown[4], "script 12");
+        assert_eq!(shown[5], text(&gone), "a file that is not there stays");
+        assert_eq!(shown[6], "src/math.test.ts");
+    }
+
+    #[test]
+    fn a_folder_that_only_shares_a_name_prefix_is_not_inside_the_root() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("app");
+        let mine = root.join("a.js");
+        let sibling = base.path().join("app-extra/b.js");
+        touch(&mine);
+        touch(&sibling);
+        let shown = shown_paths(&root, &[(text(&mine), false), (text(&sibling), false)]);
+        // A string prefix would call `app-extra/b.js` a file of `app`.
+        assert_eq!(shown, ["a.js".to_owned(), text(&sibling)]);
+    }
+
+    /// The same folder under two spellings, as on macOS (`/var` is
+    /// `/private/var`): the root is given one way, Node reports the other.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_and_a_file_that_spell_the_folder_differently_match() {
+        let base = tempfile::tempdir().unwrap();
+        let real = base.path().join("real");
+        touch(&real.join("src/a.js"));
+        let link = base.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let via_real = text(&real.join("src/a.js"));
+        let via_link = text(&link.join("src/a.js"));
+        assert_eq!(shown_paths(&link, &[(via_real, false)]), ["src/a.js"]);
+        assert_eq!(shown_paths(&real, &[(via_link, false)]), ["src/a.js"]);
+    }
+
+    /// Windows spells a folder several ways: drive letter in either case,
+    /// `/` or `\`, a short 8.3 name in a temp folder, the `\\?\` prefix
+    /// the file system returns. Not run on Linux or macOS.
+    #[cfg(windows)]
+    #[test]
+    fn windows_spellings_of_one_folder_match() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(&dir.path().join("src/a.js"));
+        let plain = text(&dir.path().join("src").join("a.js"));
+        let lower = format!("{}{}", plain[..1].to_lowercase(), &plain[1..]);
+        let upper = format!("{}{}", plain[..1].to_uppercase(), &plain[1..]);
+        let forward = plain.replace('\\', "/");
+        let verbatim = format!(r"\\?\{upper}");
+        for spelling in [plain, lower, upper, forward, verbatim] {
+            assert_eq!(
+                shown_paths(dir.path(), &[(spelling.clone(), false)]),
+                ["src/a.js"],
+                "{spelling}"
+            );
+        }
     }
 
     #[tokio::test]
