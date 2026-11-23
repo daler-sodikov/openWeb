@@ -1388,13 +1388,10 @@ starts one full run.
 - **Caches are saved only by pushes** to the long-lived branches
   (`rust-cache` `save-if`); pull requests restore them. The Linux apt packages
   are cached too.
-- **Required check names stay stable.** `Check (ubuntu-24.04)`,
-  `Check (macos-latest)`, `Check (windows-latest)` and `cargo-deny` are
-  collector jobs: they run `if: always()` and fail unless every split job
-  succeeded (skipped or cancelled counts as failed). Because the split jobs
-  are matrices, a failure on one OS turns all three `Check` jobs red; the
-  failed split job's own name (for example `E2E (windows-latest, shard 2/2)`)
-  says where.
+- **Job names.** No branch has required status checks, so the jobs are
+  named for what they check: `Rust (<os>)`, `JS (<os>)`,
+  `E2E (<os>, shard i/2)` and `cargo-deny`. If a branch ever requires checks,
+  require these names (and update them with the workflow).
 - No bundling runs in CI; release bundles are built by hand with
   `bun tauri build`.
 

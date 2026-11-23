@@ -15,8 +15,9 @@ All notable changes to this project are documented here. The format follows
   job, the cheap checks first. Playwright runs in two shards per OS and its
   Chromium is cached by version. Caches are saved only on pushes to the
   long-lived branches, and the Linux apt packages are cached.
-- `Check (<os>)` and `cargo-deny` keep their names: the `Check` jobs now only
-  collect the split jobs and fail unless all of them succeeded.
+- Jobs are named `Rust (<os>)`, `JS (<os>)`, `E2E (<os>, shard i/2)` and
+  `cargo-deny`; the former `Check (<os>)` jobs are gone (no branch requires
+  status checks).
 - New scripts `lint:run`, `typecheck:run` and `test:run` (the same tools
   without regenerating the IPC types); `lint`, `typecheck` and `test` are
   unchanged. No check was dropped on any OS.

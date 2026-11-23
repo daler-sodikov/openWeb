@@ -226,32 +226,6 @@ jobs:
         if: runner.os != 'Linux'
         run: bunx playwright test --shard=${{ matrix.shard }}/2
 
-  # These four names are what branch protection may require, so they stay
-  # exactly as they were before the work was split: one `Check (<os>)` per OS
-  # and `cargo-deny`. Each `Check` only collects the split jobs. It runs even
-  # when they fail, and it fails unless every one of them succeeded (a
-  # skipped or cancelled job is a failure too), so a red split job can never
-  # show as a green `Check`. The split jobs are matrices, so their result is
-  # that of all three OSes together: a failure on one OS turns every
-  # `Check (<os>)` red, and the failed job's own name says which one.
-  check:
-    name: Check (${{ matrix.os }})
-    needs: [rust, js, e2e]
-    if: always()
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Every job succeeded
-        env:
-          RESULTS: ${{ needs.rust.result }} ${{ needs.js.result }} ${{ needs.e2e.result }}
-        run: |
-          echo "rust js e2e: $RESULTS"
-          for result in $RESULTS; do
-            [ "$result" = "success" ] || { echo "::error::a needed job ended as $result"; exit 1; }
-          done
-
   deny:
     name: cargo-deny
     runs-on: ubuntu-24.04
