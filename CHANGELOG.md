@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
+  code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
+  back and never calls `origin()` or handles `blob:` URLs; whether Tauri's own
+  use of `url` reaches `origin()` was not checked.
+- `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
+  (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
+  both crates are in the lockfile and `cargo deny` fails without them.
+
+### Fixed (cdp-client: negative columns from Vitest)
+
+- Real Vitest reports negative columns, because vite-node runs modules inside
+  a wrapper with a column offset: `Debugger.scriptParsed` `startColumn` -209,
+  and `Debugger.paused` `functionLocation.columnNumber` -196 and scope
+  `startLocation.columnNumber` -1 and -196 (recorded from the real worker,
+  `crates/cdp-client/tests/data/vitest-session.json`). The protocol types
+  declared them as `u32`, so the event was dropped ("invalid value: integer
+  -209, expected u32") and a stop in a Vitest test file or in the code it
+  imports was never shown. `Location.column_number` is now `Option<i32>` and
+  `ScriptParsed.start_column` / `end_column` are `i32`. Lines stay `u32`.
+- In core, the one place that reads a paused frame's column clamps negatives
+  to 0 (the column is only displayed). Lines are exact; no source-map lookup
+  uses a paused column.
+
 ### Added (M5b-10: debug a single test from the gutter)
 
 - A debug icon (a second gutter column, next to the run marker) on every
@@ -21,10 +49,6 @@ All notable changes to this project are documented here. The format follows
   (its workers inherit `--inspect-brk` and fail with "address already in use";
   open item in ROADMAP.md), npm scripts, anything but exactly one test file,
   Vitest older than 5 and Jest older than 29.
-- Known gap: Vitest's module wrapper gives real CDP events negative columns
-  (`startColumn` -209), which the protocol types of `cdp-client` reject, so a
-  stop inside a Vitest test file or in the code it imports is not shown yet.
-  Jest is not affected.
 - Found while checking, not fixed here (M5a): for Vitest older than 5 the
   `-t` pattern joins names with `" > "`, which matches nothing, so running a
   single test from the gutter skips every test.
