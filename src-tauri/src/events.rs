@@ -2,7 +2,8 @@
 
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
-    FileProblems, FsChangeBatch, GitStatus, IndexState, ServerStatus, TerminalExited, TerminalFrame,
+    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, RunFinished, ServerStatus,
+    TerminalExited, TerminalFrame,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -37,6 +38,15 @@ pub struct TerminalExitedEvent(pub TerminalExited);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct GitStatusEvent(pub GitStatus);
 
+/// A run ended (`run-finished-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct RunFinishedEvent(pub RunFinished);
+
+/// Something happened in a debug session (`debug-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "debug-event")]
+pub struct DebugEventMessage(pub DebugEvent);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -56,6 +66,8 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
             (TerminalExitedEvent::NAME, serde_json::to_value(exited))
         }
         SessionEvent::GitStatus(status) => (GitStatusEvent::NAME, serde_json::to_value(status)),
+        SessionEvent::RunFinished(run) => (RunFinishedEvent::NAME, serde_json::to_value(run)),
+        SessionEvent::Debug(event) => (DebugEventMessage::NAME, serde_json::to_value(event)),
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -73,6 +85,8 @@ impl<R: Runtime> EventSink for TauriSink<R> {
             SessionEvent::TerminalFrame(frame) => TerminalFrameEvent(frame).emit(&self.0),
             SessionEvent::TerminalExited(exited) => TerminalExitedEvent(exited).emit(&self.0),
             SessionEvent::GitStatus(status) => GitStatusEvent(status).emit(&self.0),
+            SessionEvent::RunFinished(run) => RunFinishedEvent(run).emit(&self.0),
+            SessionEvent::Debug(event) => DebugEventMessage(event).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");

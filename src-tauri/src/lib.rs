@@ -13,22 +13,25 @@ use std::time::Duration;
 mod events;
 
 pub use events::{
-    FsChanged, GitStatusEvent, IndexStatus, ProblemsChanged, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
+    DebugEventMessage, FsChanged, GitStatusEvent, IndexStatus, ProblemsChanged, RunFinishedEvent,
+    ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent,
+    encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
 use ferrule_ipc::{
-    AppInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView, CompletionDetails,
-    CompletionList, DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload,
-    DocumentReplace, EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport,
-    GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges,
-    GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
-    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RefactoringPreview, RemoteUpdate,
-    RenameTarget, ReplaceResult, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView,
-    StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TextSearch, TraceSample, UsageResults,
-    WorkspaceEditResult,
+    AppInfo, BreakpointInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView,
+    CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
+    DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
+    EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
+    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStatus,
+    Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
+    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
+    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
+    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
+    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
+    UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -862,6 +865,294 @@ async fn git_last_commit_message(session: SessionState<'_>) -> Result<Option<Str
     session.git_last_commit_message().await
 }
 
+/// Stored and detected run configurations.
+#[tauri::command]
+#[specta::specta]
+async fn run_configurations(session: SessionState<'_>) -> Result<RunConfigurations, IpcError> {
+    session.run_configurations().await
+}
+
+/// Stores a run configuration.
+#[tauri::command]
+#[specta::specta]
+async fn save_run_configuration(
+    session: SessionState<'_>,
+    config: RunConfig,
+) -> Result<RunConfig, IpcError> {
+    session.save_run_configuration(config).await
+}
+
+/// Removes a stored run configuration.
+#[tauri::command]
+#[specta::specta]
+async fn delete_run_configuration(session: SessionState<'_>, id: String) -> Result<(), IpcError> {
+    session.delete_run_configuration(id).await
+}
+
+/// Trusts the project to run commands.
+#[tauri::command]
+#[specta::specta]
+async fn trust_project(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.trust_project().await
+}
+
+/// Forgets the project's trust: the next run asks again.
+#[tauri::command]
+#[specta::specta]
+async fn revoke_project_trust(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.revoke_project_trust().await
+}
+
+/// Starts a run (or says the project must be trusted first).
+#[tauri::command]
+#[specta::specta]
+async fn start_run(
+    session: SessionState<'_>,
+    config: RunConfig,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.start_run(config, size).await
+}
+
+/// Starts debugging a Node configuration (or says the project must be
+/// trusted first).
+#[tauri::command]
+#[specta::specta]
+async fn start_debug(
+    session: SessionState<'_>,
+    config: RunConfig,
+    size: TerminalSize,
+) -> Result<StartDebug, IpcError> {
+    session.start_debug(config, size).await
+}
+
+/// Continues a paused program.
+#[tauri::command]
+#[specta::specta]
+async fn debug_resume(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.debug_resume(id).await
+}
+
+/// Steps over the current line.
+#[tauri::command]
+#[specta::specta]
+async fn debug_step_over(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.debug_step_over(id).await
+}
+
+/// Steps into the call on the current line.
+#[tauri::command]
+#[specta::specta]
+async fn debug_step_into(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.debug_step_into(id).await
+}
+
+/// Steps out of the current function.
+#[tauri::command]
+#[specta::specta]
+async fn debug_step_out(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.debug_step_out(id).await
+}
+
+/// Pauses a running program.
+#[tauri::command]
+#[specta::specta]
+async fn debug_pause(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.debug_pause(id).await
+}
+
+/// Selects a frame of the current stop and returns its scopes.
+#[tauri::command]
+#[specta::specta]
+async fn debug_select_frame(
+    session: SessionState<'_>,
+    id: u32,
+    frame: String,
+) -> Result<Vec<DebugScope>, IpcError> {
+    session.debug_select_frame(id, frame).await
+}
+
+/// Reads up to 100 children of a scope or variable.
+#[tauri::command]
+#[specta::specta]
+async fn debug_variables(
+    session: SessionState<'_>,
+    id: u32,
+    variables_ref: String,
+    start: u32,
+    count: u32,
+) -> Result<DebugVariablesPage, IpcError> {
+    session
+        .debug_variables(id, variables_ref, start, count)
+        .await
+}
+
+/// Evaluates an expression in a frame of the current stop (runs project
+/// code; an error it throws is part of the result).
+#[tauri::command]
+#[specta::specta]
+async fn debug_evaluate(
+    session: SessionState<'_>,
+    id: u32,
+    frame: String,
+    expression: String,
+) -> Result<DebugEvaluation, IpcError> {
+    session.debug_evaluate(id, frame, expression).await
+}
+
+/// The watch expressions with their values.
+#[tauri::command]
+#[specta::specta]
+async fn watches(session: SessionState<'_>) -> Result<Vec<DebugWatch>, IpcError> {
+    session.watches().await
+}
+
+/// Adds a watch expression.
+#[tauri::command]
+#[specta::specta]
+async fn add_watch(
+    session: SessionState<'_>,
+    expression: String,
+) -> Result<Vec<DebugWatch>, IpcError> {
+    session.add_watch(expression).await
+}
+
+/// Removes the watch at an index.
+#[tauri::command]
+#[specta::specta]
+async fn remove_watch(session: SessionState<'_>, index: u32) -> Result<Vec<DebugWatch>, IpcError> {
+    session.remove_watch(index).await
+}
+
+/// Ends a debug session and its process tree (the run tab stays).
+#[tauri::command]
+#[specta::specta]
+async fn stop_debug(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.stop_debug(id).await
+}
+
+/// Every breakpoint of the project with its state (works without a
+/// session).
+#[tauri::command]
+#[specta::specta]
+async fn breakpoints(session: SessionState<'_>) -> Result<Vec<BreakpointInfo>, IpcError> {
+    session.breakpoints().await
+}
+
+/// Adds a breakpoint on a line, or removes the one there (`None`).
+#[tauri::command]
+#[specta::specta]
+async fn toggle_breakpoint(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BreakpointInfo>, IpcError> {
+    session.toggle_breakpoint(path, line).await
+}
+
+/// Changes a breakpoint's condition, log message and enabled flag.
+#[tauri::command]
+#[specta::specta]
+async fn update_breakpoint(
+    session: SessionState<'_>,
+    id: u32,
+    condition: Option<String>,
+    log_message: Option<String>,
+    enabled: bool,
+) -> Result<BreakpointInfo, IpcError> {
+    session
+        .update_breakpoint(id, condition, log_message, enabled)
+        .await
+}
+
+/// Removes one breakpoint.
+#[tauri::command]
+#[specta::specta]
+async fn remove_breakpoint(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.remove_breakpoint(id).await
+}
+
+/// Removes every breakpoint.
+#[tauri::command]
+#[specta::specta]
+async fn remove_all_breakpoints(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.remove_all_breakpoints().await
+}
+
+/// Stops a run's processes (its output stays).
+#[tauri::command]
+#[specta::specta]
+async fn stop_run(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.stop_run(id).await
+}
+
+/// Closes a run's tab.
+#[tauri::command]
+#[specta::specta]
+async fn close_run(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.close_run(id).await
+}
+
+/// Runs a run's configuration again.
+#[tauri::command]
+#[specta::specta]
+async fn rerun(
+    session: SessionState<'_>,
+    id: u32,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.rerun(id, size).await
+}
+
+/// Runs the failed tests of a test run again.
+#[tauri::command]
+#[specta::specta]
+async fn rerun_failed(
+    session: SessionState<'_>,
+    id: u32,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.rerun_failed(id, size).await
+}
+
+/// Runs files, suites or tests of a test run again.
+#[tauri::command]
+#[specta::specta]
+async fn rerun_tests(
+    session: SessionState<'_>,
+    id: u32,
+    tests: Vec<TestTarget>,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.rerun_tests(id, tests, size).await
+}
+
+/// Runs the test at a line, the test file, or the file with Node.
+#[tauri::command]
+#[specta::specta]
+async fn run_at(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    line: Option<u32>,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.run_at(doc_id, line, size).await
+}
+
+/// Test blocks of a document, with their last statuses.
+#[tauri::command]
+#[specta::specta]
+async fn test_blocks(session: SessionState<'_>, doc_id: DocId) -> Result<TestBlocks, IpcError> {
+    session.test_blocks(doc_id).await
+}
+
+/// The project's runs.
+#[tauri::command]
+#[specta::specta]
+async fn runs(session: SessionState<'_>) -> Result<Vec<RunInfo>, IpcError> {
+    session.runs().await
+}
+
 /// Builds the tauri-specta registry of every IPC command and constant.
 ///
 /// The same builder serves the runtime invoke handler and the TypeScript
@@ -947,6 +1238,38 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_unstage,
             git_commit,
             git_last_commit_message,
+            run_configurations,
+            save_run_configuration,
+            delete_run_configuration,
+            trust_project,
+            revoke_project_trust,
+            start_run,
+            start_debug,
+            debug_resume,
+            debug_step_over,
+            debug_step_into,
+            debug_step_out,
+            debug_pause,
+            stop_debug,
+            breakpoints,
+            toggle_breakpoint,
+            update_breakpoint,
+            remove_breakpoint,
+            remove_all_breakpoints,
+            debug_select_frame,
+            debug_variables,
+            debug_evaluate,
+            watches,
+            add_watch,
+            remove_watch,
+            stop_run,
+            close_run,
+            rerun,
+            rerun_failed,
+            rerun_tests,
+            run_at,
+            test_blocks,
+            runs,
         ])
         .events(tauri_specta::collect_events![
             FsChanged,
@@ -955,10 +1278,13 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             ProblemsChanged,
             TerminalFrameEvent,
             TerminalExitedEvent,
-            GitStatusEvent
+            GitStatusEvent,
+            RunFinishedEvent,
+            DebugEventMessage
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)
+        .constant("RUN_ID_BASE", RUN_ID_BASE)
 }
 
 /// Writes the generated TypeScript bindings to `path`.
@@ -1058,7 +1384,7 @@ pub fn run() -> anyhow::Result<()> {
     .build(tauri::generate_context!())?
     .run(|app, event| {
         if let tauri::RunEvent::Exit = event {
-            // Shells and their children end with the app.
+            // Shells, runs and their children end with the app.
             if let Some(session) = app.try_state::<Arc<Session>>() {
                 session.shutdown_terminals();
             }

@@ -181,6 +181,11 @@ pub struct SessionConfig {
     /// PTY and terminal emulator; `None` when the build has none (terminals
     /// then report why they cannot start).
     pub terminal_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
+    /// PTY and emulator for runs; `None`: the terminal backend.
+    pub run_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
+    /// Attaches to a program started for debugging; Node's inspector by
+    /// default. `None`: there is no debugger and `start_debug` says so.
+    pub debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
 }
 
 impl std::fmt::Debug for SessionConfig {
@@ -191,6 +196,8 @@ impl std::fmt::Debug for SessionConfig {
             .field("autosave_delay", &self.autosave_delay)
             .field("typing_trace", &self.typing_trace)
             .field("terminal_backend", &self.terminal_backend.is_some())
+            .field("run_backend", &self.run_backend.is_some())
+            .field("debug_connector", &self.debug_connector.is_some())
             .finish()
     }
 }
@@ -206,6 +213,8 @@ impl SessionConfig {
             autosave_delay: DEFAULT_AUTOSAVE_DELAY,
             typing_trace: None,
             terminal_backend: None,
+            run_backend: None,
+            debug_connector: Some(Arc::new(crate::debug::CdpConnector)),
         }
     }
 }
@@ -221,6 +230,8 @@ pub struct Session {
     data_dir: PathBuf,
     pub(crate) settings_file: PathBuf,
     terminal_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
+    run_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
+    debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
     pub(crate) trace: Option<Arc<TypingTrace>>,
     pub(crate) sink: Arc<dyn EventSink>,
     /// Incremented by every Find in Files request; older requests stop.
@@ -297,6 +308,8 @@ impl Session {
             autosave_delay,
             typing_trace,
             terminal_backend,
+            run_backend,
+            debug_connector,
         } = config;
         let registry = Arc::new(languages()?);
         Ok(Arc::new_cyclic(move |weak| Self {
@@ -308,6 +321,8 @@ impl Session {
             started: Instant::now(),
             data_dir,
             settings_file,
+            run_backend: run_backend.or_else(|| terminal_backend.clone()),
+            debug_connector,
             terminal_backend,
             trace: typing_trace.map(|path| Arc::new(TypingTrace::new(path))),
             sink,
@@ -382,7 +397,11 @@ impl Session {
         let sink = self.sink.clone();
         let settings_file = self.settings_file.clone();
         let session = Arc::downgrade(self);
-        let terminal_backend = self.terminal_backend.clone();
+        let backends = crate::project_runtime::Backends {
+            terminal: self.terminal_backend.clone(),
+            run: self.run_backend.clone(),
+            debug: self.debug_connector.clone(),
+        };
         let runtime = blocking(move || {
             let project = Project::open(Path::new(&path)).map_err(project_error)?;
             Ok(Arc::new(ProjectRuntime::new(
@@ -391,7 +410,7 @@ impl Session {
                 sink,
                 settings_file,
                 session,
-                terminal_backend,
+                backends,
             )))
         })
         .await?;
@@ -724,7 +743,8 @@ impl Session {
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
         let trace = self.trace.clone();
-        let status = blocking(move || {
+        let session = self.clone();
+        let (status, moved) = blocking(move || {
             let _span = tracing::debug_span!("apply_changes", doc = doc_id.0).entered();
             let started = Instant::now();
             let txs: Vec<Transaction> = transactions
@@ -747,12 +767,16 @@ impl Session {
             if let Some(lsp) = &lsp {
                 lsp.sync(&h, &mut state, &outcome.lsp_changes);
             }
+            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
             if let Some(trace) = &trace {
                 trace.record("rust.apply_changes", started.elapsed());
             }
-            Ok(state.status())
+            Ok((state.status(), moved))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         self.schedule_autosave(handle);
         Ok(status)
     }
@@ -784,7 +808,8 @@ impl Session {
         let handle = self.doc(doc_id)?;
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
-        let update = blocking(move || {
+        let session = self.clone();
+        let (update, moved) = blocking(move || {
             let mut state = h.lock()?;
             let outcome = if undo {
                 state.doc.undo(version)
@@ -793,7 +818,7 @@ impl Session {
             }
             .map_err(buffer_error)?;
             let Some(outcome) = outcome else {
-                return Ok(None);
+                return Ok((None, false));
             };
             if let Some(syntax) = &mut state.syntax {
                 syntax.edit(&outcome.byte_edits);
@@ -801,17 +826,24 @@ impl Session {
             if let Some(lsp) = &lsp {
                 lsp.sync(&h, &mut state, &outcome.lsp_changes);
             }
-            Ok(Some(ipc::RemoteUpdate {
-                updates: outcome
-                    .updates
-                    .iter()
-                    .map(|edits| edits.iter().map(edit_to_ipc).collect())
-                    .collect(),
-                selection: selection_to_ipc(&outcome.selection),
-                status: state.status(),
-            }))
+            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            Ok((
+                Some(ipc::RemoteUpdate {
+                    updates: outcome
+                        .updates
+                        .iter()
+                        .map(|edits| edits.iter().map(edit_to_ipc).collect())
+                        .collect(),
+                    selection: selection_to_ipc(&outcome.selection),
+                    status: state.status(),
+                }),
+                moved,
+            ))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         if update.is_some() {
             self.schedule_autosave(handle);
         }

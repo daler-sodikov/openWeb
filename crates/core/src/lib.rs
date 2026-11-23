@@ -3,8 +3,10 @@
 //! [`Session`] holds the open project and documents. Every public method
 //! returns IPC DTOs and [`IpcError`]s, so `ferrule-app` only forwards calls.
 
+mod breakpoints;
 mod completion;
 mod convert;
+mod debug;
 mod edits;
 mod events;
 mod git;
@@ -13,11 +15,15 @@ mod intel;
 mod lsp;
 mod project_runtime;
 mod refactor;
+mod runs;
 mod search;
 mod session;
 mod terminal;
 mod trace;
 
+#[cfg(feature = "testing")]
+pub use debug::fake as fake_debug;
+pub use debug::{BoxFuture, CdpConnector, Connection, DebugBackend, DebugConnector};
 pub use events::{EventSink, NoEvents, SessionEvent};
 pub use session::{DEFAULT_AUTOSAVE_DELAY, Session, SessionConfig, SessionError};
 

@@ -103,6 +103,36 @@ pub enum Action {
     ToggleBlame,
     /// Roll back the change at the caret (to the index).
     RollbackHunk,
+    /// Run the selected run configuration.
+    Run,
+    /// Run the current file, or the test at the caret.
+    RunContext,
+    /// Stop the active run.
+    StopRun,
+    /// Run the active run's configuration again.
+    Rerun,
+    /// The run configurations popup.
+    ChooseRunConfiguration,
+    /// Show or hide the Run tool window.
+    ToggleRunWindow,
+    /// Debug the selected run configuration (stops on the first line).
+    Debug,
+    /// Resume a paused program.
+    Resume,
+    /// Step over the current line.
+    StepOver,
+    /// Step into the call on the current line.
+    StepInto,
+    /// Step out of the current function.
+    StepOut,
+    /// Pause a running program.
+    Pause,
+    /// Toggle a breakpoint on the caret's line.
+    ToggleBreakpoint,
+    /// Show or hide the Debug tool window.
+    ToggleDebugWindow,
+    /// Forget that the project is trusted: the next run asks again.
+    RevokeProjectTrust,
 }
 
 /// Modifier used in double-tap gestures.
@@ -192,11 +222,26 @@ pub fn action_name(action: Action) -> &'static str {
         Action::ShowDiff => "Show Diff",
         Action::ToggleBlame => "Annotate with Git Blame",
         Action::RollbackHunk => "Rollback Lines",
+        Action::Run => "Run",
+        Action::RunContext => "Run Current File",
+        Action::StopRun => "Stop",
+        Action::Rerun => "Rerun",
+        Action::ChooseRunConfiguration => "Run…",
+        Action::ToggleRunWindow => "Run Tool Window",
+        Action::Debug => "Debug",
+        Action::Resume => "Resume Program",
+        Action::StepOver => "Step Over",
+        Action::StepInto => "Step Into",
+        Action::StepOut => "Step Out",
+        Action::Pause => "Pause Program",
+        Action::ToggleBreakpoint => "Toggle Line Breakpoint",
+        Action::ToggleDebugWindow => "Debug Tool Window",
+        Action::RevokeProjectTrust => "Revoke Project Trust",
     }
 }
 
 /// Every action, in display order.
-pub const ALL_ACTIONS: [Action; 44] = [
+pub const ALL_ACTIONS: [Action; 59] = [
     Action::GotoFile,
     Action::GotoSymbol,
     Action::GotoLine,
@@ -241,6 +286,21 @@ pub const ALL_ACTIONS: [Action; 44] = [
     Action::ShowDiff,
     Action::ToggleBlame,
     Action::RollbackHunk,
+    Action::Run,
+    Action::RunContext,
+    Action::StopRun,
+    Action::Rerun,
+    Action::ChooseRunConfiguration,
+    Action::ToggleRunWindow,
+    Action::Debug,
+    Action::Resume,
+    Action::StepOver,
+    Action::StepInto,
+    Action::StepOut,
+    Action::Pause,
+    Action::ToggleBreakpoint,
+    Action::ToggleDebugWindow,
+    Action::RevokeProjectTrust,
 ];
 
 /// IntelliJ-style default bindings (from the publicly documented default
@@ -322,6 +382,37 @@ pub fn intellij_keymap(os: KeymapOs) -> Vec<KeyBinding> {
         bind(A::ToggleCommit, Chord(if mac { "Mod-0" } else { "Alt-0" })),
         bind(A::ToggleGitLog, Chord(if mac { "Mod-9" } else { "Alt-9" })),
         bind(A::RollbackHunk, Chord("Mod-Alt-z")),
+        bind(A::Run, Chord(if mac { "Ctrl-r" } else { "Shift-F10" })),
+        bind(
+            A::RunContext,
+            Chord(if mac {
+                "Ctrl-Shift-r"
+            } else {
+                "Ctrl-Shift-F10"
+            }),
+        ),
+        bind(A::StopRun, Chord("Mod-F2")),
+        bind(A::Rerun, Chord(if mac { "Mod-r" } else { "Ctrl-F5" })),
+        bind(
+            A::ChooseRunConfiguration,
+            Chord(if mac { "Ctrl-Alt-r" } else { "Alt-Shift-F10" }),
+        ),
+        bind(
+            A::ToggleRunWindow,
+            Chord(if mac { "Mod-4" } else { "Alt-4" }),
+        ),
+        bind(A::Debug, Chord(if mac { "Ctrl-d" } else { "Shift-F9" })),
+        bind(A::Resume, Chord(if mac { "Mod-Alt-r" } else { "F9" })),
+        bind(A::StepOver, Chord("F8")),
+        bind(A::StepInto, Chord("F7")),
+        bind(A::StepOut, Chord("Shift-F8")),
+        // IntelliJ's Pause Program has no default key; this one is free.
+        bind(A::Pause, Chord("Mod-Alt-p")),
+        bind(A::ToggleBreakpoint, Chord("Mod-F8")),
+        bind(
+            A::ToggleDebugWindow,
+            Chord(if mac { "Mod-5" } else { "Alt-5" }),
+        ),
     ]
 }
 
@@ -362,12 +453,42 @@ mod tests {
                 Action::ToggleCommit,
                 Action::ToggleGitLog,
                 Action::RollbackHunk,
+                Action::Run,
+                Action::RunContext,
+                Action::StopRun,
+                Action::Rerun,
+                Action::ChooseRunConfiguration,
+                Action::ToggleRunWindow,
+                Action::Debug,
+                Action::Resume,
+                Action::StepOver,
+                Action::StepInto,
+                Action::StepOut,
+                Action::Pause,
+                Action::ToggleBreakpoint,
+                Action::ToggleDebugWindow,
             ] {
                 assert_eq!(
                     keymap.iter().filter(|b| b.action == action).count(),
                     1,
                     "{action:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_actions_share_a_stroke() {
+        for os in [KeymapOs::Mac, KeymapOs::Other] {
+            let keymap = intellij_keymap(os);
+            for (i, a) in keymap.iter().enumerate() {
+                for b in &keymap[i + 1..] {
+                    assert_ne!(
+                        a.stroke, b.stroke,
+                        "{:?} and {:?} share a key",
+                        a.action, b.action
+                    );
+                }
             }
         }
     }

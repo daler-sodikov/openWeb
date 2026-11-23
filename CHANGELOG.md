@@ -6,6 +6,151 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (CI)
+
+- The `Bundle (<os>)` jobs are removed from the GitHub Actions workflow
+  (`.github/workflows/ci.yml`). They ran `bun tauri build` on Linux, macOS and
+  Windows for pushes to `main` and release tags and added little: when the
+  tests pass, bundling almost always does too. `Check` (build, tests, clippy,
+  rustfmt, ESLint, Prettier, TypeScript, Vitest, Playwright) and `cargo-deny`
+  are unchanged. Release bundles are built by hand with `bun tauri build`
+  until there is a release workflow.
+
+### Added (M5b-6: breakpoints in the core)
+
+- Commands `breakpoints`, `toggle_breakpoint`, `update_breakpoint` (condition,
+  log message, enabled), `remove_breakpoint` and `remove_all_breakpoints`, and
+  a `BreakpointsChanged` debug event (project-wide, `session` 0 with its own
+  `seq`). They work without a session; each breakpoint says whether it is
+  verified and why not.
+- Breakpoints are stored per project in Ferrule's data folder
+  (`projects/<hash>.breakpoints.json`), survive closing and reopening the
+  project, and follow edits (typing, Enter, deleting lines, undo and redo, and
+  refactorings of files that are not open).
+- A running session gets the breakpoints when it attaches and whenever they
+  change. Conditions reach the debugger; a log point prints into the run
+  output without stopping the program. A breakpoint in a TypeScript file is
+  set through the source map (`.js.map` next to the compiled file or an
+  inline map), also for a script that loads later: it stays unverified until
+  the script loads, and stops the first time its code runs.
+
+### Added (M5b-7: frames, variables, evaluate and watches)
+
+- Commands `debug_select_frame` (returns the frame's scopes), `debug_variables`
+  (children of a scope or variable, 100 at a time with the total, read lazily
+  so a cyclic object is only as deep as it is expanded), `debug_evaluate`,
+  `watches`, `add_watch` and `remove_watch`. The `Paused` event now carries
+  the watch values, evaluated in the innermost frame at every stop.
+- An error thrown by an evaluated expression or a watch comes back as text
+  in the result, not as an IPC error; evaluations stop after 5 seconds.
+- Values of a stop are released when the program runs again.
+- Frames still show generated positions; mapping them through source maps
+  comes with the breakpoint slice (M5b-6).
+
+### Added (M5b-5: debug session lifecycle, groundwork for the debugger)
+
+- Commands `start_debug`, `debug_resume`, `debug_step_over`,
+  `debug_step_into`, `debug_step_out`, `debug_pause` and `stop_debug`, and a
+  `debug-event` stream (`Started`, `Paused`, `Resumed`, `Ended`, each with a
+  `seq` per session). `start_debug` follows the Run path: it asks for trust
+  (showing `--inspect-brk=127.0.0.1:<port>`), then starts the run. A
+  configuration that already has an inspector flag (`--inspect*` argument or
+  `NODE_OPTIONS`) is refused, and only Node files can be debugged for now.
+- Stop and closing the project end debug sessions first, also while the
+  program is paused (a paused program is stopped, never resumed).
+- Keymap actions Debug (Shift+F9), Resume (F9), Step Over (F8), Step Into
+  (F7), Step Out (Shift+F8), Pause, Toggle Breakpoint (Ctrl+F8) and the
+  Debug window (Alt+5); macOS variants in the IntelliJ-style macOS keymap.
+- The debugger attaches to Node's inspector over the Chrome DevTools
+  Protocol (the `ferrule-cdp-client` crate, now a dependency of
+  `ferrule-core`): the program stops on its first line, Resume, the steps
+  and Pause work, and stopping kills the program and the processes it
+  started, also while it is paused. When the program ends by itself the
+  session ends (its exit code is in the run tab, not yet in the event). If
+  the debugger cannot attach, the session ends with the reason in the
+  `Ended` event instead of waiting for a debugger forever.
+- The headless test backend has `--fake-debug`.
+
+### Added (M5b-2: CDP protocol subset)
+
+- `ferrule-cdp-client` gains the typed subset of the Chrome DevTools
+  Protocol the debugger needs: the `Debugger` and `Runtime` requests and
+  the `paused`, `resumed`, `scriptParsed`, `breakpointResolved`,
+  `consoleAPICalled` and `exceptionThrown` events (`protocol` module,
+  `CdpClient::send`, `CdpEvent::typed`). Unknown fields and events are
+  ignored. Tested against JSON recorded from real Node 24 and a real
+  `node --inspect-brk` session (skipped when `node` is not installed). No
+  debugger feature is visible yet.
+
+### Fixed (M5b-2)
+
+- `discover` no longer hangs against real Node: Node answers `/json/list`
+  and keeps the socket open, so the reply is complete at its
+  `Content-Length`, not at EOF.
+
+### Added (M5b-3: debug session model, in `ferrule-run-debug`)
+
+- The protocol-neutral debug session model: states and the commands each
+  allows, stops with their call stack, scopes and variables (with cut
+  previews and pages of 100), and the events a session sends.
+- The breakpoint store: toggle, sorted by file and line, condition, log
+  message and enabled flag, following edits to a document (insert or delete
+  above, delete the line, multi-line edits), and a versioned stored form.
+- Log points: `text {expr} text` becomes a condition that prints and never
+  pauses; the text is escaped and unsafe expressions are printed as text.
+- A scripted debug backend for tests without Node (feature `testing`).
+  Nothing in the app uses these yet.
+
+### Added (M5b-4: source maps and file URLs, groundwork for the debugger)
+
+- `run-debug` decodes Source Map v3 files (including `sourceRoot` and inline
+  `data:` URLs) in both directions: original position to generated for
+  breakpoints, generated to original for frames; a blank line moves to the
+  next mapped line. Malformed maps return an error and never panic.
+- `file://` URL to path conversion for POSIX and Windows paths, with the
+  per-OS case rules, tested on every OS.
+- `fixtures/debug-app/`: a small TypeScript program with real `tsc` output
+  and source map for the debugger tests. No user-visible change yet.
+
+### Added (M5b-1: CDP client transport)
+
+- New crate `ferrule-cdp-client`: finds Node's inspector (`/json/list` on
+  127.0.0.1), connects over a WebSocket, correlates calls with answers,
+  and delivers events and the end of the connection in order. Calls time
+  out, everything is cancellable, a flooding debuggee is throttled, and any
+  URL other than `ws://127.0.0.1:<port>` is refused. Tested against a
+  scripted fake server; no debugger feature is visible yet.
+- New dependency `tokio-tungstenite` (MIT, no TLS) for the WebSocket.
+
+### Added (M5a: run configurations and test runner)
+
+- Run configurations for Node files, npm scripts, Vitest, Jest and
+  Playwright, stored in `.ferrule/run.json` and edited in the app; scripts
+  and test frameworks in `package.json` are offered automatically, and npm
+  scripts use the project's package manager (`packageManager` field, else
+  the lockfile).
+- Run (Shift+F10), Run Context (Ctrl+Shift+F10), Stop (Ctrl+F2), Rerun
+  (Ctrl+F5), the configuration popup (Alt+Shift+F10) and the Run window
+  (Alt+4); macOS bindings in the IntelliJ-style macOS keymap.
+- Run window: a tab per run with its output in the terminal view
+  (clickable `file:line:col`), exit code, duration, Stop and Rerun.
+- Test runner: Vitest, Jest and Playwright results as a tree with status,
+  durations, failure messages and clickable stack locations; Rerun Failed,
+  run one test or file again, status filters, a summary.
+- Gutter markers on `describe`/`it`/`test` blocks: click to run, last
+  status shown.
+- Nothing runs before the project is trusted: the first run shows the exact
+  command and asks; the answer is kept in Ferrule's data folder, not in the
+  project, and "Revoke Project Trust" (Go to Action) takes it back. Stopping, closing the project and quitting end the whole process
+  tree.
+
+### Fixed
+
+- Terminal: a double click could leave nothing selected and copy could
+  read the selection before it was made (selection calls overtook each
+  other); copy now writes to the clipboard during the key press, which
+  WebKit (the Linux and macOS app) requires.
+
 ### Added (M4a: terminal)
 
 - Terminal tool window (Alt+F12, macOS Option+F12): shells in the project

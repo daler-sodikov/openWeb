@@ -10,7 +10,7 @@ use specta::Type;
 
 /// Version of the IPC protocol. Bump on any breaking change to a command,
 /// event or DTO so that a mismatched frontend refuses to run.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Operating system the backend runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -358,6 +358,21 @@ pub enum KeyAction {
     ShowDiff,
     ToggleBlame,
     RollbackHunk,
+    Run,
+    RunContext,
+    StopRun,
+    Rerun,
+    ChooseRunConfiguration,
+    ToggleRunWindow,
+    Debug,
+    Resume,
+    StepOver,
+    StepInto,
+    StepOut,
+    Pause,
+    ToggleBreakpoint,
+    ToggleDebugWindow,
+    RevokeProjectTrust,
 }
 
 /// Modifier used in double-tap gestures.
@@ -1430,6 +1445,535 @@ pub enum GitDeleteResult {
     /// Not deleted: not merged into the current branch (delete with force
     /// to drop its commits).
     NotMerged,
+}
+
+// Run configurations and tests (docs/ARCHITECTURE.md, 4.10)
+
+/// Ids of runs start here (lower ids are terminals); a run's output is a
+/// terminal with that id.
+pub const RUN_ID_BASE: u32 = 1_000_000;
+
+/// A package manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum PackageManager {
+    Bun,
+    Pnpm,
+    Yarn,
+    Npm,
+}
+
+/// A test framework.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum TestFramework {
+    Vitest,
+    Jest,
+    Playwright,
+}
+
+/// One test or suite to run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestRef {
+    /// File relative to the working directory.
+    pub file: String,
+    /// Titles from the outermost suite.
+    pub name: Vec<String>,
+    /// One-based line.
+    pub line: Option<u32>,
+}
+
+/// A file, suite or test of a finished run, to run again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestTarget {
+    /// File relative to the project root.
+    pub path: String,
+    /// Titles from the outermost suite (empty: the whole file).
+    pub name: Vec<String>,
+}
+
+/// Which tests a test configuration runs (all if both lists are empty).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestScope {
+    /// Whole files.
+    pub files: Vec<String>,
+    /// Single tests or suites.
+    pub tests: Vec<TestRef>,
+}
+
+/// What a configuration runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum RunKind {
+    /// `node <file>`.
+    Node {
+        /// File relative to the working directory.
+        file: String,
+    },
+    /// A `package.json` script.
+    NpmScript {
+        /// Script name.
+        script: String,
+    },
+    /// Tests.
+    Test {
+        /// Framework.
+        framework: TestFramework,
+        /// Which tests.
+        scope: TestScope,
+    },
+}
+
+/// A run configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RunConfig {
+    /// Id (`detected:...` until saved).
+    pub id: String,
+    /// Name.
+    pub name: String,
+    /// What runs.
+    pub kind: RunKind,
+    /// Working directory relative to the project root (`""` = root).
+    pub cwd: String,
+    /// Extra arguments.
+    pub args: Vec<String>,
+    /// Extra environment variables, `[name, value]`.
+    pub env: Vec<(String, String)>,
+    /// Package manager for scripts (`None`: detected).
+    pub package_manager: Option<PackageManager>,
+}
+
+/// The project's configurations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RunConfigurations {
+    /// Stored in `.ferrule/run.json`.
+    pub stored: Vec<RunConfig>,
+    /// Detected from `package.json` (not stored).
+    pub detected: Vec<RunConfig>,
+    /// Why `.ferrule/run.json` could not be read, if so.
+    pub error: Option<String>,
+    /// The project's detected package manager.
+    pub package_manager: PackageManager,
+    /// Whether the project is trusted to run commands.
+    pub trusted: bool,
+}
+
+/// A run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RunInfo {
+    /// Id (also the id of its output terminal).
+    pub id: u32,
+    /// Name (from the configuration).
+    pub name: String,
+    /// The command line, as shown before running.
+    pub command: String,
+    /// The configuration it ran.
+    pub config: RunConfig,
+    /// Whether it is a test run (it reports a test tree).
+    pub tests: bool,
+}
+
+/// Result of asking to start a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum StartRun {
+    /// Started.
+    Started {
+        /// The run.
+        run: RunInfo,
+    },
+    /// The project must be trusted first: show this command and ask.
+    NeedsTrust {
+        /// The exact command line.
+        command: String,
+        /// Its working directory.
+        cwd: String,
+    },
+}
+
+/// Result of asking to start a debug session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum StartDebug {
+    /// Started: the run tab exists and the debugger is attaching.
+    Started {
+        /// The session, for the debug commands and in every `debug-event`.
+        session: u32,
+        /// The run (its output is in the Run tab).
+        run: RunInfo,
+    },
+    /// The project must be trusted first: show this command and ask. The
+    /// command has `--inspect-brk=127.0.0.1:<port>`; the port is the only
+    /// part that differs from a plain run.
+    NeedsTrust {
+        /// The exact command line.
+        command: String,
+        /// Its working directory.
+        cwd: String,
+    },
+}
+
+/// A zero-based position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugPosition {
+    /// Line.
+    pub line: u32,
+    /// Column.
+    pub column: u32,
+}
+
+/// Where a stack frame is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugLocation {
+    /// The file (project-relative or absolute) or a script name such as
+    /// `node:fs`.
+    pub path_or_script: String,
+    /// Zero-based line (in the original file when a source map applied).
+    pub line: u32,
+    /// Zero-based column.
+    pub column: u32,
+    /// The position in the generated code when it was mapped back.
+    pub generated: Option<DebugPosition>,
+}
+
+/// One entry of the call stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugFrame {
+    /// An opaque id from the debugger.
+    pub id: String,
+    /// The function name (empty for anonymous).
+    pub name: String,
+    /// Where it is.
+    pub location: DebugLocation,
+    /// Under `node_modules` or a `node:` module; the view dims it.
+    pub is_library: bool,
+}
+
+/// Why the program stopped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum DebugPauseReason {
+    /// A breakpoint was hit.
+    Breakpoint,
+    /// A step finished.
+    Step,
+    /// The user asked to pause.
+    Pause,
+    /// An exception was thrown.
+    Exception {
+        /// The exception's text.
+        message: String,
+    },
+    /// The stop at the first line of a program started under the debugger.
+    Entry,
+}
+
+/// What happened in a debug session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum DebugEventKind {
+    /// The debugger attached; the program runs.
+    Started,
+    /// The program stopped.
+    #[serde(rename_all = "camelCase")]
+    Paused {
+        /// Why.
+        reason: DebugPauseReason,
+        /// The call stack, innermost first.
+        frames: Vec<DebugFrame>,
+        /// Index into `frames`.
+        selected: u32,
+        /// The watch expressions evaluated in the innermost frame.
+        watches: Vec<DebugWatch>,
+    },
+    /// The program runs again (also after a step).
+    Resumed,
+    /// The session is over (the run tab stays).
+    #[serde(rename_all = "camelCase")]
+    Ended {
+        /// The exit code, if the program ended by itself.
+        exit_code: Option<i32>,
+        /// True when the user stopped it.
+        stopped: bool,
+        /// Why the session ended without having run, e.g. the debugger could
+        /// not attach; the view shows it. `None` for a normal end.
+        message: Option<String>,
+    },
+    /// The project's breakpoints changed (added, edited, moved by an edit,
+    /// or verified or refused by the debugger). Carries all of them, sorted
+    /// by path then line. Sent with `session` 0 (the project's own stream,
+    /// with its own `seq`), also when no session is running.
+    #[serde(rename_all = "camelCase")]
+    BreakpointsChanged {
+        /// Every breakpoint with its current state.
+        breakpoints: Vec<BreakpointInfo>,
+    },
+}
+
+/// What the debugger made of a breakpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum BreakpointStatus {
+    /// Not set in a debugger: no session, the script is not loaded yet, or
+    /// there is no code at that line.
+    Unverified {
+        /// Why, for the tooltip.
+        reason: String,
+    },
+    /// Set; `line` is where the debugger put it, possibly later than asked.
+    Verified {
+        /// The resolved zero-based line.
+        line: u32,
+    },
+}
+
+/// A breakpoint of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakpointInfo {
+    /// Ferrule's id, stable across sessions.
+    pub id: u32,
+    /// Project-relative with `/` when inside the project, else absolute.
+    pub path: String,
+    /// Zero-based line the breakpoint was set on.
+    pub line: u32,
+    /// Pause only when this expression is truthy.
+    pub condition: Option<String>,
+    /// Print this message (`text {expr} text`) instead of pausing.
+    pub log_message: Option<String>,
+    /// A disabled breakpoint is kept but not set.
+    pub enabled: bool,
+    /// What the debugger made of it.
+    pub status: BreakpointStatus,
+}
+
+/// The kind of a scope of a stack frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DebugScopeKind {
+    /// Function locals.
+    Local,
+    /// Variables closed over.
+    Closure,
+    /// A block.
+    Block,
+    /// A module's top level.
+    Module,
+    /// The global object.
+    Global,
+}
+
+/// A scope of a frame; its variables are read with `debug_variables`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugScope {
+    /// The kind.
+    pub kind: DebugScopeKind,
+    /// A display name.
+    pub name: String,
+    /// The handle to pass to `debug_variables`.
+    pub variables_ref: String,
+}
+
+/// A variable or a value, as a short preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugVariable {
+    /// The name or index.
+    pub name: String,
+    /// A preview of the value (cut to a fixed length).
+    pub value: String,
+    /// The type, for display.
+    pub type_name: String,
+    /// Present when the value can be expanded: pass it to `debug_variables`.
+    pub variables_ref: Option<String>,
+    /// An expression that reads the value again, for "add to watches".
+    pub evaluate_name: Option<String>,
+}
+
+/// One page of the children of a scope or variable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugVariablesPage {
+    /// The children in the asked range (at most 100).
+    pub variables: Vec<DebugVariable>,
+    /// How many children there are in all.
+    pub total: u32,
+}
+
+/// The result of evaluating an expression in the debuggee. An error thrown
+/// by the expression is a result, not an IPC error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum DebugEvaluation {
+    /// The value.
+    Value {
+        /// The value as a variable (expandable when it is an object).
+        variable: DebugVariable,
+    },
+    /// The expression threw, or could not be evaluated.
+    Error {
+        /// The error's text.
+        message: String,
+    },
+}
+
+/// A watch expression with its last value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugWatch {
+    /// The expression.
+    pub expression: String,
+    /// Its value at the last stop; `None` before the first one.
+    pub result: Option<DebugEvaluation>,
+}
+
+/// An event of a debug session (`debug-event`). `seq` grows by one per event
+/// of a session, so the view can drop an event that arrives after a newer
+/// one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugEvent {
+    /// The session.
+    pub session: u32,
+    /// Starts at 1.
+    pub seq: u32,
+    /// What happened.
+    pub event: DebugEventKind,
+}
+
+/// A test's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum TestStatus {
+    Passed,
+    Failed,
+    Skipped,
+    Running,
+}
+
+/// A location in a failure's stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestLocation {
+    /// Project-relative path, or absolute outside the project.
+    pub path: String,
+    /// Whether the file is in the project (only those open).
+    pub in_project: bool,
+    /// One-based line.
+    pub line: u32,
+    /// One-based column.
+    pub column: u32,
+}
+
+/// A failure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestFailure {
+    /// Message without terminal colors.
+    pub message: String,
+    /// Stack frames, innermost first.
+    pub frames: Vec<TestLocation>,
+}
+
+/// Kind of a test tree node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum TestNodeKind {
+    File,
+    Suite,
+    Test,
+}
+
+/// A file, suite or test of a run's results.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestTreeNode {
+    /// Kind.
+    pub kind: TestNodeKind,
+    /// Title (the project-relative path for files).
+    pub name: String,
+    /// Titles from the outermost suite (empty for files).
+    pub full_name: Vec<String>,
+    /// Status.
+    pub status: TestStatus,
+    /// Milliseconds.
+    pub duration_ms: Option<f64>,
+    /// Where it is (line when reported).
+    pub location: TestLocation,
+    /// Failures.
+    pub failures: Vec<TestFailure>,
+    /// Suites and tests inside.
+    pub children: Vec<TestTreeNode>,
+}
+
+/// A run has ended (`run-finished-event`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFinished {
+    /// Run id.
+    pub id: u32,
+    /// Exit code, if known.
+    pub exit_code: Option<i32>,
+    /// Whether it ended because the user stopped it (its exit code is then
+    /// whatever the program chose on the signal).
+    pub stopped: bool,
+    /// Milliseconds from start to exit.
+    pub duration_ms: f64,
+    /// Test results (test runs whose report was read).
+    pub tests: Option<Vec<TestTreeNode>>,
+    /// Passed, failed and skipped test counts.
+    pub counts: Option<(u32, u32, u32)>,
+    /// Why there are no test results for a test run (no or a bad report).
+    pub report_error: Option<String>,
+}
+
+/// Kind of a test block in the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum TestBlockKind {
+    Suite,
+    Test,
+}
+
+/// A `describe`/`it`/`test` block, for the gutter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestBlock {
+    /// Zero-based line.
+    pub line: u32,
+    /// Suite or test.
+    pub kind: TestBlockKind,
+    /// Titles from the outermost suite.
+    pub name: Vec<String>,
+    /// Last status, if it ran.
+    pub status: Option<TestStatus>,
+}
+
+/// The test blocks of a document version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TestBlocks {
+    /// Document version.
+    pub version: u32,
+    /// Framework that runs this file, if one was found.
+    pub framework: Option<TestFramework>,
+    /// Blocks in order.
+    pub blocks: Vec<TestBlock>,
 }
 
 #[cfg(test)]
