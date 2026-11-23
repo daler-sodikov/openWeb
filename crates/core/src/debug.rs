@@ -93,7 +93,15 @@ pub struct Connection {
     /// What the debuggee does, in order. A closed channel means the
     /// connection ended.
     pub events: mpsc::Receiver<rd::DebugEvent>,
+    /// Why the connection ended when the debugger itself gave up (an event
+    /// it cannot work without could not be read). The driver shows it with
+    /// the final `Ended` and stops the program.
+    pub failure: FailureSlot,
 }
+
+/// A reason a session was ended by the debugger, set by the backend before
+/// its closing [`rd::DebugEvent::Ended`].
+pub type FailureSlot = Arc<Mutex<Option<String>>>;
 
 /// Attaches to a debuggee that waits on `127.0.0.1:<port>`.
 pub trait DebugConnector: Send + Sync {
@@ -508,6 +516,7 @@ async fn drive(d: Drive) {
     let Connection {
         backend,
         mut events,
+        failure,
     } = match attached {
         Ok(connection) => connection,
         Err(message) => {
@@ -545,6 +554,16 @@ async fn drive(d: Drive) {
                     d.breakpoints.set_state(*id, state.clone());
                 }
                 if let Some(mut kind) = to_ipc(&event) {
+                    if let ipc::DebugEventKind::Ended { message, .. } = &mut kind {
+                        *message = failure.lock().ok().and_then(|mut f| f.take());
+                        if message.is_some()
+                            && let Ok(terminal) = d.runs.terminals.get(d.run)
+                        {
+                            // Closing the socket would let a paused program
+                            // run on unattended.
+                            terminal.stop();
+                        }
+                    }
                     if let (
                         ipc::DebugEventKind::Paused { watches, .. },
                         rd::DebugEvent::Paused(info),
@@ -860,6 +879,7 @@ pub use cdp_backend::CdpConnector;
 /// The real debugger: Node's inspector over the Chrome DevTools Protocol
 /// (`ferrule-cdp-client`).
 mod cdp_backend {
+    use super::FailureSlot;
     use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1119,7 +1139,7 @@ mod cdp_backend {
                     .await
                     .map_err(|e| backend_error(&e))?;
                 match start(&client, events, root, link.clone()).await {
-                    Ok((events, cause, scope_refs, engine)) => Ok(Connection {
+                    Ok((events, cause, scope_refs, engine, failure)) => Ok(Connection {
                         backend: Arc::new(CdpBackend {
                             client,
                             link,
@@ -1128,6 +1148,7 @@ mod cdp_backend {
                             scope_refs,
                         }),
                         events,
+                        failure,
                     }),
                     Err(err) => {
                         client.close().await;
@@ -1145,6 +1166,7 @@ mod cdp_backend {
         Arc<Mutex<Cause>>,
         Arc<Mutex<HashSet<String>>>,
         EngineHandle,
+        FailureSlot,
     );
 
     /// Enables the debugger, lets the waiting program run and starts the task
@@ -1180,18 +1202,26 @@ mod cdp_backend {
         let cause = Arc::new(Mutex::new(Cause::Unknown));
         let scope_refs = Arc::new(Mutex::new(HashSet::new()));
         let engine = spawn_engine(client.clone(), root, tx.downgrade(), link);
+        let failure = FailureSlot::default();
         tokio::spawn(pump(
             inspector,
             tx,
             cause.clone(),
             scope_refs.clone(),
             engine.clone(),
+            failure.clone(),
         ));
         client
             .send(cdp::RunIfWaitingForDebugger)
             .await
             .map_err(backend_failed)?;
-        Ok((rx, cause, scope_refs, engine))
+        Ok((rx, cause, scope_refs, engine, failure))
+    }
+
+    /// Events without which a session cannot go on: a stop that is not
+    /// understood leaves the program paused with nobody told.
+    fn is_essential(method: &str) -> bool {
+        method == "Debugger.paused"
     }
 
     /// Reads the inspector's events until the connection ends; the end of the
@@ -1202,6 +1232,7 @@ mod cdp_backend {
         cause: Arc<Mutex<Cause>>,
         scope_refs: Arc<Mutex<HashSet<String>>>,
         engine: EngineHandle,
+        failure: FailureSlot,
     ) {
         // Script id -> URL, for the file of a frame.
         let mut scripts: HashMap<String, String> = HashMap::new();
@@ -1251,6 +1282,25 @@ mod cdp_backend {
                 Ok(Some(Event::Resumed)) => Some(rd::DebugEvent::Resumed),
                 Ok(_) => None,
                 Err(err) => {
+                    if let CdpEvent::Event { method, .. } = &event
+                        && is_essential(method)
+                    {
+                        // Dropping it would leave the program paused and the
+                        // view waiting for a stop it never hears about.
+                        tracing::error!(%err, method, "an inspector event the session needs could not be decoded");
+                        if let Ok(mut slot) = failure.lock() {
+                            *slot = Some(format!(
+                                "The debugger could not read a {method} event ({err}) and ended the session."
+                            ));
+                        }
+                        let _ = tx
+                            .send(rd::DebugEvent::Ended {
+                                exit_code: None,
+                                stopped: false,
+                            })
+                            .await;
+                        break;
+                    }
                     tracing::warn!(%err, "an inspector event could not be decoded");
                     None
                 }
@@ -1653,6 +1703,7 @@ pub mod fake {
                 Ok(Connection {
                     backend: fake,
                     events: rx,
+                    failure: super::FailureSlot::default(),
                 })
             })
         }
