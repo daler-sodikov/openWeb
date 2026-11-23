@@ -1,26 +1,34 @@
 name: CI
 
 on:
-  # Check and cargo-deny run on every branch push and pull request. There is
-  # no bundling job: if the tests pass, `bun tauri build` almost always does
-  # too, and it slowed development down. Release bundles are built by hand
-  # with `bun tauri build` until a release workflow exists.
+  # One full run per change: pull requests are covered by `pull_request`, so
+  # `push` only runs for the long-lived branches and release tags. (Both
+  # triggers on a PR branch used to start two full runs.)
+  # There is no bundling job: if the tests pass, `bun tauri build` almost
+  # always does too. Release bundles are built by hand with `bun tauri build`
+  # until a release workflow exists.
   push:
-    branches: ["**"]
+    branches: [main, m5a, m6]
     tags: ["v*"]
   pull_request:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # The branch name, so a newer push cancels the older run of the same
+  # branch. Pushes to the long-lived branches are never cancelled.
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
 jobs:
-  check:
-    name: Check (${{ matrix.os }})
+  # The work is split into three parallel jobs per OS (rust, js, e2e), so the
+  # wall time is the longest of them, not their sum. The cheap checks come
+  # first in each job, so a typo fails in about a minute.
+
+  rust:
+    name: Rust (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -29,31 +37,37 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
-
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
+      - name: rustfmt
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: 1
+
+      # Saved only for the long-lived branches; pull requests restore it.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: ${{ github.event_name == 'push' }}
 
       - uses: oven-sh/setup-bun@v2
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install the fixture's dependencies (React types for UI tests)
-        run: bun install --frozen-lockfile --cwd fixtures/react-ts
-
       - name: Install the fixture's dependencies (Jest for the real test-runner test)
         run: bun install --frozen-lockfile --cwd fixtures/test-runners
 
-      # Real-server tests (crates/core/tests/lsp_real.rs, e2e/ui/lsp.spec.ts)
-      # need Node and typescript-language-server; they fail instead of
-      # skipping when FERRULE_REQUIRE_TS_SERVER is set.
+      # Real-server tests (crates/core/tests/lsp_real.rs) need Node and
+      # typescript-language-server; they fail instead of skipping when
+      # FERRULE_REQUIRE_TS_SERVER is set.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -63,10 +77,6 @@ jobs:
         run: |
           bun add -g typescript-language-server@6.0.3 typescript@6.0.3
           bun pm bin -g >> "$GITHUB_PATH"
-
-      - name: rustfmt
-        if: runner.os == 'Linux'
-        run: cargo fmt --all -- --check
 
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -79,29 +89,168 @@ jobs:
         env:
           FERRULE_REQUIRE_TS_SERVER: "1"
 
-      - name: ESLint
-        run: bun run lint
+  js:
+    name: JS (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the fixture's dependencies (React types for UI tests)
+        run: bun install --frozen-lockfile --cwd fixtures/react-ts
 
       - name: Prettier
         if: runner.os == 'Linux'
         run: bun run format:check
 
+      # The frontend types are generated from Rust (`gen:ipc`), so this job
+      # builds that one small binary, once, and then runs the tools directly.
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: 1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: js
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Generate the IPC types
+        run: bun run gen:ipc
+
+      - name: ESLint
+        run: bun run lint:run
+
       - name: TypeScript
-        run: bun run typecheck
+        run: bun run typecheck:run
 
       - name: Vitest
-        run: bun run test
+        run: bun run test:run
+
+  e2e:
+    name: E2E (${{ matrix.os }}, shard ${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        shard: [1, 2]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: 1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: e2e
+          save-if: ${{ github.event_name == 'push' }}
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the fixture's dependencies (React types for UI tests)
+        run: bun install --frozen-lockfile --cwd fixtures/react-ts
+
+      - name: Install the fixture's dependencies (Jest for the real test-runner test)
+        run: bun install --frozen-lockfile --cwd fixtures/test-runners
+
+      # e2e/ui/lsp.spec.ts needs Node and typescript-language-server.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install the TypeScript language server
+        shell: bash
+        run: |
+          bun add -g typescript-language-server@6.0.3 typescript@6.0.3
+          bun pm bin -g >> "$GITHUB_PATH"
+
+      # The browser is cached by the Playwright version, so only the first
+      # run after an upgrade downloads it.
+      - name: Playwright version
+        id: playwright
+        shell: bash
+        run: echo "version=$(bunx playwright --version | tr -d '\r' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Playwright browser
+        id: browser
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pw-browsers
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        shell: bash
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            bunx playwright install --with-deps chromium
+          else
+            bunx playwright install chromium
+          fi
+
+      # Built here so its time shows as a step; Playwright's web server then
+      # starts the finished binary.
+      - name: Build the headless backend
+        run: cargo build -p ferrule-app --features headless --bin ferrule-headless
 
       - name: Playwright end-to-end (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a bunx playwright test
+        run: xvfb-run -a bunx playwright test --shard=${{ matrix.shard }}/2
 
       - name: Playwright end-to-end
         if: runner.os != 'Linux'
-        run: bunx playwright test
+        run: bunx playwright test --shard=${{ matrix.shard }}/2
+
+  # These four names are what branch protection may require, so they stay
+  # exactly as they were before the work was split: one `Check (<os>)` per OS
+  # and `cargo-deny`. Each `Check` only collects the split jobs. It runs even
+  # when they fail, and it fails unless every one of them succeeded (a
+  # skipped or cancelled job is a failure too), so a red split job can never
+  # show as a green `Check`. The split jobs are matrices, so their result is
+  # that of all three OSes together: a failure on one OS turns every
+  # `Check (<os>)` red, and the failed job's own name says which one.
+  check:
+    name: Check (${{ matrix.os }})
+    needs: [rust, js, e2e]
+    if: always()
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ needs.rust.result }} ${{ needs.js.result }} ${{ needs.e2e.result }}
+        run: |
+          echo "rust js e2e: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || { echo "::error::a needed job ended as $result"; exit 1; }
+          done
 
   deny:
     name: cargo-deny
