@@ -1,0 +1,89 @@
+name: Cache warm-up
+
+# Fills the caches CI restores, once a day, on the default branch. A cache
+# written there can be read by every branch and pull request, while one
+# written on a feature branch cannot be read by other branches; and GitHub
+# deletes caches that were not used for 7 days. Cheap on purpose: it only
+# downloads and saves (no build, no tests). The Rust build output is saved by
+# the pushes to main, m5a and m6 (see ci.yml).
+#
+# The keys must match ci.yml.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apt:
+    name: Warm up apt (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.day.outputs.day }}
+          lookup-only: true
+
+      - name: Download the packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
+          sudo apt-get update
+          sudo apt-get install -y "${pkgs[@]}"
+          mkdir -p ~/apt-debs
+          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
+          sudo chown -R "$USER" ~/apt-debs
+
+      - name: Save the apt packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.day.outputs.day }}
+
+  playwright:
+    name: Warm up the Playwright browser (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Playwright version
+        id: playwright
+        shell: bash
+        run: echo "version=$(bunx playwright --version | tr -d '\r' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/pw-browsers
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          lookup-only: true
+
+      - name: Download Chromium
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers" bunx playwright install chromium
+
+      - name: Save the Playwright browser
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/pw-browsers
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}

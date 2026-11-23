@@ -1381,13 +1381,22 @@ starts one full run.
 - **E2E is sharded** (`--shard=1/2`, `--shard=2/2`) on every OS. Specs share
   no state: each test copies its own project from `fixtures/` and the
   backend closes it afterwards, and every shard runs on its own machine.
-- **Playwright's Chromium is cached** per OS and Playwright version
-  (`actions/cache`, path in `$RUNNER_TEMP`), so a run downloads it only after
-  an upgrade. Linux still runs `--with-deps` for the system libraries; macOS
-  and Windows do not need it.
-- **Caches are saved only by pushes** to the long-lived branches
-  (`rust-cache` `save-if`); pull requests restore them. The Linux apt packages
-  are cached too.
+- **Downloads are cached with the official `actions/cache`** (restore
+  everywhere, save only on pushes to the long-lived branches and in the daily
+  warm-up): Playwright's Chromium by OS and Playwright version (the content is
+  fixed by the version), and the Linux `.deb` files by OS and day
+  (`date -u +%F`, restore-key: any day), so the package list refreshes about
+  once a day. Linux still runs `playwright install --with-deps` for the
+  system libraries; macOS and Windows do not need it. Not cached because they
+  are fast: `bun install`, the TypeScript language server, Node, the Rust
+  toolchain. Rust build output stays with `Swatinem/rust-cache`, saved only on
+  pushes: `rust` (Rust job) and `e2e` (E2E jobs; the JS job restores it
+  without saving), because the repository cache limit is 10 GB.
+- **Daily warm-up** (`.github/workflows/cache-warmup.yml`, cron plus manual
+  dispatch): downloads the apt packages and Chromium and saves them on the
+  default branch only. A cache written on a feature branch cannot be read by
+  other feature branches, one written on the default branch can, and GitHub
+  deletes caches that were not used for 7 days. No build, no tests.
 - **Job names.** No branch has required status checks, so the jobs are
   named for what they check: `Rust (<os>)`, `JS (<os>)`,
   `E2E (<os>, shard i/2)` and `cargo-deny`. If a branch ever requires checks,

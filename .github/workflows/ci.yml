@@ -44,12 +44,39 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
+      # The downloaded .deb files are cached by day (restore-keys: any day),
+      # so apt does not fetch them on every run. Pull requests only restore;
+      # pushes to the long-lived branches and the daily warm-up save.
+      - name: apt cache key
+        if: runner.os == 'Linux'
+        id: apt
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt packages
+        if: runner.os == 'Linux'
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
+          restore-keys: apt-${{ runner.os }}-
+
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        run: |
+          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
+          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
+          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+          mkdir -p ~/apt-debs
+          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
+          sudo chown -R "$USER" ~/apt-debs
+
+      - name: Save the apt packages
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
-          version: 1
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       # Saved only for the long-lived branches; pull requests restore it.
       - uses: Swatinem/rust-cache@v2
@@ -116,17 +143,44 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
+      # The downloaded .deb files are cached by day (restore-keys: any day),
+      # so apt does not fetch them on every run. Pull requests only restore;
+      # pushes to the long-lived branches and the daily warm-up save.
+      - name: apt cache key
+        if: runner.os == 'Linux'
+        id: apt
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt packages
+        if: runner.os == 'Linux'
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
+          restore-keys: apt-${{ runner.os }}-
+
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        run: |
+          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
+          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
+          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+          mkdir -p ~/apt-debs
+          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
+          sudo chown -R "$USER" ~/apt-debs
+
+      - name: Save the apt packages
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
-          version: 1
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: js
-          save-if: ${{ github.event_name == 'push' }}
+          shared-key: e2e
+          save-if: "false"
 
       - name: Generate the IPC types
         run: bun run gen:ipc
@@ -154,12 +208,39 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
+      # The downloaded .deb files are cached by day (restore-keys: any day),
+      # so apt does not fetch them on every run. Pull requests only restore;
+      # pushes to the long-lived branches and the daily warm-up save.
+      - name: apt cache key
+        if: runner.os == 'Linux'
+        id: apt
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt packages
+        if: runner.os == 'Linux'
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
+          restore-keys: apt-${{ runner.os }}-
+
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        run: |
+          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
+          if [ -d ~/apt-debs ]; then sudo cp ~/apt-debs/*.deb /var/cache/apt/archives/ || true; fi
+          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+          mkdir -p ~/apt-debs
+          sudo cp /var/cache/apt/archives/*.deb ~/apt-debs/
+          sudo chown -R "$USER" ~/apt-debs
+
+      - name: Save the apt packages
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
-          version: 1
+          path: ~/apt-debs
+          key: apt-${{ runner.os }}-${{ steps.apt.outputs.day }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -195,9 +276,9 @@ jobs:
         shell: bash
         run: echo "version=$(bunx playwright --version | tr -d '\r' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
 
-      - name: Cache the Playwright browser
+      - name: Restore the Playwright browser
         id: browser
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/pw-browsers
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -208,10 +289,19 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers"
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = "Linux" ]; then
+            # The browser comes from the cache when there is one; the system
+            # libraries are installed either way.
             bunx playwright install --with-deps chromium
           else
             bunx playwright install chromium
           fi
+
+      - name: Save the Playwright browser
+        if: github.event_name != 'pull_request' && steps.browser.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/pw-browsers
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       # Built here so its time shows as a step; Playwright's web server then
       # starts the finished binary.
