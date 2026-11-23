@@ -383,6 +383,78 @@ button {
   border-left-color: var(--fr-text);
 }
 
+/* Breakpoint column: dots for plain, diamonds for conditional and log points. */
+.cm-breakpoint-gutter {
+  cursor: pointer;
+}
+.cm-breakpoint-gutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+}
+.breakpoint-marker {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--fr-danger);
+  border-radius: 50%;
+}
+.breakpoint-spacer {
+  border-color: transparent;
+}
+.cm-breakpoint-gutter .cm-gutterElement:hover > .breakpoint-spacer,
+.cm-breakpoint-gutter
+  .cm-gutterElement:hover:not(:has(.breakpoint-marker:not(.breakpoint-spacer)))
+  .breakpoint-spacer {
+  border-color: var(--fr-danger);
+  opacity: 0.35;
+}
+.breakpoint-verified {
+  background: var(--fr-danger);
+}
+.breakpoint-unverified {
+  border-color: var(--fr-text-muted);
+  background: transparent;
+}
+.breakpoint-disabled {
+  border-color: var(--fr-text-muted);
+  background: transparent;
+  opacity: 0.6;
+}
+.breakpoint-conditional,
+.breakpoint-log {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.85);
+}
+.breakpoint-log.breakpoint-verified {
+  background: var(--fr-info);
+}
+.breakpoint-log {
+  border-color: var(--fr-info);
+}
+.breakpoint-conditional.breakpoint-verified {
+  background: var(--fr-warning);
+}
+.breakpoint-conditional {
+  border-color: var(--fr-warning);
+}
+.breakpoint-enabled {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 12px;
+}
+.breakpoint-popup .popup-input {
+  margin: 4px 12px;
+  width: calc(100% - 24px);
+}
+
+/* The line a paused program is on. */
+.cm-editor .cm-execution-line {
+  background: color-mix(in srgb, var(--fr-info) 28%, transparent);
+}
+
 .welcome {
   position: absolute;
   inset: 0;
