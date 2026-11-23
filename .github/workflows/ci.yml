@@ -72,7 +72,7 @@ jobs:
           sudo chown -R "$USER" ~/apt-debs
 
       - name: Save the apt packages
-        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/apt-debs
@@ -82,7 +82,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' || github.head_ref == 'b-t19-ci-speed' }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -171,7 +171,7 @@ jobs:
           sudo chown -R "$USER" ~/apt-debs
 
       - name: Save the apt packages
-        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/apt-debs
@@ -236,7 +236,7 @@ jobs:
           sudo chown -R "$USER" ~/apt-debs
 
       - name: Save the apt packages
-        if: runner.os == 'Linux' && github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Linux' && (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/apt-debs
@@ -245,7 +245,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: e2e
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' || github.head_ref == 'b-t19-ci-speed' }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -297,7 +297,7 @@ jobs:
           fi
 
       - name: Save the Playwright browser
-        if: github.event_name != 'pull_request' && steps.browser.outputs.cache-hit != 'true'
+        if: (github.event_name != 'pull_request' || github.head_ref == 'b-t19-ci-speed') && steps.browser.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/pw-browsers
