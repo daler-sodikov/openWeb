@@ -173,14 +173,26 @@ test("the gutter never holds line numbers of its own: an edit moves the marker a
   await page.keyboard.insertText("// a\n// b\n");
   await expect.poll(async () => (await listed()).map((b) => b.line)).toEqual([5]);
 
-  const marker = await markers(page).first().boundingBox();
-  const sixth = await page.locator(".editor-host:not([hidden]) .cm-line").nth(5).boundingBox();
-  expect(marker && sixth).toBeTruthy();
-  if (marker && sixth) {
-    const middle = marker.y + marker.height / 2;
-    expect(middle).toBeGreaterThanOrEqual(sixth.y);
-    expect(middle).toBeLessThanOrEqual(sixth.y + sixth.height);
-  }
+  // The marker is redrawn when the breakpoint event reaches the view, which
+  // can be after Rust lists it: wait until it is drawn on the sixth line.
+  await expect(markers(page)).toHaveCount(1);
+  await expect
+    .poll(
+      async () => {
+        const marker = await markers(page).first().boundingBox();
+        const sixth = await page
+          .locator(".editor-host:not([hidden]) .cm-line")
+          .nth(5)
+          .boundingBox();
+        if (!marker || !sixth) return "the marker or the sixth line is not laid out";
+        const middle = marker.y + marker.height / 2;
+        return middle >= sixth.y && middle <= sixth.y + sixth.height
+          ? "on the sixth line"
+          : `marker middle ${String(middle)} is outside the sixth line ${String(sixth.y)}..${String(sixth.y + sixth.height)}`;
+      },
+      { message: "the breakpoint marker is drawn on the line Rust moved it to" },
+    )
+    .toBe("on the sixth line");
   await expect(markers(page)).toHaveCount(1);
 });
 
