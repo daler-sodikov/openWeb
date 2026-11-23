@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (B-T19: faster CI)
+
+- One full run per change: `push` only runs for `main`, `m5a`, `m6` and `v*`
+  tags, pull requests are covered by `pull_request`, and the concurrency group
+  is the branch name, so a newer push cancels the older run.
+- Each OS runs three parallel jobs (`Rust`, `JS`, `E2E`) instead of one long
+  job, the cheap checks first. Playwright runs in two shards per OS and its
+  Chromium is cached by version. Caches are saved only on pushes to the
+  long-lived branches, and the Linux apt packages are cached.
+- `Check (<os>)` and `cargo-deny` keep their names: the `Check` jobs now only
+  collect the split jobs and fail unless all of them succeeded.
+- New scripts `lint:run`, `typecheck:run` and `test:run` (the same tools
+  without regenerating the IPC types); `lint`, `typecheck` and `test` are
+  unchanged. No check was dropped on any OS.
+
 ### Changed (CI)
 
 - The `Bundle (<os>)` jobs are removed from the GitHub Actions workflow
