@@ -1,0 +1,125 @@
+/* The status bar (docs/M6-DESIGN.md, Part 1, item 6). Tokens only. Its
+   background is panel_bg, so the text keeps the contrast the tokens
+   guarantee there (the readability test checks it). */
+.islands > .statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-4);
+  min-width: 0;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-sm);
+  white-space: nowrap;
+  background: var(--ui-panel-bg);
+}
+
+/* A class rule such as .ui-status-item { display: inline-flex } would beat
+   the [hidden] attribute, so say it again here. */
+.statusbar [hidden] {
+  display: none;
+}
+
+.statusbar .status-notice {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-accent);
+  text-overflow: ellipsis;
+}
+
+.statusbar-right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+/* Items that other code fills with text: no gap for the empty ones. */
+.statusbar-right > :empty {
+  display: none;
+}
+
+.statusbar-right .ui-status-item {
+  padding: 0;
+}
+
+.statusbar .status-count.errors {
+  color: var(--ui-error);
+}
+
+.statusbar .status-count.warnings {
+  color: var(--ui-warning);
+}
+
+.statusbar .status-server[data-state="error"],
+.statusbar .status-server[data-state="notFound"] {
+  color: var(--ui-error);
+}
+
+.statusbar .status-server[data-state="starting"],
+.statusbar .status-server[data-state="indexing"],
+.statusbar .status-server[data-state="restarting"] {
+  color: var(--ui-warning);
+}
+
+/* Breadcrumbs: the file's path shrinks first, the scopes at the caret stay. */
+.status-crumbs {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.crumb-trail {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.crumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb-text[aria-current="page"] {
+  color: var(--ui-text);
+}
+
+.crumb-scopes {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-space-1);
+}
+
+.crumb-scopes > .crumb-sep:first-child {
+  margin-left: var(--ui-space-1);
+}
+
+.statusbar .crumb {
+  padding: 0 var(--ui-space-1);
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  cursor: pointer;
+}
+
+.statusbar .crumb:hover {
+  color: var(--ui-text);
+  background: var(--ui-hover-bg);
+}
+
+.statusbar .crumb:focus-visible {
+  outline: var(--ui-focus-ring);
+  outline-offset: calc(-1 * var(--ui-focus-width));
+}
+
+.statusbar .crumb-sep {
+  color: var(--ui-text-muted);
+}

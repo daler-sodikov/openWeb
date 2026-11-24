@@ -1,0 +1,80 @@
+/* The top bar (docs/M6-DESIGN.md, Part 1, items 3 and 8). Tokens only. */
+.islands > .topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  color: var(--ui-text);
+  background: transparent;
+}
+
+.topbar-brand {
+  color: var(--ui-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.topbar-project {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.topbar-project[hidden] {
+  display: none;
+}
+
+.topbar-project-name {
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-spacer {
+  flex: 1;
+}
+
+/* A badge is a tint of a token color with the normal text color on top, so
+   its contrast follows the theme instead of depending on the hue. */
+.topbar-badge {
+  --badge: var(--ui-accent);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-icon-size);
+  height: var(--ui-icon-size);
+  padding: 0 var(--ui-space-1);
+  color: var(--ui-text);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--badge) 30%, transparent);
+  border: var(--ui-border-width) solid var(--badge);
+  border-radius: var(--ui-radius-sm);
+}
+
+.topbar-badge:empty {
+  display: none;
+}
+
+.topbar-badge-0 {
+  --badge: var(--ui-accent);
+}
+.topbar-badge-1 {
+  --badge: var(--ui-link);
+}
+.topbar-badge-2 {
+  --badge: var(--ui-success);
+}
+.topbar-badge-3 {
+  --badge: var(--ui-warning);
+}
+.topbar-badge-4 {
+  --badge: var(--ui-error);
+}
+.topbar-badge-5 {
+  --badge: var(--ui-text-muted);
+}
