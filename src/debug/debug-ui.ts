@@ -360,7 +360,7 @@ export class DebugUi {
     call: (session: number) => Promise<IpcResult<null>>,
   ): void {
     if (this.session === null) {
-      this.host.notify("No debug session. Start one with Shift+F9.");
+      this.host.notify(`No debug session. Start one with ${this.host.shortcutFor("debug")}.`);
       return;
     }
     // A key that cannot apply (a step while running) is ignored, as in
