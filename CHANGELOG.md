@@ -63,6 +63,14 @@ All notable changes to this project are documented here. The format follows
   terms changed and are not an icon license (reasons and the pinned commit in
   `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
 
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch; this is the same change as on `m5a`
+  (B-T20), applied to `m6`. Only `Cargo.lock` changes.
+
 ### Added (M6-1: design tokens, fonts and shared primitives)
 
 - `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
