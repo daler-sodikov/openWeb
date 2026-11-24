@@ -25,6 +25,17 @@ All notable changes to this project are documented here. The format follows
   without regenerating the IPC types); `lint`, `typecheck` and `test` are
   unchanged. No check was dropped on any OS.
 
+### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
+
+- Running one test (gutter, test tree) or rerunning failed tests skipped every
+  test on Vitest 3 and 4: the `-t` pattern joined the titles with `" > "`, which
+  only Vitest 5 matches. The separator is now chosen by the installed Vitest
+  major, read from the nearest `node_modules/vitest/package.json` (a space for
+  3 and 4, `" > "` for 5); a version that cannot be read keeps `" > "` and is
+  logged. Checked against the real Vitest 3.2.7, 4.1.12 and 5.1.1.
+- New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
+  `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
+
 ### Security
 
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
@@ -37,6 +48,21 @@ All notable changes to this project are documented here. The format follows
 - `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
   (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
   both crates are in the lockfile and `cargo deny` fails without them.
+
+### Fixed (cdp-client: negative columns from Vitest)
+
+- Real Vitest reports negative columns, because vite-node runs modules inside
+  a wrapper with a column offset: `Debugger.scriptParsed` `startColumn` -209,
+  and `Debugger.paused` `functionLocation.columnNumber` -196 and scope
+  `startLocation.columnNumber` -1 and -196 (recorded from the real worker,
+  `crates/cdp-client/tests/data/vitest-session.json`). The protocol types
+  declared them as `u32`, so the event was dropped ("invalid value: integer
+  -209, expected u32") and a stop in a Vitest test file or in the code it
+  imports was never shown. `Location.column_number` is now `Option<i32>` and
+  `ScriptParsed.start_column` / `end_column` are `i32`. Lines stay `u32`.
+- In core, the one place that reads a paused frame's column clamps negatives
+  to 0 (the column is only displayed). Lines are exact; no source-map lookup
+  uses a paused column.
 
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 

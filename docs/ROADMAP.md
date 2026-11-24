@@ -677,7 +677,14 @@ Objects for runs); typing latency with gutter markers not measured; the CI
 step that installs the fixture's Jest (`bun install --frozen-lockfile --cwd
 fixtures/test-runners`) has not run on GitHub yet, so `real_jest_run` is
 unconfirmed there. Closed: Jest against the real tool (Linux), a UI test for
-Alt+4.
+Alt+4, and (B-T22) running one test or rerunning failed tests on Vitest 3 and
+4: the name separator of `-t` is now chosen by the installed Vitest major
+(a space for 3 and 4, `" > "` for 5; an unreadable version keeps `" > "` and
+is logged). The comment that called `" > "` "verified" had only been checked
+on Vitest 5; the real-tool tests (`crates/run-debug/tests/vitest_versions.rs`)
+now cover 3.2.7, 4.1.12 and 5.1.1. Open: CI does not install the variants
+(`bun install --cwd fixtures/test-runners/variants/vitest-<3|4|5>`), so those
+tests skip there; and the debug gate for Vitest < 5 (B-T12) is unchanged.
 
 ### M5b: Node debugger (after M5a)
 
