@@ -1716,7 +1716,7 @@ mod cdp_backend {
             // MAP, base64 encoded.
             let inline = "data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIm1hdGgudHMiXSwibWFwcGluZ3MiOiI7OztBQUNBIn0=".to_owned();
             let got = shown(&root, &[script("1", &url, Some(&inline))], &[("1", 3)]).await;
-            let expected = root.join("src/math.ts");
+            let expected = root.join("src").join("math.ts");
             assert_eq!(got, [(expected.to_string_lossy().into_owned(), 1, true)]);
         }
 
@@ -1735,12 +1735,16 @@ mod cdp_backend {
                 &[("1", 3), ("2", 7), ("1", 3)],
             )
             .await;
-            let ts = root.join("src/math.ts").to_string_lossy().into_owned();
+            let ts = root
+                .join("src")
+                .join("math.ts")
+                .to_string_lossy()
+                .into_owned();
             assert_eq!(got[0], (ts.clone(), 1, true));
             // No map: the position Node reported.
             assert_eq!(
                 got[1],
-                (plain.trim_start_matches("file://").to_owned(), 7, false)
+                (rd::file_url_to_path(&plain).unwrap_or_default(), 7, false)
             );
             assert_eq!(got[2], (ts, 1, true));
         }
