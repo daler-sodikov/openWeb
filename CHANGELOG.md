@@ -16,6 +16,13 @@ All notable changes to this project are documented here. The format follows
   (EditorConfig). Replace in Files on a file that is not open moves its stored
   breakpoints too. Reloading a file that changed on disk keeps them where they
   are, as designed.
+- The debugger is given the moved breakpoints even when the save or the
+  replacement fails afterwards (the stored lines have moved either way), the
+  "session has ended" case of a save is logged instead of dropped, and the
+  edit paths are listed in ARCHITECTURE.md 4.10.5. Tests written, not run (CI is
+  frozen until 7 December 2026): offset edits with an astral character, at the
+  end of the text and across lines, a closed CRLF file, and the push to a
+  running session after Replace in Files.
 
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 

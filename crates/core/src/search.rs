@@ -256,8 +256,12 @@ impl Session {
             ));
         }
         let open = self.open_texts()?;
-        let (result, moved) = blocking(move || {
-            let mut moved: Vec<String> = Vec::new();
+        // Files whose stored breakpoints moved, shared with the blocking task
+        // so that they are pushed to the debugger even when a later file
+        // fails: earlier files have been written and their breakpoints moved.
+        let moved: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let moved_in = moved.clone();
+        let outcome = blocking(move || {
             let paths: Vec<(String, u64)> = {
                 let guard = runtime
                     .index
@@ -316,8 +320,10 @@ impl Session {
                     .map(|e| (e.from, e.to, e.insert.as_str()))
                     .collect();
                 let changes = crate::breakpoints::changes_for_offset_edits(&file.text, &offsets);
-                if runtime.debug.breakpoints.on_edits(&path, &changes) {
-                    moved.push(path.clone());
+                if runtime.debug.breakpoints.on_edits(&path, &changes)
+                    && let Ok(mut list) = moved_in.lock()
+                {
+                    list.push(path.clone());
                 }
                 result.files_written += 1;
                 result.replacements += to_u32(edits.len());
@@ -328,13 +334,19 @@ impl Session {
                 replacements = result.replacements,
                 "replace in files"
             );
-            Ok((result, moved))
+            Ok(result)
         })
-        .await?;
+        .await;
+        // On every path, a failed replacement included. The guard is dropped
+        // before the first `.await`.
+        let moved = moved
+            .lock()
+            .map(|mut list| std::mem::take(&mut *list))
+            .unwrap_or_default();
         for path in moved {
             self.push_breakpoints(&path).await;
         }
-        Ok(result)
+        outcome
     }
 
     fn generation_handle(&self) -> Arc<std::sync::atomic::AtomicU64> {

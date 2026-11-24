@@ -1808,6 +1808,82 @@ async fn a_session_is_given_the_moved_breakpoint_after_enter() {
     s.stop_debug(session).await.unwrap();
 }
 
+/// Runs Replace in Files, waiting out the index that is still being built.
+async fn replace_when_indexed(
+    s: &Session,
+    pattern: &str,
+    replacement: &str,
+) -> ferrule_ipc::ReplaceResult {
+    let search = ferrule_ipc::TextSearch {
+        pattern: pattern.into(),
+        regex: false,
+        case_sensitive: true,
+        whole_word: false,
+        replacement: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match s.replace_in_files(search.clone(), replacement.into()).await {
+            Ok(done) => return done,
+            Err(err) if err.kind == IpcErrorKind::Conflict && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(err) => panic!("replace in files failed: {err:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn replace_in_files_on_a_closed_crlf_file_moves_breakpoints_and_keeps_the_line_endings() {
+    let dir = tempfile::tempdir().unwrap();
+    let crlf = SIX_LINES.replace('\n', "\r\n");
+    let (s, _events) = open_with(dir.path(), Arc::new(FakeRunBackend), None, &crlf).await;
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 0).await.unwrap();
+    let replaced = replace_when_indexed(&s, "const b", "let x = 0;\nlet y = 0;\nconst b").await;
+    assert_eq!(replaced.files_written, 1);
+    // The file keeps its CRLF endings and the new lines got them too.
+    assert!(
+        fs::read_to_string(dir.path().join("p/main.js"))
+            .unwrap()
+            .starts_with("const a = 1;\r\nlet x = 0;\r\nlet y = 0;\r\nconst b"),
+    );
+    // The same lines as for an LF file: two lines were added above line 4.
+    assert_eq!(breakpoint_lines(&s).await, [0, 6]);
+}
+
+/// The debugger is given the moved breakpoint after Replace in Files on a
+/// file that has no document: the store moves it, and only the push to the
+/// session verifies it on its new line (a moved breakpoint is Unverified
+/// until then).
+#[tokio::test]
+async fn replace_in_files_gives_a_running_session_the_moved_breakpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let connector = Arc::new(FakeConnector::new(program)) as Arc<dyn ferrule_core::DebugConnector>;
+    let (s, events) = open_with(
+        dir.path(),
+        Arc::new(FakeRunBackend),
+        Some(connector),
+        SIX_LINES,
+    )
+    .await;
+    s.trust_project().await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+    wait_breakpoints(&s, "the breakpoint verified", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 4 }
+    })
+    .await;
+
+    replace_when_indexed(&s, "const b", "let x = 0;\nlet y = 0;\nconst b").await;
+    wait_breakpoints(&s, "the moved breakpoint verified by the session", |b| {
+        b[0].line == 6 && b[0].status == BreakpointStatus::Verified { line: 6 }
+    })
+    .await;
+    s.stop_debug(session).await.unwrap();
+}
+
 #[tokio::test]
 async fn replace_in_files_on_a_closed_file_moves_its_stored_breakpoints() {
     let dir = tempfile::tempdir().unwrap();

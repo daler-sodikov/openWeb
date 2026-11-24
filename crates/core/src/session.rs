@@ -1114,10 +1114,22 @@ impl Session {
         let recovery = self.recovery.clone();
         let now = self.now_ms();
         let lsp = self.lsp_for(&handle);
-        let session = self.self_arc().ok();
+        // Without the session (it has ended) breakpoints cannot follow the
+        // edit, so say so instead of dropping it silently.
+        let session = match self.self_arc() {
+            Ok(session) => Some(session),
+            Err(err) => {
+                tracing::warn!(?err, "breakpoints do not follow the edits of this save");
+                None
+            }
+        };
         let moved_file = handle.rel_path.clone();
+        // Set as soon as the edit moved breakpoints, so that the debugger is
+        // given the file even when the write below fails: the document and
+        // the stored breakpoints have changed either way.
+        let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let moved_in = moved.clone();
         let result = blocking(move || {
-            let mut moved = false;
             let mut guard = handle.lock()?;
             let state = &mut *guard;
             // EditorConfig: whitespace and final newline as one undoable step.
@@ -1134,7 +1146,7 @@ impl Session {
                     .doc
                     .apply(state.doc.version(), &[tx], now)
                     .map_err(buffer_error)?;
-                moved = text_changed(
+                let followed = text_changed(
                     session.as_deref(),
                     &handle,
                     lsp.as_ref(),
@@ -1142,6 +1154,7 @@ impl Session {
                     &outcome.byte_edits,
                     &outcome.lsp_changes,
                 );
+                moved_in.store(followed, std::sync::atomic::Ordering::Release);
                 updates.push(edits.iter().map(edit_to_ipc).collect());
             }
             match state.editorconfig.end_of_line {
@@ -1168,19 +1181,16 @@ impl Session {
                 lsp.saved(&handle, state);
             }
             tracing::info!(path = ?handle.path, "saved");
-            Ok((
-                ipc::SaveResult {
-                    updates,
-                    status: state.status(),
-                },
-                moved,
-            ))
+            Ok(ipc::SaveResult {
+                updates,
+                status: state.status(),
+            })
         })
         .await;
-        if let Ok((_, true)) = &result {
+        // On every path, a failed save included.
+        if moved.load(std::sync::atomic::Ordering::Acquire) {
             self.push_breakpoints(&moved_file).await;
         }
-        let result = result.map(|(saved, _)| saved);
         if result.is_ok()
             && let Ok(runtime) = self.runtime()
         {
