@@ -1368,6 +1368,15 @@ mod cdp_backend {
             .unwrap_or_else(|| object.kind.clone())
     }
 
+    /// A column for the session model, which has none below 0. CDP columns
+    /// are negative on the first line of a module that a wrapper shifts
+    /// (Vitest's vite-node: -196 and -209 were recorded). Only the column is
+    /// clamped: the line next to it is exact, and nothing here maps a
+    /// position back to a source line by column.
+    fn column_of(raw: Option<i32>) -> u32 {
+        raw.map_or(0, |column| u32::try_from(column).unwrap_or(0))
+    }
+
     fn pause_info(
         paused: &cdp::Paused,
         scripts: &HashMap<String, String>,
@@ -1409,7 +1418,7 @@ mod cdp_backend {
                     location: rd::Location {
                         path_or_script: path,
                         line: frame.location.line_number,
-                        column: frame.location.column_number.unwrap_or(0),
+                        column: column_of(frame.location.column_number),
                         generated: None,
                     },
                     is_library,
@@ -1463,6 +1472,86 @@ mod cdp_backend {
                 })),
                 "{a: 1, s: \"x\", …}"
             );
+        }
+
+        /// `params` of the first recorded event named `method` (see
+        /// `crates/cdp-client/tests/data/vitest-session.json`: the real Vitest
+        /// worker, whose vite-node wrapper makes columns negative).
+        fn recorded(method: &str) -> serde_json::Value {
+            let doc: serde_json::Value = serde_json::from_str(include_str!(
+                "../../cdp-client/tests/data/vitest-session.json"
+            ))
+            .unwrap_or_else(|e| panic!("bad recording: {e}"));
+            doc["messages"]
+                .as_array()
+                .and_then(|all| all.iter().find(|m| m["msg"]["method"] == method))
+                .map(|m| m["msg"]["params"].clone())
+                .unwrap_or_else(|| panic!("no recorded {method}"))
+        }
+
+        fn script_urls(parsed: &cdp::ScriptParsed) -> HashMap<String, String> {
+            HashMap::from([(parsed.script_id.clone(), parsed.url.clone())])
+        }
+
+        #[test]
+        fn a_vitest_stop_decodes_and_keeps_its_lines() {
+            let parsed: cdp::ScriptParsed =
+                serde_json::from_value(recorded("Debugger.scriptParsed"))
+                    .unwrap_or_else(|e| panic!("scriptParsed: {e}"));
+            assert_eq!(parsed.start_column, -209);
+            let raw = recorded("Debugger.paused");
+            let paused: cdp::Paused =
+                serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("paused: {e}"));
+            // The negative columns of the function and of the scopes decoded.
+            assert_eq!(
+                paused.call_frames[0]
+                    .function_location
+                    .as_ref()
+                    .and_then(|l| l.column_number),
+                Some(-196)
+            );
+            let info = pause_info(&paused, &script_urls(&parsed), Cause::Unknown);
+            let lines: Vec<u32> = raw["callFrames"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no frames"))
+                .iter()
+                .map(|f| {
+                    f["location"]["lineNumber"]
+                        .as_u64()
+                        .and_then(|l| u32::try_from(l).ok())
+                        .unwrap_or_else(|| panic!("no line"))
+                })
+                .collect();
+            assert!(!lines.is_empty());
+            assert_eq!(
+                info.frames
+                    .iter()
+                    .map(|f| f.location.line)
+                    .collect::<Vec<_>>(),
+                lines,
+                "lines are exact"
+            );
+        }
+
+        #[test]
+        fn a_negative_column_is_clamped_to_zero_and_the_line_stays() {
+            let parsed: cdp::ScriptParsed =
+                serde_json::from_value(recorded("Debugger.scriptParsed"))
+                    .unwrap_or_else(|e| panic!("scriptParsed: {e}"));
+            // A stop on the first line of a wrapped module reports the
+            // wrapper's offset as the column (-196 was recorded).
+            let mut raw = recorded("Debugger.paused");
+            raw["callFrames"][0]["location"] = serde_json::json!({
+                "scriptId": parsed.script_id, "lineNumber": 0, "columnNumber": -196
+            });
+            let paused: cdp::Paused =
+                serde_json::from_value(raw).unwrap_or_else(|e| panic!("paused: {e}"));
+            let info = pause_info(&paused, &script_urls(&parsed), Cause::Unknown);
+            assert_eq!(info.frames[0].location.line, 0);
+            assert_eq!(info.frames[0].location.column, 0);
+            assert_eq!(column_of(None), 0);
+            assert_eq!(column_of(Some(7)), 7);
+            assert_eq!(column_of(Some(i32::MIN)), 0);
         }
 
         #[test]
