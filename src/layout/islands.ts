@@ -32,8 +32,9 @@ export interface ToolWindowSpec {
   stripe: "left" | "bottom";
   /** The window's root; it hides itself with the `hidden` attribute. */
   element: HTMLElement;
-  /** Short text on the stripe button until the icon set (M6-2) provides icons. */
+  /** Text for the stripe button when the window has no icon. */
   glyph: string;
+  /** Icon for the stripe button (`uiIcon(...)`); it replaces the glyph. */
   icon?: Node;
   /** Shortcut text for the tooltip. */
   shortcut?: string;
@@ -73,9 +74,6 @@ interface Slot {
   max: number;
 }
 
-/** Smallest width of one split editor group. */
-const GROUP_MIN = 160;
-
 function div(className: string, testid?: string): HTMLDivElement {
   const node = document.createElement("div");
   node.className = className;
@@ -114,6 +112,7 @@ export class IslandsLayout {
   private readonly mac: boolean;
   private readonly handle: number;
   private readonly stripeWidth: number;
+  private readonly groupMin: number;
   private dims = { width: 0, height: 0 };
   private readonly applied = new Map<string, string>();
   private groupsEl: HTMLElement | null = null;
@@ -126,6 +125,7 @@ export class IslandsLayout {
     this.state = parseLayout(this.load());
     this.handle = cssPixels("--isl-handle", 6);
     this.stripeWidth = cssPixels("--isl-stripe", 40);
+    this.groupMin = cssPixels("--isl-group-min", 160);
 
     const center = div("islands-center");
     const editorIsland = div("island island-editor", "island-editor");
@@ -347,8 +347,8 @@ export class IslandsLayout {
         const total = container.getBoundingClientRect().width;
         const first = container.querySelector(":scope > .editor-group");
         const value = first ? first.getBoundingClientRect().width : total / 2;
-        const max = Math.max(GROUP_MIN, total - this.handle - GROUP_MIN);
-        return { value, min: GROUP_MIN, max };
+        const max = Math.max(this.groupMin, total - this.handle - this.groupMin);
+        return { value, min: this.groupMin, max };
       },
       write: (value, final) => {
         const total = container.getBoundingClientRect().width;
@@ -394,8 +394,11 @@ export class IslandsLayout {
   // Shortcuts and persistence
 
   private onKey(event: KeyboardEvent): void {
-    // Alt+<digit> typed in a shell belongs to the shell.
-    if (document.activeElement?.closest(".terminal")) return;
+    // Alt+<digit> typed in a shell belongs to the shell, and in a text field
+    // (a popup's search box, the run chooser) it is not a layout command.
+    const active = document.activeElement;
+    if (active?.closest(".terminal")) return;
+    if (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) return;
     for (const { spec } of this.entries) {
       if (spec.chord && chordMatches(event, spec.chord, this.mac)) {
         event.preventDefault();

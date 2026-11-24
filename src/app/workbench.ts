@@ -37,6 +37,7 @@ import { IslandsLayout } from "../layout";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { TerminalWindow } from "../terminal/window";
 import { TreeView } from "../tree/tree-view";
+import { uiIcon, type UiIconName } from "../ui/icons";
 import { chordMatches, formatChord } from "../ui/keys";
 import { ProblemsPanel } from "./problems";
 
@@ -1022,6 +1023,7 @@ export class Workbench implements PaneHost, DocHost {
       stripe: "left",
       element: sidebar,
       glyph: "P",
+      icon: uiIcon("folder-tree"),
       shortcut: this.mac ? "⌘1" : "Alt+1",
       chord: this.mac ? "Mod-1" : "Alt-1",
       restoreState: true,
@@ -1030,6 +1032,7 @@ export class Workbench implements PaneHost, DocHost {
       id: string,
       title: string,
       glyph: string,
+      icon: UiIconName,
       element: HTMLElement,
       action: KeyAction,
       stripe: "left" | "bottom" = "left",
@@ -1041,6 +1044,7 @@ export class Workbench implements PaneHost, DocHost {
         stripe,
         element,
         glyph,
+        icon: uiIcon(icon),
         shortcut: this.shortcutFor(action),
         open: () => {
           this.runAction(action);
@@ -1051,11 +1055,11 @@ export class Workbench implements PaneHost, DocHost {
         },
       });
     };
-    bottom("problems", "Problems", "!", this.problems.element, "toggleProblems");
-    bottom("terminal", "Terminal", ">_", this.terminal.element, "toggleTerminal");
-    bottom("commit", "Commit", "C", this.git.commit.element, "toggleCommit");
-    bottom("git-log", "Git Log", "G", this.git.log.element, "toggleGitLog");
-    bottom("run", "Run", "▶", this.runs.window.element, "toggleRunWindow", "bottom");
+    bottom("problems", "Problems", "!", "triangle-alert", this.problems.element, "toggleProblems");
+    bottom("terminal", "Terminal", ">_", "terminal", this.terminal.element, "toggleTerminal");
+    bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
+    bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
+    bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
   }
 
   /** Bottom tool windows share the space: showing one hides the others. */

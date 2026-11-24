@@ -49,6 +49,37 @@ async function dragToX(page: Page, handle: Locator, target: number): Promise<voi
 const splitter = (page: Page, side: "left" | "right" | "bottom" | "groups") =>
   page.getByTestId(`splitter-${side}`);
 
+/** The registry is generic: any window can dock on the right (Debug will). */
+async function registerDemoWindow(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const url = "/src/layout/index.ts";
+    const layout = (await import(/* @vite-ignore */ url)) as {
+      currentLayout(): { register(spec: unknown): void } | null;
+    };
+    const element = document.createElement("section");
+    element.dataset.testid = "demo-window";
+    element.textContent = "Demo window";
+    layout.currentLayout()?.register({
+      id: "demo",
+      title: "Demo",
+      side: "right",
+      stripe: "left",
+      element,
+      glyph: "D",
+    });
+  });
+}
+
+/** Presses the mouse on a handle, moves it by (dx, 0) and leaves the button down. */
+async function dragAndHold(page: Page, handle: Locator, dx: number): Promise<void> {
+  const b = await box(handle);
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 10 });
+}
+
 async function openProblems(page: Page): Promise<void> {
   await page.keyboard.press(keys.problems);
   await expect(page.getByTestId("region-bottom")).toHaveAttribute("data-open", "true");
@@ -130,24 +161,7 @@ test("a right tool window gets its own handle with limits and reset", async ({ p
   await page.setViewportSize({ width: 1280, height: 800 });
   await openApp(page, project);
   await expect(splitter(page, "right")).toBeHidden();
-  // The registry is generic: any window can dock on the right (Debug will).
-  await page.evaluate(async () => {
-    const url = "/src/layout/index.ts";
-    const layout = (await import(/* @vite-ignore */ url)) as {
-      currentLayout(): { register(spec: unknown): void } | null;
-    };
-    const element = document.createElement("section");
-    element.dataset.testid = "demo-window";
-    element.textContent = "Demo window";
-    layout.currentLayout()?.register({
-      id: "demo",
-      title: "Demo",
-      side: "right",
-      stripe: "left",
-      element,
-      glyph: "D",
-    });
-  });
+  await registerDemoWindow(page);
   const handle = splitter(page, "right");
   await expect(handle).toBeVisible();
   await expect.poll(() => width(page, "region-right")).toBe(300);
@@ -379,4 +393,170 @@ test("nothing is clipped at the left window edge", async ({ page, project }) => 
     return out;
   });
   expect(cut).toEqual([]);
+});
+
+test("the right and the group handles resize with the keyboard and report their value", async ({
+  page,
+  project,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, project);
+  await registerDemoWindow(page);
+  const right = splitter(page, "right");
+  await right.focus();
+  await expect.poll(() => width(page, "region-right")).toBe(300);
+  // The panel is after the handle: Left moves the handle left and grows it.
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => width(page, "region-right")).toBe(312);
+  await expect(right).toHaveAttribute("aria-valuenow", "312");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(() => width(page, "region-right")).toBe(360);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => width(page, "region-right")).toBe(348);
+  await page.keyboard.press("Home");
+  await expect.poll(() => width(page, "region-right")).toBe(160);
+  await expect(right).toHaveAttribute("aria-valuenow", "160");
+  await page.keyboard.press("End");
+  await expect
+    .poll(async () => Number(await right.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(400);
+
+  await openFile(page, "src/App.tsx");
+  await page.getByTestId("split-right").click();
+  const handle = splitter(page, "groups");
+  await expect(handle).toBeVisible();
+  const groups = page.getByTestId("editor-group");
+  const first = async () => (await box(groups.nth(0))).width;
+  const start = await first();
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(first).toBeGreaterThanOrEqual(start + 11);
+  await expect.poll(first).toBeLessThanOrEqual(start + 13);
+  // The reported value follows the key press (it used to keep the old one).
+  await expect
+    .poll(async () =>
+      Math.abs(Number(await handle.getAttribute("aria-valuenow")) - (await first())),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(first).toBeLessThanOrEqual(start - 35);
+  await expect
+    .poll(async () =>
+      Math.abs(Number(await handle.getAttribute("aria-valuenow")) - (await first())),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press("Home");
+  await expect.poll(first).toBeLessThanOrEqual(162);
+  await expect(handle).toHaveAttribute("aria-valuenow", "160");
+});
+
+test("the split of the editor groups survives a reload and is forgotten after a reset", async ({
+  page,
+  project,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const splitFile = async () => {
+    await openFile(page, "src/App.tsx");
+    await page.getByTestId("split-right").click();
+    await expect(splitter(page, "groups")).toBeVisible();
+  };
+  const first = async () => (await box(page.getByTestId("editor-group").nth(0))).width;
+
+  await openApp(page, project);
+  await splitFile();
+  const half = await first();
+  await drag(page, splitter(page, "groups"), 150);
+  await expect.poll(first).toBeGreaterThan(half + 140);
+  const chosen = await first();
+
+  // A new start has no open files; splitting again brings the stored split back.
+  await openApp(page, project);
+  await splitFile();
+  await expect.poll(first).toBeGreaterThan(chosen - 3);
+  await expect.poll(first).toBeLessThan(chosen + 3);
+
+  await splitter(page, "groups").dblclick();
+  await expect.poll(async () => Math.abs((await first()) - half)).toBeLessThanOrEqual(2);
+  await openApp(page, project);
+  await splitFile();
+  await expect.poll(async () => Math.abs((await first()) - half)).toBeLessThanOrEqual(2);
+});
+
+test("a cancelled drag puts the panel back and stores nothing", async ({ page, project }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, project);
+  const handle = splitter(page, "left");
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+
+  // The pointer id the mouse really has, read from the first move.
+  const idPromise = handle.evaluate(
+    (el) =>
+      new Promise<number>((resolve) => {
+        el.addEventListener("pointermove", (event) => resolve(event.pointerId), { once: true });
+      }),
+  );
+  await dragAndHold(page, handle, 100);
+  const id = await idPromise;
+  await expect.poll(() => width(page, "region-left")).toBe(360);
+
+  // The system takes the pointer away: the browser sends pointercancel with 0, 0.
+  await handle.evaluate((el, pointerId) => {
+    el.dispatchEvent(
+      new PointerEvent("pointercancel", { pointerId, clientX: 0, clientY: 0, bubbles: true }),
+    );
+  }, id);
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+  await expect(handle).not.toHaveClass(/dragging/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-resizing", /.+/);
+  await page.mouse.up();
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+
+  // And nothing was saved: a new start has the default size.
+  await openApp(page, project);
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+});
+
+test("Escape cancels a drag", async ({ page, project }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, project);
+  const handle = splitter(page, "left");
+  await dragAndHold(page, handle, 120);
+  await expect.poll(() => width(page, "region-left")).toBe(380);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+  await expect(handle).not.toHaveClass(/dragging/);
+  await page.mouse.up();
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+  await openApp(page, project);
+  await expect.poll(() => width(page, "region-left")).toBe(260);
+});
+
+test("the stripe buttons show icons, not letters", async ({ page, project }) => {
+  await openApp(page, project);
+  for (const id of ["project", "problems", "terminal", "commit", "git-log", "run"]) {
+    const button = page.getByTestId(`stripe-${id}`);
+    await expect(button.locator("svg"), id).toHaveCount(1);
+    await expect(button, id).toHaveText("");
+    // Without text the name comes from the label.
+    await expect(button, id).toHaveAttribute("aria-label", /\S/);
+  }
+});
+
+test("Alt+1 is not a layout command while a text field has the keyboard", async ({
+  page,
+  project,
+}) => {
+  await openApp(page, project);
+  const button = page.getByTestId("stripe-project");
+  const shortcut = isMac ? "Meta+1" : "Alt+1";
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(keys.gotoAction);
+  await expect(page.getByTestId("se-input")).toBeFocused();
+  await page.keyboard.press(shortcut);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  // Back in the editor area it works.
+  await page.getByTestId("project-tree").click();
+  await page.keyboard.press(shortcut);
+  await expect(button).toHaveAttribute("aria-pressed", "false");
 });

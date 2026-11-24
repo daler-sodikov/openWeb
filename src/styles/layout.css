@@ -8,6 +8,12 @@
   --isl-handle: 6px;
   --isl-stripe: 40px;
   --isl-stripe-bottom: 32px;
+  /* Smallest window. src-tauri/tauri.conf.json (minWidth, minHeight) must say
+     the same: model.test.ts compares them. */
+  --isl-window-min-width: 640px;
+  --isl-window-min-height: 400px;
+  /* Narrowest split editor group; src/layout/islands.ts reads it. */
+  --isl-group-min: 160px;
 }
 
 /* clip, not hidden: `hidden` still lets focus or scrollIntoView scroll the
@@ -22,8 +28,8 @@ body {
   inset: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
-  min-width: 640px;
-  min-height: 400px;
+  min-width: var(--isl-window-min-width);
+  min-height: var(--isl-window-min-height);
   height: auto;
   background: var(--ui-frame-bg);
   color: var(--ui-text);
@@ -269,7 +275,7 @@ body {
 
 /* Split editor groups: the handle replaces the old 1px border. */
 .editor-groups > .editor-group {
-  min-width: 160px;
+  min-width: var(--isl-group-min);
 }
 
 .editor-groups[data-split] > .editor-group:first-child {
