@@ -32,6 +32,36 @@ All notable changes to this project are documented here. The format follows
   terms changed and are not an icon license (reasons and the pinned commit in
   `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
 
+### Added (M6-3: islands shell and resizable workspace)
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe labels are plain text until the icon set (M6-2) lands.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits).
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
+
 ### Added (M6-1: design tokens, fonts and shared primitives)
 
 - `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
