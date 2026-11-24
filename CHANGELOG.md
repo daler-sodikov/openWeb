@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
+
+- Running one test (gutter, test tree) or rerunning failed tests skipped every
+  test on Vitest 3 and 4: the `-t` pattern joined the titles with `" > "`, which
+  only Vitest 5 matches. The separator is now chosen by the installed Vitest
+  major, read from the nearest `node_modules/vitest/package.json` (a space for
+  3 and 4, `" > "` for 5); a version that cannot be read keeps `" > "` and is
+  logged. Checked against the real Vitest 3.2.7, 4.1.12 and 5.1.1.
+- New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
+  `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
+
 ### Security
 
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
@@ -78,9 +89,10 @@ is not part of the single-test feature below.
   stop on `return a + b;`, line index 1, is reported at line index 3) the
   marked line is the generated one. The breakpoint itself is set on the right
   statement. Listed in ROADMAP.md.
-- Found while checking, not fixed here (M5a): for Vitest older than 5 the
-  `-t` pattern joins names with `" > "`, which matches nothing, so running a
-  single test from the gutter skips every test.
+- Found while checking: for Vitest older than 5 the `-t` pattern joined names
+  with `" > "`, which matched nothing, so running a single test from the gutter
+  skipped every test. Fixed separately in B-T22 (see above). Debugging a test
+  still needs Vitest 5 or newer, the only version its flags were checked on.
 
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
