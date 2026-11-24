@@ -1499,36 +1499,66 @@ mod cdp_backend {
             scripts: &HashMap<String, String>,
             root: &Path,
         ) -> FrameMaps {
-            let wanted: Vec<&str> = paused
-                .call_frames
+            self.for_stop_with(paused, scripts, MAP_TIMEOUT, |script_url, map_url| {
+                let root = root.to_path_buf();
+                async move { load_map(&root, &script_url, &map_url).await }
+            })
+            .await
+        }
+
+        /// [`StopMaps::for_stop`] with the way a map is read and the time
+        /// all of the stop's maps may take given.
+        async fn for_stop_with<F, Fut>(
+            &mut self,
+            paused: &cdp::Paused,
+            scripts: &HashMap<String, String>,
+            budget: Duration,
+            read: F,
+        ) -> FrameMaps
+        where
+            F: Fn(String, String) -> Fut,
+            Fut: Future<Output = Option<Mapped>>,
+        {
+            // The frames' scripts, innermost first, once each. Library
+            // frames are never mapped, so their maps are not read.
+            let mut in_stop: Vec<&str> = Vec::new();
+            for frame in &paused.call_frames {
+                let id = frame.location.script_id.as_str();
+                let user_code = scripts.get(id).is_some_and(|url| !is_library_url(url));
+                if user_code && self.urls.contains_key(id) && !in_stop.contains(&id) {
+                    in_stop.push(id);
+                }
+            }
+            let mut wanted: Vec<&str> = in_stop
                 .iter()
-                .map(|f| f.location.script_id.as_str())
-                .filter(|id| self.urls.contains_key(*id) && !self.loaded.contains_key(*id))
+                .copied()
+                .filter(|id| !self.loaded.contains_key(*id))
                 .collect();
+            // Make room once, before reading, so a map this stop reads is
+            // not dropped by a later one. Maps of this stop's frames stay.
+            if self.loaded.len() + wanted.len() > MAX_LOADED_MAPS {
+                self.loaded.retain(|id, _| in_stop.contains(&id.as_str()));
+            }
+            // A stop with more scripts than the table holds maps its
+            // innermost frames; the outer ones keep the generated position.
+            wanted.truncate(MAX_LOADED_MAPS.saturating_sub(self.loaded.len()));
             let started = tokio::time::Instant::now();
             for id in wanted {
-                if self.loaded.contains_key(id) {
-                    continue;
-                }
-                if self.loaded.len() >= MAX_LOADED_MAPS {
-                    self.loaded.clear();
-                }
                 let (Some(script_url), Some(map_url)) = (scripts.get(id), self.urls.get(id)) else {
                     continue;
                 };
                 // The stop has a budget of its own, so a slow disk cannot
                 // hold it for long.
-                let left = MAP_TIMEOUT.saturating_sub(started.elapsed());
-                let read = tokio::time::timeout(left, load_map(root, script_url, map_url)).await;
-                let map = match read {
-                    Ok(map) => map.map(Arc::new),
-                    Err(_) => {
-                        tracing::warn!(script_url, "reading the source map took too long");
-                        // Not remembered: a later stop may do better.
-                        continue;
+                let left = budget.saturating_sub(started.elapsed());
+                let result =
+                    tokio::time::timeout(left, read(script_url.clone(), map_url.clone())).await;
+                match result {
+                    Ok(map) => {
+                        self.loaded.insert(id.to_owned(), map.map(Arc::new));
                     }
-                };
-                self.loaded.insert(id.to_owned(), map);
+                    // Not remembered: a later stop may do better.
+                    Err(_) => tracing::warn!(script_url, "reading the source map took too long"),
+                }
             }
             paused
                 .call_frames
@@ -1540,6 +1570,13 @@ mod cdp_backend {
                 })
                 .collect()
         }
+    }
+
+    /// Whether a script is a library: Node's own or under `node_modules`.
+    /// Its frames are shown as Node reports them.
+    fn is_library_url(url: &str) -> bool {
+        let path = rd::file_url_to_path(url).unwrap_or_else(|| url.to_owned());
+        path.starts_with("node:") || path.contains("/node_modules/")
     }
 
     /// The original file, line and column for a generated position, or
@@ -1602,7 +1639,7 @@ mod cdp_backend {
                     .and_then(|u| rd::file_url_to_path(u))
                     .or_else(|| url.cloned())
                     .unwrap_or_else(|| format!("script {}", frame.location.script_id));
-                let is_library = path.starts_with("node:") || path.contains("/node_modules/");
+                let is_library = is_library_url(&path);
                 let line = frame.location.line_number;
                 let column = column_of(frame.location.column_number);
                 let mut location = rd::Location {
@@ -1767,6 +1804,7 @@ mod cdp_backend {
                 &[("1", 3), ("2", 3), ("3", 3), ("4", 3)],
             )
             .await;
+            assert_eq!(got.len(), 4, "{got:?}");
             assert!(
                 got.iter().all(|(_, line, mapped)| *line == 3 && !mapped),
                 "{got:?}"
@@ -1788,6 +1826,111 @@ mod cdp_backend {
             .await;
             assert_eq!(got[0].1, 3);
             assert!(!got[0].2);
+        }
+
+        const INLINE: &str = "data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIm1hdGgudHMiXSwibWFwcGluZ3MiOiI7OztBQUNBIn0=";
+
+        #[tokio::test]
+        async fn a_stop_with_more_scripts_than_the_table_holds_keeps_its_inner_maps() {
+            let (_keep, root) = project();
+            // The innermost frame, then 40 more distinct scripts, library
+            // frames among them: more maps than the table holds.
+            let mut scripts = Vec::new();
+            let mut frames = Vec::new();
+            for i in 0..41 {
+                let id = i.to_string();
+                let url = if i % 5 == 4 {
+                    file_url(&root.join("node_modules").join(format!("lib{i}.js")))
+                } else {
+                    file_url(&root.join("src").join(format!("m{i}.js")))
+                };
+                scripts.push(script(&id, &url, Some(INLINE)));
+                frames.push(id);
+            }
+            let frame_refs: Vec<(&str, u32)> = frames.iter().map(|f| (f.as_str(), 3)).collect();
+            let got = shown(&root, &scripts, &frame_refs).await;
+            assert_eq!(got.len(), 41);
+            assert!(got[0].2, "the innermost frame is mapped: {:?}", got[0]);
+            assert!(
+                got.iter().enumerate().all(|(i, f)| i % 5 != 4 || !f.2),
+                "library frames are not mapped"
+            );
+            let mapped = got.iter().filter(|f| f.2).count();
+            assert_eq!(mapped, MAX_LOADED_MAPS, "the table is full, not emptied");
+        }
+
+        #[tokio::test]
+        async fn a_later_stop_makes_room_without_dropping_what_it_needs() {
+            let (_keep, root) = project();
+            let urls: Vec<String> = (0..40)
+                .map(|i| file_url(&root.join("src").join(format!("m{i}.js"))))
+                .collect();
+            let scripts: Vec<_> = urls
+                .iter()
+                .enumerate()
+                .map(|(i, url)| script(&i.to_string(), url, Some(INLINE)))
+                .collect();
+            let table: HashMap<String, String> = scripts
+                .iter()
+                .map(|s| (s.script_id.clone(), s.url.clone()))
+                .collect();
+            let mut maps = StopMaps::default();
+            for s in &scripts {
+                maps.note(s);
+            }
+            let first: Vec<(String, u32)> = (0..30).map(|i| (i.to_string(), 3)).collect();
+            let first_refs: Vec<(&str, u32)> =
+                first.iter().map(|(i, l)| (i.as_str(), *l)).collect();
+            maps.for_stop(&paused(&first_refs), &table, &root).await;
+            assert_eq!(maps.loaded.len(), 30);
+            // Scripts 25..40 and the 30 held do not fit together: the maps this
+            // stop does not use go, the ones it does use (25..30) stay.
+            let second: Vec<(String, u32)> = (25..40).map(|i: u32| (i.to_string(), 3)).collect();
+            let second_refs: Vec<(&str, u32)> =
+                second.iter().map(|(i, l)| (i.as_str(), *l)).collect();
+            let loaded = maps.for_stop(&paused(&second_refs), &table, &root).await;
+            assert_eq!(loaded.len(), 15, "every frame of the stop is mapped");
+            assert!(maps.loaded.len() <= MAX_LOADED_MAPS);
+        }
+
+        #[tokio::test]
+        async fn a_position_the_map_has_nothing_for_keeps_the_generated_one() {
+            let (_keep, root) = project();
+            let url = file_url(&root.join("src").join("math.js"));
+            // MAP has a segment on generated line 3 only.
+            let got = shown(
+                &root,
+                &[script("1", &url, Some(INLINE))],
+                &[("1", 3), ("1", 5), ("1", 0)],
+            )
+            .await;
+            assert_eq!(got.len(), 3);
+            assert!(got[0].2 && got[0].1 == 1, "{got:?}");
+            assert_eq!((got[1].1, got[1].2), (5, false), "{got:?}");
+            assert_eq!((got[2].1, got[2].2), (0, false), "{got:?}");
+        }
+
+        #[tokio::test]
+        async fn a_map_that_takes_too_long_is_given_up_and_tried_again_later() {
+            let (_keep, root) = project();
+            let url = file_url(&root.join("src").join("math.js"));
+            let s = script("1", &url, Some(INLINE));
+            let urls: HashMap<String, String> = HashMap::from([("1".to_owned(), s.url.clone())]);
+            let mut maps = StopMaps::default();
+            maps.note(&s);
+            let stop = paused(&[("1", 3)]);
+            let started = std::time::Instant::now();
+            let got = maps
+                .for_stop_with(&stop, &urls, Duration::from_millis(50), |_, _| {
+                    std::future::pending::<Option<Mapped>>()
+                })
+                .await;
+            assert!(got.is_empty(), "no map: the generated position stays");
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(maps.loaded.is_empty(), "a timeout is not remembered");
+            // The next stop reads it.
+            let got = maps.for_stop(&stop, &urls, &root).await;
+            assert_eq!(got.len(), 1);
         }
 
         #[test]

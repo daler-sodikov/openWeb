@@ -735,6 +735,11 @@ call stack has no UI yet, so its original lines are checked in the core test
 only. A frame on the first line of a wrapped module reports a negative column,
 which is clamped to 0; a stop there maps only if the map has a segment at or
 before column 0 of that line.
+Other known limits of the mapping: a source such as `webpack://...` has no
+file and is dropped, so its frames keep the generated position; the 20,000-URL
+cap is first come, first kept (scripts parsed later are not mapped); a slow
+map can delay a stop by up to 5 s (the budget of one stop); a stop with more
+than 32 user scripts maps the 32 innermost.
 
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
