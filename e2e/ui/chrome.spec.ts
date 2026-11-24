@@ -147,9 +147,10 @@ test.describe("editor tabs", () => {
     await openFile(page, "src/main.tsx");
     const background = page.getByTestId("tab").filter({ hasText: "App.tsx" });
     await page.mouse.move(0, 0);
-    await expect(background.getByTestId("tab-close")).toBeHidden();
+    // Transparent, not hidden: it stays clickable (menu.spec closes tabs this way).
+    await expect(background.getByTestId("tab-close")).toHaveCSS("opacity", "0");
     await background.hover();
-    await expect(background.getByTestId("tab-close")).toBeVisible();
+    await expect(background.getByTestId("tab-close")).toHaveCSS("opacity", "1");
     await background.getByTestId("tab-close").click();
     await expect(page.getByTestId("tab")).toHaveCount(1);
   });

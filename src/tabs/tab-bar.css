@@ -88,6 +88,20 @@
   display: none;
 }
 
+/* The X of a tab that is not hovered is transparent, not `visibility:
+   hidden`: it stays in the layout and clickable (a test, or a keyboard user,
+   reaches it) and appears on hover, focus or when the tab is selected. */
+.tab-strip .ui-tab-close {
+  visibility: visible;
+  opacity: 0;
+}
+.tab-strip .ui-tab:hover .ui-tab-close,
+.tab-strip .ui-tab:focus-visible .ui-tab-close,
+.tab-strip .ui-tab-close:focus-visible,
+.tab-strip .ui-tab[aria-selected="true"] .ui-tab-close {
+  opacity: 1;
+}
+
 .tab-actions {
   display: flex;
   flex: none;
