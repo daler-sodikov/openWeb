@@ -11,9 +11,11 @@ pub struct Location {
     pub script_id: String,
     /// 0-based line.
     pub line_number: u32,
-    /// 0-based column.
+    /// 0-based column. Signed: code run through a wrapper with a column
+    /// offset (Vitest's vite-node) reports negative columns on its first
+    /// line. Lines are never negative and stay exact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub column_number: Option<u32>,
+    pub column_number: Option<i32>,
 }
 
 /// A value in the debuggee, by value or by reference (`object_id`).
