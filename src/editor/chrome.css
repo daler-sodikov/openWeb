@@ -1,0 +1,112 @@
+/* Editor chrome (M6-5). Tokens only. Selectors are a step more specific than
+   the older editor rules in src/styles.css so the order of the files does
+   not matter. */
+.cm-editor .cm-content .cm-activeLine {
+  background-color: var(--ui-editor-line-bg);
+}
+.cm-editor .cm-gutters .cm-activeLineGutter {
+  color: var(--ui-text);
+  background-color: var(--ui-editor-line-bg);
+}
+
+/* Fold chevrons: faint until the pointer is over the gutter. */
+.cm-editor .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+.cm-editor .cm-foldGutter .cm-fold-open {
+  opacity: 0;
+}
+.cm-editor .cm-gutters:hover .cm-foldGutter .cm-fold-open,
+.cm-editor .cm-foldGutter .cm-fold-closed {
+  opacity: 1;
+}
+.cm-editor .cm-foldGutter .cm-fold-marker {
+  display: inline-flex;
+  transition: opacity var(--ui-transition);
+}
+.cm-editor .cm-foldGutter .cm-fold-marker svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Indent guides: the image is as wide as the line's guides and repeats one
+   line per indent unit (`ch` is a character of the monospace editor font). */
+.cm-editor .cm-line.cm-indent-guided {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--ui-border) 0 1px,
+    transparent 1px calc(var(--ig-unit) * 1ch)
+  );
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-size: calc(var(--ig-levels) * var(--ig-unit) * 1ch) 100%;
+}
+
+/* Inspection widget: error and warning counts, top right. */
+.cm-editor .cm-inspection {
+  position: absolute;
+  top: var(--ui-space-1);
+  right: var(--ui-space-4);
+  z-index: 5;
+  display: flex;
+  gap: var(--ui-space-2);
+  align-items: center;
+  padding: 2px var(--ui-space-2);
+  font-family: var(--ui-font-ui);
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-muted);
+  background: var(--ui-popup-bg);
+  border: var(--ui-border-width) solid var(--ui-popup-border);
+  border-radius: var(--ui-radius-pill);
+  pointer-events: none;
+}
+.cm-editor .cm-inspection [hidden] {
+  display: none;
+}
+.cm-inspection-count,
+.cm-inspection-ok {
+  display: inline-flex;
+  gap: var(--ui-space-1);
+  align-items: center;
+}
+.cm-inspection svg {
+  width: 12px;
+  height: 12px;
+}
+.cm-inspection-error {
+  color: var(--ui-error);
+}
+.cm-inspection-warning {
+  color: var(--ui-warning);
+}
+.cm-inspection-ok {
+  color: var(--ui-success);
+}
+
+/* Diagnostic markers along the scrollbar: a thin rail on the right edge. */
+.cm-editor .cm-diag-track {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 8px;
+  pointer-events: none;
+}
+.cm-diag-tick {
+  position: absolute;
+  right: 1px;
+  left: 1px;
+  height: 3px;
+  border-radius: 1px;
+}
+.cm-diag-tick-error {
+  background: var(--ui-error);
+}
+.cm-diag-tick-warning {
+  background: var(--ui-warning);
+}

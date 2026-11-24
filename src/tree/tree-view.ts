@@ -1,9 +1,19 @@
 // Virtualized project tree. Only rows inside the viewport (plus overscan)
 // exist in the DOM; directory contents are loaded lazily from Rust.
 import type { DirEntry } from "../ipc/bindings";
-import { flattenTree, type TreeRow, visibleRange } from "./tree-model";
+import { fileIcon, uiIcon } from "../ui/icons";
+import { treeRow } from "../ui/primitives/rows";
+import {
+  flattenTree,
+  isLibraryRoot,
+  type TreeRoot,
+  type TreeRow,
+  visibleRange,
+} from "./tree-model";
+import "./tree-chrome.css";
 
-export const TREE_ROW_HEIGHT = 22;
+/** The design's row height (`--ui-row-height`): rows are placed by index. */
+export const TREE_ROW_HEIGHT = 24;
 
 export interface TreeHost {
   listDir(path: string): Promise<DirEntry[]>;
@@ -18,6 +28,7 @@ export class TreeView {
   private readonly children = new Map<string, DirEntry[]>();
   private readonly expanded = new Set<string>();
   private rows: TreeRow[] = [];
+  private project: TreeRoot | undefined;
   private selected: string | null = null;
   private readonly spacer: HTMLElement;
   private frame = 0;
@@ -42,8 +53,10 @@ export class TreeView {
     }).observe(element);
   }
 
-  setRoot(entries: DirEntry[]): void {
+  /** `project` adds the project's own row (name, muted path) at the top. */
+  setRoot(entries: DirEntry[], project?: TreeRoot): void {
     this.root = entries;
+    this.project = project;
     this.children.clear();
     this.expanded.clear();
     this.selected = null;
@@ -99,7 +112,7 @@ export class TreeView {
   }
 
   private refresh(): void {
-    this.rows = flattenTree(this.root, this.children, this.expanded);
+    this.rows = flattenTree(this.root, this.children, this.expanded, this.project);
     this.spacer.style.height = `${String(this.rows.length * TREE_ROW_HEIGHT)}px`;
     this.render();
   }
@@ -134,43 +147,59 @@ export class TreeView {
 
   private renderRow(row: TreeRow, index: number): HTMLElement {
     const { entry } = row;
-    const el = document.createElement("div");
-    el.className = `tree-row tree-${entry.kind}`;
+    const isDirectory = entry.kind === "directory";
+    const handle = treeRow({
+      label: entry.name,
+      depth: row.depth,
+      icon: fileIcon(entry.name, isDirectory, row.expanded),
+      expandable: isDirectory && row.root !== true,
+      expanded: row.expanded,
+      selected: entry.path === this.selected,
+      muted: entry.ignored,
+      suffix: row.root ? this.project?.path : isLibraryRoot(row) ? "library root" : undefined,
+      onActivate: () => {
+        if (row.root) return;
+        this.selected = entry.path;
+        this.activate(entry);
+      },
+      // The chevron toggles without selecting; the row's own click also
+      // toggles a folder through `activate`, and the chevron stops its click
+      // from reaching it.
+      onToggle: () => {
+        void this.toggle(entry.path);
+      },
+    });
+    const el = handle.element;
+    if (isDirectory && !row.root) {
+      el.querySelector(".ui-tree-chevron")?.replaceChildren(uiIcon("chevron-right"));
+    }
+    el.classList.add("tree-row", `tree-${entry.kind}`);
+    el.querySelector(".ui-tree-label")?.classList.add("tree-label");
+    if (row.root) {
+      el.classList.add("tree-root");
+      el.dataset.testid = "tree-root";
+    } else {
+      el.dataset.testid = "tree-row";
+      el.dataset.path = entry.path;
+    }
+    if (isLibraryRoot(row)) el.dataset.library = "true";
     if (entry.path === this.selected) el.classList.add("selected");
     if (entry.ignored) {
       el.classList.add("ignored");
       el.dataset.ignored = "true";
     }
-    const git = this.host.gitClass?.(entry.path, entry.kind === "directory");
+    const git = row.root ? null : this.host.gitClass?.(entry.path, isDirectory);
     if (git) {
       el.classList.add(`git-${git}`);
       el.dataset.git = git;
     }
-    el.setAttribute("role", "treeitem");
-    el.setAttribute("aria-level", String(row.depth + 1));
-    el.setAttribute("aria-selected", String(entry.path === this.selected));
-    if (entry.kind === "directory") el.setAttribute("aria-expanded", String(row.expanded));
-    el.dataset.testid = "tree-row";
-    el.dataset.path = entry.path;
     el.style.top = `${String(index * TREE_ROW_HEIGHT)}px`;
-    el.style.paddingLeft = `${String(8 + row.depth * 14)}px`;
-
-    const twisty = document.createElement("span");
-    twisty.className = "tree-twisty";
-    if (entry.kind === "directory") twisty.classList.add(row.expanded ? "open" : "closed");
-    const label = document.createElement("span");
-    label.className = "tree-label";
-    label.textContent = entry.name;
-    el.append(twisty, label);
-
-    el.addEventListener("click", () => {
-      this.selected = entry.path;
-      this.activate(entry);
-    });
     return el;
   }
 
   private activate(entry: DirEntry): void {
+    // The project's own row is always open.
+    if (entry.path === "") return;
     if (entry.kind === "directory") void this.toggle(entry.path);
     else {
       this.render();
@@ -202,7 +231,7 @@ export class TreeView {
         if (row?.entry.kind === "directory" && !row.expanded) void this.toggle(row.entry.path);
         break;
       case "ArrowLeft":
-        if (row?.expanded) void this.toggle(row.entry.path);
+        if (row?.expanded && !row.root) void this.toggle(row.entry.path);
         break;
       case "Enter":
         if (row) this.activate(row.entry);
