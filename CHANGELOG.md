@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (M6-6: popups and theme switch)
+
+- Search, navigation, find and replace, rename, usages, code actions, chooser,
+  hover, diagnostics, completion and signature help use the shared theme colors
+  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
+  same token palette; legacy popup and panel measurements are centralized in
+  the UI tokens.
+- View > Theme offers System, Dark and Light. The selected preference persists
+  in the webview, System follows the operating system, and forced themes update
+  the editor and the rest of the workbench together.
+- A style check now covers the legacy popup, editor tooltip, and tool panel
+  styles alongside the shared primitives, rejecting hardcoded colors and pixel
+  measurements.
+
 ### Added (M6-5: project tree and editor chrome)
 
 Tests written, not run: CI and local runs are frozen until 7 December 2026.
