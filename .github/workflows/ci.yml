@@ -45,19 +45,6 @@ jobs:
         with:
           clean: true
 
-      # The packages are installed once on the runner. This step only installs
-      # what is missing, so a prepared runner does not need sudo or the network.
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          missing=()
-          for p in "${pkgs[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            sudo -n apt-get update
-            sudo -n apt-get install -y "${missing[@]}"
-          fi
-
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 

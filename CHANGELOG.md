@@ -12,9 +12,11 @@ All notable changes to this project are documented here. The format follows
   labels `self-hosted` and `linux`; macOS and Windows stay GitHub-hosted, and
   the job names are unchanged. With no such runner online the Linux jobs stay
   queued. The workflow no longer assumes a clean machine (clean checkout,
-  apt only for missing packages, e2e runs serialized with `flock`), and
+  e2e runs serialized with `flock`), and
   `cargo-deny` is installed directly instead of through a Docker action.
-  Runner requirements are in `docs/ARCHITECTURE.md` ("CI runners").
+  CI no longer installs system packages: the apt step is removed, and the
+  runner must have the packages, `rustup` and Chromium's libraries installed
+  once (list in `docs/ARCHITECTURE.md`, "CI runners").
 
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 
