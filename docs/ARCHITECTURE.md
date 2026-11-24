@@ -1388,8 +1388,8 @@ The runner is not a clean VM, so the workflow does not assume one:
   A runner missing a package fails the job at the first step that needs it.
 - **Installed by the jobs, no sudo:** Node, Bun and the TypeScript language
   server, and `rustup` when it is missing (step `Ensure rustup`, under
-  `flock`, installed without a toolchain; `rustup toolchain install` then
-  reads `rust-toolchain.toml`).
+  `flock`, installed without a toolchain; the Linux toolchain step then
+  names the `rust-toolchain.toml` channel in `rustup toolchain install`).
 - `cargo-deny` is installed with `cargo install` (pinned to 0.22.0, kept
   between jobs) instead of `cargo-deny-action`, which needs Docker.
 
