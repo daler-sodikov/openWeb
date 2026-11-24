@@ -237,9 +237,51 @@ fn recorded_events_decode() -> TestResult {
     Ok(())
 }
 
+/// Vitest runs modules through vite-node, whose wrapper has a column offset,
+/// so the real worker reports negative columns (recorded, see the file's
+/// description). They must decode: a dropped `Debugger.paused` is a stop that
+/// is never shown.
+#[test]
+fn negative_columns_from_vite_node_decode() -> TestResult {
+    let rec = load("vitest-session.json")?;
+
+    let parsed = typed_events(&rec, "Debugger.scriptParsed")?;
+    let Event::ScriptParsed(script) = &parsed[0] else {
+        return Err("not scriptParsed".into());
+    };
+    assert_eq!(script.url, "file:///project/src/math.test.ts");
+    assert_eq!(script.start_column, -209);
+
+    let paused = typed_events(&rec, "Debugger.paused")?;
+    let Event::Paused(stop) = &paused[0] else {
+        return Err("not paused".into());
+    };
+    let frame = &stop.call_frames[0];
+    let function = frame
+        .function_location
+        .as_ref()
+        .ok_or("no function location")?;
+    assert_eq!(function.column_number, Some(-196));
+    // The scope chain starts at negative columns too (-1 and -196).
+    let starts: Vec<_> = frame
+        .scope_chain
+        .iter()
+        .filter_map(|s| s.start_location.as_ref()?.column_number)
+        .collect();
+    assert_eq!(starts, [-1, -196]);
+    // Lines are never negative: the stop is on line 0, column 30, as recorded.
+    assert_eq!(frame.location.line_number, 0);
+    assert_eq!(frame.location.column_number, Some(30));
+    Ok(())
+}
+
 #[test]
 fn every_event_round_trips_through_its_type() -> TestResult {
-    for name in ["node-session.json", "node-session-pause.json"] {
+    for name in [
+        "node-session.json",
+        "node-session-pause.json",
+        "vitest-session.json",
+    ] {
         let rec = load(name)?;
         for (method, params) in &rec.events {
             let Some(event) = Event::from_raw(method, params)? else {

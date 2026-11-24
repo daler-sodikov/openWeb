@@ -163,7 +163,7 @@ pub fn command_line(
             let (package, bin) = framework.package();
             let script = find_bin(&cwd, package, bin)?;
             let mut args = vec![script.to_string_lossy().into_owned()];
-            args.extend(test_args(*framework, scope));
+            args.extend(test_args(*framework, scope, &cwd));
             args.extend(config.args.iter().cloned());
             if let Some(report) = report {
                 let report = report.to_string_lossy().into_owned();
@@ -254,11 +254,48 @@ fn find_bin(start: &Path, package: &str, bin: &str) -> Result<PathBuf, CommandEr
     })
 }
 
+/// The version of `package` installed for a project: the nearest
+/// `node_modules/<package>/package.json` from `start` up, as Node finds it.
+fn installed_version(start: &Path, package: &str) -> Option<String> {
+    for dir in start.ancestors() {
+        let path = dir.join("node_modules").join(package).join("package.json");
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let json: Value = serde_json::from_str(&text).ok()?;
+        return json.get("version")?.as_str().map(str::to_owned);
+    }
+    None
+}
+
+/// The separator Vitest of this `version` uses to join the titles of a test
+/// name when it matches `-t`. Verified against the real tools: Vitest 3.2
+/// and 4.1 match `"math adds"` (and skip every test for `"math > adds"`),
+/// Vitest 5.1 matches `"math > adds"` (and skips every test for the space).
+/// An unreadable version keeps the newest behaviour.
+fn vitest_separator(version: Option<&str>) -> &'static str {
+    let major = version
+        .and_then(|v| v.split(['.', '-', '+']).next())
+        .and_then(|m| m.parse::<u32>().ok());
+    match major {
+        Some(major) if major < 5 => " ",
+        Some(_) => " > ",
+        None => {
+            tracing::warn!(
+                version,
+                "the installed Vitest version could not be read; matching test names with \" > \" (Vitest 5)"
+            );
+            " > "
+        }
+    }
+}
+
 /// How a framework joins the titles of a full test name when it matches
-/// `-t` (verified against Vitest 5: `"math > adds"`; Jest: `"math adds"`).
-fn name_separator(framework: TestFramework) -> &'static str {
+/// `-t`: Jest and Playwright with a space, Vitest by its installed version
+/// (see [`vitest_separator`]).
+fn name_separator(framework: TestFramework, cwd: &Path) -> &'static str {
     match framework {
-        TestFramework::Vitest => " > ",
+        TestFramework::Vitest => vitest_separator(installed_version(cwd, "vitest").as_deref()),
         TestFramework::Jest | TestFramework::Playwright => " ",
     }
 }
@@ -302,7 +339,7 @@ fn js_escape(text: &str) -> String {
     out
 }
 
-fn test_args(framework: TestFramework, scope: &TestScope) -> Vec<String> {
+fn test_args(framework: TestFramework, scope: &TestScope, cwd: &Path) -> Vec<String> {
     match framework {
         TestFramework::Vitest | TestFramework::Jest => {
             let mut args = Vec::new();
@@ -322,7 +359,7 @@ fn test_args(framework: TestFramework, scope: &TestScope) -> Vec<String> {
             if !scope.tests.is_empty() {
                 let names: Vec<Vec<String>> = scope.tests.iter().map(|t| t.name.clone()).collect();
                 args.push("-t".to_owned());
-                args.push(test_name_pattern(&names, name_separator(framework)));
+                args.push(test_name_pattern(&names, name_separator(framework, cwd)));
             }
             args
         }
@@ -387,6 +424,95 @@ mod tests {
         );
         write("app/package.json", "{}");
         dir
+    }
+
+    #[test]
+    fn the_vitest_separator_follows_the_installed_major_version() {
+        assert_eq!(vitest_separator(Some("3.2.7")), " ");
+        assert_eq!(vitest_separator(Some("4.1.12")), " ");
+        assert_eq!(vitest_separator(Some("5.1.1")), " > ");
+        assert_eq!(vitest_separator(Some("5.0.0-beta.3")), " > ");
+        assert_eq!(vitest_separator(Some("4.0.0-rc.1")), " ");
+        assert_eq!(vitest_separator(Some("10.0.0")), " > ");
+        // Unreadable: the behaviour of the newest version.
+        assert_eq!(vitest_separator(None), " > ");
+        assert_eq!(vitest_separator(Some("")), " > ");
+        assert_eq!(vitest_separator(Some("next")), " > ");
+    }
+
+    /// The `-t` pattern of a single-test run of `math > adds` in `cwd`.
+    fn single_test_pattern(root: &Path, cwd: &str) -> String {
+        let tools = Tools {
+            which: &which_all,
+            os: Os::Unix,
+        };
+        let mut c = config(RunKind::Test {
+            framework: TestFramework::Vitest,
+            scope: TestScope {
+                files: Vec::new(),
+                tests: vec![TestRef {
+                    file: "src/math.test.ts".into(),
+                    name: vec!["math".into(), "adds".into()],
+                    line: None,
+                }],
+            },
+        });
+        c.cwd = cwd.into();
+        let line = command_line(&c, root, None, &tools).unwrap();
+        let at = line.args.iter().position(|a| a == "-t").unwrap();
+        line.args[at + 1].clone()
+    }
+
+    #[test]
+    fn single_test_runs_use_the_separator_of_the_installed_vitest() {
+        let dir = project();
+        let vitest = dir.path().join("node_modules/vitest/package.json");
+        for (version, pattern) in [
+            ("3.2.7", r"^(?:math adds(?: .*)?)$"),
+            ("4.1.12", r"^(?:math adds(?: .*)?)$"),
+            ("5.1.1", r"^(?:math > adds(?: > .*)?)$"),
+        ] {
+            std::fs::write(
+                &vitest,
+                format!(r#"{{ "version": "{version}", "bin": {{ "vitest": "./vitest.mjs" }} }}"#),
+            )
+            .unwrap();
+            assert_eq!(single_test_pattern(dir.path(), ""), pattern, "{version}");
+        }
+        // No version in the file: the Vitest 5 form.
+        std::fs::write(&vitest, r#"{ "bin": { "vitest": "./vitest.mjs" } }"#).unwrap();
+        assert_eq!(
+            single_test_pattern(dir.path(), ""),
+            r"^(?:math > adds(?: > .*)?)$"
+        );
+    }
+
+    #[test]
+    fn the_nearest_vitest_decides_in_a_workspace() {
+        let dir = project();
+        let write = |rel: &str, text: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        // The root has Vitest 5; the package `app` has its own Vitest 3.
+        write(
+            "node_modules/vitest/package.json",
+            r#"{ "version": "5.1.1", "bin": { "vitest": "./vitest.mjs" } }"#,
+        );
+        write(
+            "app/node_modules/vitest/package.json",
+            r#"{ "version": "3.2.7", "bin": { "vitest": "./vitest.mjs" } }"#,
+        );
+        write("other/package.json", "{}");
+        assert_eq!(
+            single_test_pattern(dir.path(), "app"),
+            r"^(?:math adds(?: .*)?)$"
+        );
+        assert_eq!(
+            single_test_pattern(dir.path(), "other"),
+            r"^(?:math > adds(?: > .*)?)$"
+        );
     }
 
     #[test]
