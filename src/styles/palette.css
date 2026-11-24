@@ -1,0 +1,191 @@
+/* Palettes of the parts that have colors of their own: syntax highlighting,
+   the terminal's 16 colors, Git status and diff colors, selection variants.
+   The colors of the surfaces, text and states are the design tokens
+   (tokens.css); the old `--fr-*` names below are aliases of them, so the whole
+   interface follows the theme switch. Dark is the default, light follows the OS
+   unless `data-theme` forces one (the same selectors as tokens.css). Component
+   styles use these names and never a color of their own. */
+
+:root {
+  /* Aliases of the design tokens. */
+  --fr-bg: var(--ui-frame-bg);
+  --fr-surface: var(--ui-panel-bg);
+  --fr-surface-2: var(--ui-hover-bg);
+  --fr-border: var(--ui-border);
+  --fr-text: var(--ui-text);
+  --fr-text-muted: var(--ui-text-muted);
+  --fr-accent: var(--ui-accent);
+  --fr-link: var(--ui-link);
+  --fr-selection: var(--ui-selection-bg);
+  --fr-popup-bg: var(--ui-popup-bg);
+  --fr-popup-border: var(--ui-popup-border);
+  --fr-hover-bg: var(--ui-hover-bg);
+  --fr-danger: var(--ui-error);
+  --fr-warning: var(--ui-warning);
+  --fr-font-ui: var(--ui-font-ui);
+  --fr-font-code: var(--ui-font-code);
+  --fr-term-fg: var(--ui-text);
+  --fr-term-bg: var(--ui-panel-bg);
+  --fr-term-selection: var(--ui-selection-bg);
+}
+
+:root {
+  --fr-selection-inactive: #2b3247;
+  --fr-selection-match: #2b3247;
+  --fr-scrollbar: #4a4e57;
+  --fr-active-line: rgb(255 255 255 / 3.5%);
+  --fr-info: #6aa8f0;
+
+  --tok-keyword: #e07a9a;
+  --tok-string: #7fc8a9;
+  --tok-string-special: #5fd0d0;
+  --tok-escape: #f0a35e;
+  --tok-number: #e6a96b;
+  --tok-constant: #d89be0;
+  --tok-comment: #7a8394;
+  --tok-function: #7fb4ff;
+  --tok-type: #5fd0d0;
+  --tok-variable-builtin: #d89be0;
+  --tok-parameter: #c4b5fd;
+  --tok-property: #a9c1e0;
+  --tok-operator: #9aa3b2;
+  --tok-punctuation: #7e8697;
+  --tok-tag: #e07a9a;
+  --tok-attribute: #e6a96b;
+
+  --fr-term-cursor: #c9ccd3;
+  --fr-term-0: #3a3f4b;
+  --fr-term-1: #e06c75;
+  --fr-term-2: #8cc46e;
+  --fr-term-3: #e0b45a;
+  --fr-term-4: #5fa0f0;
+  --fr-term-5: #c98ae0;
+  --fr-term-6: #4cc2c2;
+  --fr-term-7: #c3c7cf;
+  --fr-term-8: #6b7280;
+  --fr-term-9: #f08a92;
+  --fr-term-10: #a6dc88;
+  --fr-term-11: #f2cc78;
+  --fr-term-12: #84b8f8;
+  --fr-term-13: #dca6ee;
+  --fr-term-14: #74d8d8;
+  --fr-term-15: #eef0f4;
+  --fr-git-modified: #6fa8f7;
+  --fr-git-added: #7fc77f;
+  --fr-git-deleted: #9aa0ab;
+  --fr-git-untracked: #e8836f;
+  --fr-git-ignored: #a8a47c;
+  --fr-git-conflicted: #f07a7a;
+  --fr-diff-added-bg: rgb(80 170 90 / 18%);
+  --fr-diff-deleted-bg: rgb(220 90 80 / 18%);
+  --fr-diff-word-added: rgb(80 170 90 / 42%);
+  --fr-diff-word-deleted: rgb(220 90 80 / 42%);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --fr-selection-inactive: #dfe5ee;
+    --fr-selection-match: #e4e9f1;
+    --fr-scrollbar: #c4c1b9;
+    --fr-active-line: rgb(0 0 0 / 3.5%);
+    --fr-info: #2862b0;
+
+    --tok-keyword: #b4235a;
+    --tok-string: #2f7d5b;
+    --tok-string-special: #00777d;
+    --tok-escape: #b45309;
+    --tok-number: #a35a00;
+    --tok-constant: #8a3fa0;
+    --tok-comment: #5f6675;
+    --tok-function: #1d5fbf;
+    --tok-type: #00777d;
+    --tok-variable-builtin: #8a3fa0;
+    --tok-parameter: #5b3fb0;
+    --tok-property: #345b88;
+    --tok-operator: #4b5563;
+    --tok-punctuation: #5f6672;
+    --tok-tag: #b4235a;
+    --tok-attribute: #a35a00;
+
+    --fr-term-cursor: #3a3f4b;
+    --fr-term-0: #1f2329;
+    --fr-term-1: #b3261e;
+    --fr-term-2: #2f7d32;
+    --fr-term-3: #8a5a00;
+    --fr-term-4: #1d5fbf;
+    --fr-term-5: #8a3fa0;
+    --fr-term-6: #00777d;
+    --fr-term-7: #c9c6bf;
+    --fr-term-8: #5d6470;
+    --fr-term-9: #d0453b;
+    --fr-term-10: #3c8f40;
+    --fr-term-11: #a06a00;
+    --fr-term-12: #2f74d0;
+    --fr-term-13: #a04fb8;
+    --fr-term-14: #008a91;
+    --fr-term-15: #8b8f97;
+    --fr-git-modified: #1d5fbf;
+    --fr-git-added: #2f7d32;
+    --fr-git-deleted: #5d6470;
+    --fr-git-untracked: #a6402b;
+    --fr-git-ignored: #6e6838;
+    --fr-git-conflicted: #b3261e;
+    --fr-diff-added-bg: rgb(60 150 70 / 16%);
+    --fr-diff-deleted-bg: rgb(200 60 50 / 14%);
+    --fr-diff-word-added: rgb(60 150 70 / 36%);
+    --fr-diff-word-deleted: rgb(200 60 50 / 32%);
+  }
+}
+
+:root[data-theme="light"] {
+  --fr-selection-inactive: #dfe5ee;
+  --fr-selection-match: #e4e9f1;
+  --fr-scrollbar: #c4c1b9;
+  --fr-active-line: rgb(0 0 0 / 3.5%);
+  --fr-info: #2862b0;
+
+  --tok-keyword: #b4235a;
+  --tok-string: #2f7d5b;
+  --tok-string-special: #00777d;
+  --tok-escape: #b45309;
+  --tok-number: #a35a00;
+  --tok-constant: #8a3fa0;
+  --tok-comment: #5f6675;
+  --tok-function: #1d5fbf;
+  --tok-type: #00777d;
+  --tok-variable-builtin: #8a3fa0;
+  --tok-parameter: #5b3fb0;
+  --tok-property: #345b88;
+  --tok-operator: #4b5563;
+  --tok-punctuation: #5f6672;
+  --tok-tag: #b4235a;
+  --tok-attribute: #a35a00;
+
+  --fr-term-cursor: #3a3f4b;
+  --fr-term-0: #1f2329;
+  --fr-term-1: #b3261e;
+  --fr-term-2: #2f7d32;
+  --fr-term-3: #8a5a00;
+  --fr-term-4: #1d5fbf;
+  --fr-term-5: #8a3fa0;
+  --fr-term-6: #00777d;
+  --fr-term-7: #c9c6bf;
+  --fr-term-8: #5d6470;
+  --fr-term-9: #d0453b;
+  --fr-term-10: #3c8f40;
+  --fr-term-11: #a06a00;
+  --fr-term-12: #2f74d0;
+  --fr-term-13: #a04fb8;
+  --fr-term-14: #008a91;
+  --fr-term-15: #8b8f97;
+  --fr-git-modified: #1d5fbf;
+  --fr-git-added: #2f7d32;
+  --fr-git-deleted: #5d6470;
+  --fr-git-untracked: #a6402b;
+  --fr-git-ignored: #6e6838;
+  --fr-git-conflicted: #b3261e;
+  --fr-diff-added-bg: rgb(60 150 70 / 16%);
+  --fr-diff-deleted-bg: rgb(200 60 50 / 14%);
+  --fr-diff-word-added: rgb(60 150 70 / 36%);
+  --fr-diff-word-deleted: rgb(200 60 50 / 32%);
+}

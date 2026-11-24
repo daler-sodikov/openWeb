@@ -28,6 +28,8 @@ function setup(options: Setup = {}) {
     }),
     run,
     toggleToolWindow: toggle,
+    theme: () => "system",
+    setTheme: () => undefined,
   };
   const bar = new MenuBar({
     host,

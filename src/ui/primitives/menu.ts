@@ -9,6 +9,11 @@ export interface MenuItem {
   separator?: boolean;
   /** A submenu; the item opens it with Right or a click. */
   submenu?: readonly MenuItem[];
+  /**
+   * Makes the item one choice of a group (a radio item); `true` marks the
+   * chosen one with a check. Items that leave it out are plain items.
+   */
+  checked?: boolean;
   onSelect?: () => void;
   testId?: string;
 }
@@ -63,12 +68,24 @@ export function menu(options: MenuOptions, root = true): HTMLElement {
     "aria-label": options.label,
   });
   const items: { item: MenuItem; element: HTMLElement }[] = [];
+  // A menu with choices keeps a column for the check, so labels line up.
+  const hasChoices = options.items.some((item) => item.checked !== undefined);
   for (const item of options.items) {
     if (item.separator) {
       node.append(create("div", "ui-menu-separator", { role: "separator" }));
       continue;
     }
-    const element = create("div", "ui-menu-item", { role: "menuitem", tabindex: "-1" });
+    const choice = item.checked !== undefined;
+    const element = create("div", "ui-menu-item", {
+      role: choice ? "menuitemradio" : "menuitem",
+      tabindex: "-1",
+    });
+    if (choice) element.setAttribute("aria-checked", String(item.checked));
+    if (hasChoices) {
+      const check = create("span", "ui-menu-check", { "aria-hidden": "true" });
+      check.textContent = item.checked ? "✓" : "";
+      element.append(check);
+    }
     const label = create("span", "ui-menu-label");
     renderLabel(label, item.label ?? "");
     element.append(label);

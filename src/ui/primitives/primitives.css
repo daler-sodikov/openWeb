@@ -344,6 +344,12 @@
 .ui-menu-label {
   flex: 1;
 }
+.ui-menu-check {
+  width: var(--ui-icon-size);
+  margin-right: calc(-1 * var(--ui-space-2));
+  color: var(--ui-accent);
+  text-align: center;
+}
 .ui-mnemonic {
   text-decoration: underline;
 }

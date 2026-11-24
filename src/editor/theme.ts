@@ -6,22 +6,15 @@ import type { autocompletion } from "@codemirror/autocomplete";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+import { onThemeChange, prefersDark as themeIsDark } from "../theme/theme";
 
-/** Whether the OS (and so the UI) uses the dark theme. */
-export function prefersDark(): boolean {
-  return darkQuery.matches;
-}
+/** Whether the UI uses the dark theme: the user's choice, or the OS when it is "system". */
+export const prefersDark = themeIsDark;
 
-/** Calls `listener` when the OS switches between light and dark. */
-export function onColorSchemeChange(listener: () => void): () => void {
-  darkQuery.addEventListener("change", listener);
-  return () => {
-    darkQuery.removeEventListener("change", listener);
-  };
-}
+/** Calls `listener` when the effective theme changes (the choice, or the OS under "system"). */
+export const onColorSchemeChange = onThemeChange;
 
-/** Holds the dark/light flag so it can follow the OS setting. */
+/** Holds the dark/light flag so it can follow the theme. */
 export const colorScheme = new Compartment();
 
 export function colorSchemeFlag(dark: boolean): Extension {
