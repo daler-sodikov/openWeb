@@ -938,12 +938,12 @@ mod cdp_backend {
     use tokio::sync::mpsc;
     use tokio_util::sync::CancellationToken;
 
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use tokio::sync::oneshot;
 
     use super::{BoxFuture, Connection, DebugBackend, DebugConnector, Evaluation};
 
-    use crate::breakpoints::{EngineHandle, Job, spawn_engine};
+    use crate::breakpoints::{EngineHandle, Job, Mapped, load_map, spawn_engine};
 
     /// How long setting one file's breakpoints may take.
     const SET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -953,6 +953,16 @@ mod cdp_backend {
     const DISABLE_TIMEOUT: Duration = Duration::from_millis(800);
     /// Events queued between the inspector and the session task.
     const QUEUE: usize = 256;
+    /// How long reading the source maps of one stop may take; past it the
+    /// stop shows the generated positions.
+    const MAP_TIMEOUT: Duration = Duration::from_secs(5);
+    /// Source map URLs kept per session: one per script, so a project with
+    /// thousands of modules cannot grow the table without bound.
+    const MAX_MAP_URLS: usize = 20_000;
+    /// A `data:` map URL longer than this is not kept (the map is in the URL).
+    const MAX_INLINE_URL: usize = 4 * 1024 * 1024;
+    /// Decoded maps kept; the table is emptied when it is full.
+    const MAX_LOADED_MAPS: usize = 32;
     /// The object group of evaluation results; released when the program runs.
     const GROUP: &str = "ferrule-stop";
     /// How long an expression may run before the debugger aborts it.
@@ -1247,6 +1257,7 @@ mod cdp_backend {
             .map_err(|_| DebugError::Backend("the session ended while attaching".into()))?;
         let cause = Arc::new(Mutex::new(Cause::Unknown));
         let scope_refs = Arc::new(Mutex::new(HashSet::new()));
+        let root_for_stops = root.clone();
         let engine = spawn_engine(client.clone(), root, tx.downgrade(), link);
         tokio::spawn(pump(
             inspector,
@@ -1254,6 +1265,7 @@ mod cdp_backend {
             cause.clone(),
             scope_refs.clone(),
             engine.clone(),
+            root_for_stops,
         ));
         client
             .send(cdp::RunIfWaitingForDebugger)
@@ -1270,9 +1282,11 @@ mod cdp_backend {
         cause: Arc<Mutex<Cause>>,
         scope_refs: Arc<Mutex<HashSet<String>>>,
         engine: EngineHandle,
+        root: PathBuf,
     ) {
         // Script id -> URL, for the file of a frame.
         let mut scripts: HashMap<String, String> = HashMap::new();
+        let mut maps = StopMaps::default();
         while let Some(event) = inspector.recv().await {
             if matches!(&event, CdpEvent::Closed { .. }) {
                 break;
@@ -1292,6 +1306,7 @@ mod cdp_backend {
             let session_event = match event.typed() {
                 Ok(Some(Event::ScriptParsed(script))) => {
                     scripts.insert(script.script_id.clone(), script.url.clone());
+                    maps.note(&script);
                     // Breakpoints and source maps are the engine's.
                     engine.send(Job::Script(Box::new(script)));
                     None
@@ -1305,7 +1320,11 @@ mod cdp_backend {
                         .lock()
                         .map(|mut c| std::mem::replace(&mut *c, Cause::Unknown))
                         .unwrap_or(Cause::Unknown);
-                    let info = pause_info(&paused, &scripts, taken);
+                    let frames_maps = tokio::select! {
+                        loaded = maps.for_stop(&paused, &scripts, &root) => loaded,
+                        () = tx.closed() => break,
+                    };
+                    let info = pause_info(&paused, &scripts, &frames_maps, taken, &root);
                     if let Ok(mut refs) = scope_refs.lock() {
                         refs.clear();
                         refs.extend(
@@ -1445,10 +1464,114 @@ mod cdp_backend {
         raw.map_or(0, |column| u32::try_from(column).unwrap_or(0))
     }
 
+    /// Each script's source map, by script id: what a stop is mapped with.
+    type FrameMaps = HashMap<String, Arc<Mapped>>;
+
+    /// The source maps of a session: the URL each script names, and the maps
+    /// read so far. A map is read when a stop first needs it.
+    #[derive(Default)]
+    struct StopMaps {
+        /// Script id -> `sourceMapURL`.
+        urls: HashMap<String, String>,
+        /// Script id -> its map; `None` for one that is no use, so it is not
+        /// read again at every stop.
+        loaded: HashMap<String, Option<Arc<Mapped>>>,
+    }
+
+    impl StopMaps {
+        fn note(&mut self, script: &cdp::ScriptParsed) {
+            let Some(url) = script.source_map_url.as_deref().filter(|u| !u.is_empty()) else {
+                return;
+            };
+            if self.urls.len() >= MAX_MAP_URLS || url.len() > MAX_INLINE_URL {
+                tracing::debug!(script = %script.url, "a source map URL is not kept");
+                return;
+            }
+            self.urls.insert(script.script_id.clone(), url.to_owned());
+        }
+
+        /// The maps for the frames of `paused`, reading those not read yet.
+        /// A map that cannot be read gives no entry: its frames keep the
+        /// generated position.
+        async fn for_stop(
+            &mut self,
+            paused: &cdp::Paused,
+            scripts: &HashMap<String, String>,
+            root: &Path,
+        ) -> FrameMaps {
+            let wanted: Vec<&str> = paused
+                .call_frames
+                .iter()
+                .map(|f| f.location.script_id.as_str())
+                .filter(|id| self.urls.contains_key(*id) && !self.loaded.contains_key(*id))
+                .collect();
+            let started = tokio::time::Instant::now();
+            for id in wanted {
+                if self.loaded.contains_key(id) {
+                    continue;
+                }
+                if self.loaded.len() >= MAX_LOADED_MAPS {
+                    self.loaded.clear();
+                }
+                let (Some(script_url), Some(map_url)) = (scripts.get(id), self.urls.get(id)) else {
+                    continue;
+                };
+                // The stop has a budget of its own, so a slow disk cannot
+                // hold it for long.
+                let left = MAP_TIMEOUT.saturating_sub(started.elapsed());
+                let read = tokio::time::timeout(left, load_map(root, script_url, map_url)).await;
+                let map = match read {
+                    Ok(map) => map.map(Arc::new),
+                    Err(_) => {
+                        tracing::warn!(script_url, "reading the source map took too long");
+                        // Not remembered: a later stop may do better.
+                        continue;
+                    }
+                };
+                self.loaded.insert(id.to_owned(), map);
+            }
+            paused
+                .call_frames
+                .iter()
+                .filter_map(|f| {
+                    let id = &f.location.script_id;
+                    let map = self.loaded.get(id)?.clone()?;
+                    Some((id.clone(), map))
+                })
+                .collect()
+        }
+    }
+
+    /// The original file, line and column for a generated position, or
+    /// `None` when the map has nothing for it. The file is absolute, so the
+    /// session turns it into a project path like any other frame's.
+    fn original_position(
+        mapped: &Mapped,
+        root: &Path,
+        line: u32,
+        column: u32,
+    ) -> Option<(String, u32, u32)> {
+        let original = mapped.map.original_for(line, column)?;
+        let (_, shown) = mapped
+            .sources
+            .iter()
+            .find(|(raw, _)| raw == original.source)?;
+        let absolute = if rd::paths::is_absolute(shown) {
+            shown.clone()
+        } else {
+            rd::paths::join_native(root, shown)
+                .to_string_lossy()
+                .into_owned()
+        };
+        Some((absolute, original.position.line, original.position.column))
+    }
+
     fn pause_info(
         paused: &cdp::Paused,
         scripts: &HashMap<String, String>,
+        maps: &FrameMaps,
         cause: Cause,
+        root: &Path,
     ) -> rd::PauseInfo {
         let reason = match paused.reason.as_str() {
             "Break on start" => rd::PauseReason::Entry,
@@ -1480,21 +1603,201 @@ mod cdp_backend {
                     .or_else(|| url.cloned())
                     .unwrap_or_else(|| format!("script {}", frame.location.script_id));
                 let is_library = path.starts_with("node:") || path.contains("/node_modules/");
+                let line = frame.location.line_number;
+                let column = column_of(frame.location.column_number);
+                let mut location = rd::Location {
+                    path_or_script: path,
+                    line,
+                    column,
+                    generated: None,
+                };
+                // Library frames stay as Node reports them.
+                if !is_library
+                    && let Some(mapped) = maps.get(&frame.location.script_id)
+                    && let Some((file, l, c)) = original_position(mapped, root, line, column)
+                {
+                    location = rd::Location {
+                        path_or_script: file,
+                        line: l,
+                        column: c,
+                        generated: Some(rd::Position { line, column }),
+                    };
+                }
                 rd::Frame {
                     id: frame.call_frame_id.clone(),
                     name: frame.function_name.clone(),
-                    location: rd::Location {
-                        path_or_script: path,
-                        line: frame.location.line_number,
-                        column: column_of(frame.location.column_number),
-                        generated: None,
-                    },
+                    location,
                     is_library,
                     scopes: frame.scope_chain.iter().filter_map(scope).collect(),
                 }
             })
             .collect();
         rd::PauseInfo::new(reason, frames)
+    }
+
+    #[cfg(test)]
+    mod stop_map_tests {
+        use super::*;
+
+        /// Generated line 3 is original line 1 of `src/math.ts`.
+        const MAP: &str = r#"{"version":3,"sources":["math.ts"],"mappings":";;;AACA"}"#;
+
+        fn script(id: &str, url: &str, map_url: Option<&str>) -> cdp::ScriptParsed {
+            serde_json::from_value(serde_json::json!({
+                "scriptId": id, "url": url, "startLine": 0, "startColumn": 0,
+                "endLine": 9, "endColumn": 0, "sourceMapURL": map_url,
+            }))
+            .unwrap_or_else(|e| panic!("script: {e}"))
+        }
+
+        fn paused(frames: &[(&str, u32)]) -> cdp::Paused {
+            let frames: Vec<_> = frames
+                .iter()
+                .enumerate()
+                .map(|(i, (script_id, line))| {
+                    serde_json::json!({
+                        "callFrameId": format!("f{i}"), "functionName": "f",
+                        "location": {"scriptId": script_id, "lineNumber": line, "columnNumber": 0},
+                        "scopeChain": [], "this": {"type": "undefined"},
+                    })
+                })
+                .collect();
+            serde_json::from_value(serde_json::json!({
+                "callFrames": frames, "reason": "other", "hitBreakpoints": ["b1"],
+            }))
+            .unwrap_or_else(|e| panic!("paused: {e}"))
+        }
+
+        /// The frames of a stop at `frames` (script id, line) as the session
+        /// would show them, for the given scripts.
+        async fn shown(
+            root: &Path,
+            scripts: &[cdp::ScriptParsed],
+            frames: &[(&str, u32)],
+        ) -> Vec<(String, u32, bool)> {
+            let urls = scripts
+                .iter()
+                .map(|s| (s.script_id.clone(), s.url.clone()))
+                .collect();
+            let mut maps = StopMaps::default();
+            for s in scripts {
+                maps.note(s);
+            }
+            let stop = paused(frames);
+            let loaded = maps.for_stop(&stop, &urls, root).await;
+            pause_info(&stop, &urls, &loaded, Cause::Unknown, root)
+                .frames
+                .into_iter()
+                .map(|f| {
+                    (
+                        f.location.path_or_script,
+                        f.location.line,
+                        f.location.generated.is_some(),
+                    )
+                })
+                .collect()
+        }
+
+        fn file_url(path: &Path) -> String {
+            rd::path_to_file_url(&path.to_string_lossy()).unwrap_or_else(|| panic!("no url"))
+        }
+
+        fn project() -> (tempfile::TempDir, PathBuf) {
+            let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("tempdir: {e}"));
+            let root = dir.path().join("app");
+            std::fs::create_dir_all(root.join("src")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            (dir, root)
+        }
+
+        #[tokio::test]
+        async fn an_inline_map_maps_the_stop_to_the_original_line() {
+            let (_keep, root) = project();
+            let url = file_url(&root.join("src/math.js"));
+            // MAP, base64 encoded.
+            let inline = "data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIm1hdGgudHMiXSwibWFwcGluZ3MiOiI7OztBQUNBIn0=".to_owned();
+            let got = shown(&root, &[script("1", &url, Some(&inline))], &[("1", 3)]).await;
+            let expected = root.join("src/math.ts");
+            assert_eq!(got, [(expected.to_string_lossy().into_owned(), 1, true)]);
+        }
+
+        #[tokio::test]
+        async fn a_map_file_next_to_the_script_maps_every_frame_of_the_stack() {
+            let (_keep, root) = project();
+            std::fs::write(root.join("src/math.js.map"), MAP).unwrap_or_else(|e| panic!("{e}"));
+            let math = file_url(&root.join("src/math.js"));
+            let plain = file_url(&root.join("src/plain.js"));
+            let got = shown(
+                &root,
+                &[
+                    script("1", &math, Some("math.js.map")),
+                    script("2", &plain, None),
+                ],
+                &[("1", 3), ("2", 7), ("1", 3)],
+            )
+            .await;
+            let ts = root.join("src/math.ts").to_string_lossy().into_owned();
+            assert_eq!(got[0], (ts.clone(), 1, true));
+            // No map: the position Node reported.
+            assert_eq!(
+                got[1],
+                (plain.trim_start_matches("file://").to_owned(), 7, false)
+            );
+            assert_eq!(got[2], (ts, 1, true));
+        }
+
+        #[tokio::test]
+        async fn a_missing_or_broken_map_keeps_the_generated_position() {
+            let (_keep, root) = project();
+            std::fs::write(root.join("src/bad.js.map"), "{not json")
+                .unwrap_or_else(|e| panic!("{e}"));
+            let missing = file_url(&root.join("src/missing.js"));
+            let bad = file_url(&root.join("src/bad.js"));
+            let got = shown(
+                &root,
+                &[
+                    script("1", &missing, Some("missing.js.map")),
+                    script("2", &bad, Some("bad.js.map")),
+                    script("3", &bad, Some("data:application/json;base64,!!!")),
+                    script("4", &bad, Some("https://example.com/x.map")),
+                ],
+                &[("1", 3), ("2", 3), ("3", 3), ("4", 3)],
+            )
+            .await;
+            assert!(
+                got.iter().all(|(_, line, mapped)| *line == 3 && !mapped),
+                "{got:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_library_frame_is_not_mapped() {
+            let (_keep, root) = project();
+            let lib = root.join("node_modules/pkg/index.js");
+            std::fs::create_dir_all(lib.parent().unwrap_or(&root))
+                .unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(lib.with_extension("js.map"), MAP).unwrap_or_else(|e| panic!("{e}"));
+            let got = shown(
+                &root,
+                &[script("1", &file_url(&lib), Some("index.js.map"))],
+                &[("1", 3)],
+            )
+            .await;
+            assert_eq!(got[0].1, 3);
+            assert!(!got[0].2);
+        }
+
+        #[test]
+        fn the_tables_stay_bounded() {
+            let mut maps = StopMaps::default();
+            for i in 0..MAX_MAP_URLS + 10 {
+                maps.note(&script(&i.to_string(), "file:///a.js", Some("a.js.map")));
+            }
+            assert_eq!(maps.urls.len(), MAX_MAP_URLS);
+            let huge = format!("data:{}", "x".repeat(MAX_INLINE_URL + 1));
+            let mut maps = StopMaps::default();
+            maps.note(&script("1", "file:///a.js", Some(&huge)));
+            assert!(maps.urls.is_empty());
+        }
     }
 
     #[cfg(test)]
@@ -1578,7 +1881,13 @@ mod cdp_backend {
                     .and_then(|l| l.column_number),
                 Some(-196)
             );
-            let info = pause_info(&paused, &script_urls(&parsed), Cause::Unknown);
+            let info = pause_info(
+                &paused,
+                &script_urls(&parsed),
+                &FrameMaps::new(),
+                Cause::Unknown,
+                Path::new(""),
+            );
             let lines: Vec<u32> = raw["callFrames"]
                 .as_array()
                 .unwrap_or_else(|| panic!("no frames"))
@@ -1614,7 +1923,13 @@ mod cdp_backend {
             });
             let paused: cdp::Paused =
                 serde_json::from_value(raw).unwrap_or_else(|e| panic!("paused: {e}"));
-            let info = pause_info(&paused, &script_urls(&parsed), Cause::Unknown);
+            let info = pause_info(
+                &paused,
+                &script_urls(&parsed),
+                &FrameMaps::new(),
+                Cause::Unknown,
+                Path::new(""),
+            );
             assert_eq!(info.frames[0].location.line, 0);
             assert_eq!(info.frames[0].location.column, 0);
             assert_eq!(column_of(None), 0);

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T24: stops are mapped back through source maps)
+
+- The execution line and the call stack of a paused debug session showed the
+  generated position: in Vitest's `src/math.ts` the editor marked line 4
+  instead of line 2 (`return a + b;`), and the same for a `.js` file compiled
+  from TypeScript. Each stop is now mapped through the script's source map
+  (inline `data:` URL or a `.map` file next to the script or in the project),
+  for the top frame and every frame of the stack. Frames with no map, a map
+  that is missing or broken, and library frames keep Node's position; a failing
+  map is logged and never ends the session.
+
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 
 - Running one test (gutter, test tree) or rerunning failed tests skipped every

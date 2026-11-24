@@ -720,15 +720,21 @@ Playwright test is clicked and starts nothing. Supporting it needs
 auto-attach to child processes (`NodeWorker` / `Target.setAutoAttach`).
 Evidence: ARCHITECTURE.md, 4.10.7.
 
-**Open item (found in M5b-10, from M5b-7): stops are not mapped through source
-maps.** A paused frame shows the position Node reports, which is the generated
-one. Breakpoints are set through source maps (original to generated), but the
-way back is missing. In a file that a transformer rewrites, such as Vitest's
-`src/math.ts` (the stop on `return a + b;`, line index 1, is reported at line
-index 3), the editor marks the wrong line, and the same holds for a `.js` file
-compiled from TypeScript. `DebugLocation.generated` is there for this. The
-decoder maps both ways (`run-debug`, `sourcemap.rs`); core would need each
-script's `sourceMapURL` from `Debugger.scriptParsed` and a map per script.
+**Closed (B-T24): stops are mapped back through source maps.** The execution
+line and every frame of the call stack show the original file and line (the
+generated position stays in `DebugLocation.generated`). Core keeps each
+script's `sourceMapURL` from `Debugger.scriptParsed` (bounded: 20,000 scripts,
+no `data:` URL over 4 MB), reads the map when a stop first needs it (5 s budget
+per stop, ends with the session, never over the network) and keeps at most 32
+decoded maps. A map that is missing, too large or broken is logged and its
+frames keep the generated position; library frames are never mapped. The
+mapped file goes through the same project-relative path rules as any other
+frame. Checked with real Node on the TypeScript fixture (`debug-app`) and with
+the real Vitest 5.1.1 e2e (`src/math.ts`, line index 1). Known limit: the
+call stack has no UI yet, so its original lines are checked in the core test
+only. A frame on the first line of a wrapped module reports a negative column,
+which is clamped to 0; a stop there maps only if the map has a segment at or
+before column 0 of that line.
 
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
