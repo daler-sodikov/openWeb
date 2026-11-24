@@ -19,7 +19,13 @@ function setup(options: Setup = {}) {
   const host: MenuHost = {
     shortcutFor: (action) => (action === "save" ? "Ctrl+S" : ""),
     toolWindowShortcut: () => "Alt+1",
-    state: () => ({ hasProject: true, hasEditor: true, editorReadOnly: false, ...options.state }),
+    state: () => ({
+      hasProject: true,
+      hasEditor: true,
+      editorReadOnly: false,
+      running: false,
+      ...options.state,
+    }),
     run,
     toggleToolWindow: toggle,
   };
@@ -211,6 +217,58 @@ describe("MenuBar", () => {
     expect(button("file").tabIndex).toBe(-1);
     key(button("edit"), "ArrowDown");
     expect(dropdown("edit")).not.toBeNull();
+  });
+
+  it("jumps to the first and the last menu with Home and End", () => {
+    const { button } = setup();
+    key(button("file"), "End");
+    expect(document.activeElement).toBe(button("help"));
+    expect(button("help").tabIndex).toBe(0);
+    expect(button("file").tabIndex).toBe(-1);
+    key(button("help"), "Home");
+    expect(document.activeElement).toBe(button("file"));
+    // While a menu is open they open the first and the last one.
+    key(button("file"), "ArrowDown");
+    key(button("file"), "End");
+    expect(dropdown("help")).not.toBeNull();
+    expect(dropdown("file")).toBeNull();
+    key(button("help"), "Home");
+    expect(dropdown("file")).not.toBeNull();
+  });
+
+  it("puts the keyboard on the bar with F10, at the button it was last on", () => {
+    const { button } = setup();
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    const event = key(document.body, "F10");
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button("file"));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    key(button("file"), "ArrowRight");
+    key(button("edit"), "Escape");
+    expect(document.activeElement).toBe(field);
+    key(document.body, "F10");
+    expect(document.activeElement).toBe(button("edit"));
+  });
+
+  it("ignores F10 on macOS, with a modifier, or while something else has the keyboard", () => {
+    for (const options of [{ mac: true }, { blocked: true }]) {
+      const { button } = setup(options);
+      expect(key(document.body, "F10").defaultPrevented).toBe(false);
+      expect(document.activeElement).not.toBe(button("file"));
+      reset();
+    }
+    const { button } = setup();
+    expect(key(document.body, "F10", { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(key(document.body, "F10", { altKey: true }).defaultPrevented).toBe(false);
+    expect(document.activeElement).not.toBe(button("file"));
+  });
+
+  it("does nothing on Escape in a closed bar that was not reached from elsewhere", () => {
+    const { button } = setup();
+    button("file").focus();
+    expect(key(button("file"), "Escape").defaultPrevented).toBe(false);
   });
 
   it("opens a menu by Alt+letter on Linux and Windows and swallows the key", () => {

@@ -265,6 +265,58 @@ test.describe("main menu", () => {
     await expect(page.getByTestId("tab")).toHaveCount(0);
   });
 
+  test("Alt+letter does not open a menu while a popup has the keyboard", async ({
+    page,
+    project,
+  }) => {
+    test.skip(isMac, "there are no Alt mnemonics on macOS");
+    await openApp(page, project);
+    await openFile(page, "src/App.tsx");
+    await editor(page).click();
+    await page.keyboard.press(keys.gotoFile);
+    await expect(page.getByTestId("popup-input")).toBeFocused();
+    await page.keyboard.press("Alt+e");
+    await expect(page.getByTestId("menu-dropdown-edit")).toHaveCount(0);
+    await expect(page.getByTestId("popup-input")).toBeFocused();
+    // Closed, the same key opens the menu again.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("popup-input")).toHaveCount(0);
+    await page.keyboard.press("Alt+e");
+    await expect(page.getByTestId("menu-dropdown-edit")).toBeVisible();
+  });
+
+  test("F10 puts the keyboard on the bar; Home and End jump; Escape goes back to the editor", async ({
+    page,
+    project,
+  }) => {
+    test.skip(isMac, "macOS has no F10 menu key");
+    await openApp(page, project);
+    await openFile(page, "src/App.tsx");
+    await editor(page).click();
+    await page.keyboard.press("F10");
+    await expect(page.getByTestId("menu-bar-file")).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("menu-bar-help")).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(page.getByTestId("menu-bar-file")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("menu-dropdown-file")).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("menu-dropdown-help")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("menu-dropdown-help")).toHaveCount(0);
+    await page.keyboard.press("F10");
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toBeFocused();
+  });
+
+  test("Run > Stop is disabled when nothing runs", async ({ page, project }) => {
+    await openApp(page, project);
+    await page.getByTestId("menu-bar-run").click();
+    await expect(page.getByTestId("menu-stopRun")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("menu-rerun")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
   test("switches menus when the mouse moves over another title while one is open", async ({
     page,
     project,

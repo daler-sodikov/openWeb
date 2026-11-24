@@ -16,7 +16,7 @@ function setup(extras: HTMLElement[] = []) {
   const host: TopBarHost = {
     shortcutFor: (action) => (action === "searchEverywhere" ? "Double Shift" : ""),
     toolWindowShortcut: () => "Alt+1",
-    state: () => ({ hasProject: true, hasEditor: true, editorReadOnly: false }),
+    state: () => ({ hasProject: true, hasEditor: true, editorReadOnly: false, running: false }),
     run: vi.fn<(action: KeyAction) => void>(),
     toggleToolWindow: vi.fn(),
     search,

@@ -29,6 +29,11 @@ All notable changes to this project are documented here. The format follows
   which is removed. On the right: line:col, encoding, indentation (from
   EditorConfig or detected) and the TypeScript server state, next to the
   existing language, saved or modified, problem counts and Git branch.
+- Keyboard (from review): Alt+letter no longer opens a menu while a popup or a
+  dialog is open; Home and End jump to the first and last menu; F10 (Linux and
+  Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
+  disabled while nothing runs. Tests written, not run (CI is frozen until
+  7 December 2026).
 - Not shown: the line separator. The backend normalizes it away when it opens a
   file and does not tell the view which one the file had, so a label would be a
   guess; it needs a field on the opened document from Rust first.

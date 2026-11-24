@@ -35,6 +35,7 @@ import { UsagesPopup } from "../popup/usages";
 import { GIT_ACTIONS, GitUi } from "../git/git-ui";
 import { IslandsLayout } from "../layout";
 import type { MenuState } from "../menu/model";
+import { overlayOpen } from "../menu/overlays";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
@@ -221,8 +222,9 @@ export class Workbench implements PaneHost, DocHost {
       host: topBarHost,
       mac: this.mac,
       extras: [this.runs.toolbar],
-      // A terminal or a run's output passes Alt+letter to the program.
-      keysBlocked: () => this.terminal.hasFocus() || this.runs.window.hasFocus(),
+      // A terminal or a run's output passes Alt+letter to the program, and a
+      // popup or a dialog owns the keys while it is open.
+      keysBlocked: () => this.terminal.hasFocus() || this.runs.window.hasFocus() || overlayOpen(),
     });
 
     this.statusServer.type = "button";
@@ -1026,6 +1028,7 @@ export class Workbench implements PaneHost, DocHost {
       hasProject: this.hasProject,
       hasEditor: pane !== null,
       editorReadOnly: pane?.doc.readOnly ?? false,
+      running: this.runs.window.runningId() !== null,
     };
   }
 

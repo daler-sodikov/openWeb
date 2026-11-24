@@ -77,8 +77,18 @@ const IMPLEMENTED: ReadonlySet<KeyAction> = new Set<KeyAction>([
   "restartTypeScriptServer",
 ]);
 
-const OPEN: MenuState = { hasProject: true, hasEditor: true, editorReadOnly: false };
-const NOTHING: MenuState = { hasProject: false, hasEditor: false, editorReadOnly: false };
+const OPEN: MenuState = {
+  hasProject: true,
+  hasEditor: true,
+  editorReadOnly: false,
+  running: true,
+};
+const NOTHING: MenuState = {
+  hasProject: false,
+  hasEditor: false,
+  editorReadOnly: false,
+  running: false,
+};
 
 function fakeHost(state: Partial<MenuState> = {}, shortcuts: Record<string, string> = {}) {
   const run = vi.fn<(action: KeyAction) => void>();
@@ -196,7 +206,7 @@ describe("isEnabled", () => {
   });
 
   it("disables editor actions without an open file but keeps project actions", () => {
-    const state: MenuState = { hasProject: true, hasEditor: false, editorReadOnly: false };
+    const state: MenuState = { ...OPEN, hasEditor: false };
     for (const action of [
       "save",
       "undo",
@@ -213,7 +223,7 @@ describe("isEnabled", () => {
   });
 
   it("disables actions that change text in a read-only file, not the ones that only read", () => {
-    const state: MenuState = { hasProject: true, hasEditor: true, editorReadOnly: true };
+    const state: MenuState = { ...OPEN, editorReadOnly: true };
     for (const action of ["save", "undo", "rename", "reformatCode", "optimizeImports"] as const) {
       expect(isEnabled(action, state), action).toBe(false);
     }
@@ -222,7 +232,18 @@ describe("isEnabled", () => {
     }
   });
 
-  it("enables every menu action when a project and a writable file are open", () => {
+  it("enables Stop only while something runs, and keeps Rerun and Run enabled", () => {
+    const idle: MenuState = { ...OPEN, running: false };
+    expect(isEnabled("stopRun", idle)).toBe(false);
+    expect(isEnabled("stopRun", OPEN)).toBe(true);
+    // Rerun with nothing to rerun starts the selected configuration.
+    expect(isEnabled("rerun", idle)).toBe(true);
+    expect(isEnabled("run", idle)).toBe(true);
+    // No project: nothing runs, so Stop is off whatever `running` says.
+    expect(isEnabled("stopRun", { ...NOTHING, running: true })).toBe(false);
+  });
+
+  it("enables every menu action when a project, a writable file and a run are open", () => {
     for (const action of menuActions()) expect(isEnabled(action, OPEN), action).toBe(true);
   });
 });

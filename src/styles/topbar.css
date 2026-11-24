@@ -11,7 +11,7 @@
 
 .topbar-brand {
   color: var(--ui-accent);
-  font-weight: 600;
+  font-weight: var(--ui-font-weight-strong);
   white-space: nowrap;
 }
 
@@ -50,7 +50,7 @@
   padding: 0 var(--ui-space-1);
   color: var(--ui-text);
   font-size: var(--ui-font-size-sm);
-  font-weight: 600;
+  font-weight: var(--ui-font-weight-strong);
   background: color-mix(in srgb, var(--badge) 30%, transparent);
   border: var(--ui-border-width) solid var(--badge);
   border-radius: var(--ui-radius-sm);

@@ -196,6 +196,8 @@ export interface MenuState {
   hasEditor: boolean;
   /** The active file is library code: view only. */
   editorReadOnly: boolean;
+  /** A run or test is running, so Stop has something to stop. */
+  running: boolean;
 }
 
 /** Runs without a project and without an editor. */
@@ -250,10 +252,18 @@ const CHANGES_TEXT: ReadonlySet<KeyAction> = new Set<KeyAction>([
   "reformatCode",
 ]);
 
-/** Whether the action can run in `state`; a disabled item is shown but never runs. */
+/**
+ * Whether the action can run in `state`; a disabled item is shown but never
+ * runs. This repeats the guards of `Workbench.runAction` (and of the editor's
+ * own actions) for the menu's sake: when an action gains or loses a
+ * precondition there, change the sets above too (ROADMAP: derive both from one
+ * table).
+ */
 export function isEnabled(action: KeyAction, state: MenuState): boolean {
   if (ALWAYS.has(action)) return true;
   if (!state.hasProject) return false;
+  // Rerun with nothing to rerun starts the selected configuration, so it stays enabled.
+  if (action === "stopRun") return state.running;
   if (!NEEDS_EDITOR.has(action)) return true;
   if (!state.hasEditor) return false;
   return !(CHANGES_TEXT.has(action) && state.editorReadOnly);

@@ -225,10 +225,22 @@ export class MenuBar {
         event.preventDefault();
         this.open(index);
         return;
+      case "Home":
+      case "End": {
+        event.preventDefault();
+        const edge = event.key === "Home" ? 0 : this.buttons.length - 1;
+        if (this.current) this.open(edge);
+        else this.focusButton(edge);
+        return;
+      }
       case "Escape":
         if (this.current) {
           event.preventDefault();
           this.close(true);
+        } else if (this.outside?.isConnected) {
+          // Leaving the bar (reached by F10 or Tab) goes back to the work.
+          event.preventDefault();
+          this.outside.focus();
         }
         return;
       default:
@@ -246,9 +258,34 @@ export class MenuBar {
     this.buttons[index]?.focus();
   }
 
-  /** Alt+letter opens the menu with that mnemonic (not on macOS). */
+  /** The bar button that is in the tab order (the one the bar was last at). */
+  private rovingIndex(): number {
+    return Math.max(
+      0,
+      this.buttons.findIndex((button) => button.tabIndex === 0),
+    );
+  }
+
+  /**
+   * F10 puts the keyboard on the bar (on Linux and Windows, where menus have
+   * it by habit; macOS has no such key), and Alt+letter opens the menu with
+   * that mnemonic (not on macOS either). Both stay out of the way while a
+   * terminal, a popup or a dialog has the keyboard.
+   */
   private readonly onWindowKey = (event: KeyboardEvent): void => {
     if (this.mac || event.defaultPrevented || this.keysBlocked()) return;
+    if (
+      event.key === "F10" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!this.current) this.focusButton(this.rovingIndex());
+      return;
+    }
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key.length !== 1) return;
     const letter = event.key.toLowerCase();
