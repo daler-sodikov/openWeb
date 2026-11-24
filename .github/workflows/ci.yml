@@ -45,6 +45,21 @@ jobs:
         with:
           clean: true
 
+      # The runner may not have rustup: install it once (without a toolchain;
+      # the next step installs the one rust-toolchain.toml pins). The lock keeps
+      # two jobs on the one machine from installing at the same time.
+      - name: Ensure rustup
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+            flock /tmp/rustup-install.lock bash -c '
+              [ -x "$HOME/.cargo/bin/rustup" ] ||
+                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs |
+                  sh -s -- -y --profile minimal --default-toolchain none'
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
@@ -132,6 +147,21 @@ jobs:
 
       # cargo-deny-action runs a Docker container, which the runner may not
       # have; the tool is installed directly instead (kept between jobs).
+      # The runner may not have rustup: install it once (without a toolchain;
+      # the next step installs the one rust-toolchain.toml pins). The lock keeps
+      # two jobs on the one machine from installing at the same time.
+      - name: Ensure rustup
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+            flock /tmp/rustup-install.lock bash -c '
+              [ -x "$HOME/.cargo/bin/rustup" ] ||
+                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs |
+                  sh -s -- -y --profile minimal --default-toolchain none'
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 

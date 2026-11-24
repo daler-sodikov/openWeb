@@ -1380,13 +1380,16 @@ The runner is not a clean VM, so the workflow does not assume one:
   step runs under `flock /tmp/ferrule-e2e.lock`: runner instances on one
   machine take turns. `xvfb-run -a` picks a free display.
 - **CI installs no system packages.** There is no apt step; the runner must
-  have these installed once, by hand: the packages `libwebkit2gtk-4.1-dev
-libappindicator3-dev librsvg2-dev patchelf xvfb`, Chromium's system
-  libraries (`bunx playwright install-deps chromium`), `rustup`, `curl`,
-  `git`, `unzip`, `flock` (util-linux) and a C toolchain
-  (`build-essential`). Node, Bun and the TypeScript language server are
-  installed by the jobs (no sudo needed), and `cargo-deny` is built by the job with `cargo install`. A runner missing a package fails the
-  job at the first step that needs it.
+  have these installed once, by hand: the packages
+  `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb`,
+  Chromium's system libraries (`bunx playwright install-deps chromium`),
+  `curl`, `git`, `unzip`, `flock` (util-linux) and a C toolchain
+  (`build-essential`, which `cargo install cargo-deny` needs for linking).
+  A runner missing a package fails the job at the first step that needs it.
+- **Installed by the jobs, no sudo:** Node, Bun and the TypeScript language
+  server, and `rustup` when it is missing (step `Ensure rustup`, under
+  `flock`, installed without a toolchain; `rustup toolchain install` then
+  reads `rust-toolchain.toml`).
 - `cargo-deny` is installed with `cargo install` (pinned to 0.22.0, kept
   between jobs) instead of `cargo-deny-action`, which needs Docker.
 

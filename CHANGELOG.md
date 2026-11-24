@@ -15,8 +15,8 @@ All notable changes to this project are documented here. The format follows
   e2e runs serialized with `flock`), and
   `cargo-deny` is installed directly instead of through a Docker action.
   CI no longer installs system packages: the apt step is removed, and the
-  runner must have the packages, `rustup` and Chromium's libraries installed
-  once (list in `docs/ARCHITECTURE.md`, "CI runners").
+  runner must have the packages and Chromium's libraries installed once
+  (`rustup` is installed by CI when missing) (list in `docs/ARCHITECTURE.md`, "CI runners").
 
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 
