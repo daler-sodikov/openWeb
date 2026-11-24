@@ -36,6 +36,24 @@ All notable changes to this project are documented here. The format follows
   the Problems window up and down and the gap right of the tree left and right;
   double-click a gap to reset it, and reopen the app to see the sizes kept.
 
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
+
 ### Added (M6-1: design tokens, fonts and shared primitives)
 
 - `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
