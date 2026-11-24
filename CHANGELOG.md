@@ -6,6 +6,99 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
+
+- The top bar (`src/topbar/`) shows the product name, the main menu, the open
+  project (a small badge with its initials in a color taken from its name, and
+  its name), the run toolbar and a Search Everywhere icon that names the real
+  shortcut. The old "Open Folder…" button is now File > Open Folder…. There is
+  no settings icon: no settings action exists yet, and a button that does
+  nothing is not shown.
+- The main menu (`src/menu/`): File, Edit, View, Navigate, Code, Refactor, Run,
+  Tools, Git, Window and Help, with submenus, separators, right-aligned
+  shortcuts and mnemonics (Alt+letter opens a menu on Linux and Windows; Left
+  and Right move between menus; hovering another title switches while one is
+  open). Every item runs a real action, and its shortcut text comes from the
+  keymap the backend serves, so a changed binding shows up in the menu. An item
+  whose action cannot run now (no folder, no open file, a read-only library
+  file) is disabled; actions that are not built yet (the Debug window, Extract
+  refactorings) have no item.
+- The status bar (`src/statusbar/`) now holds the breadcrumbs on the left
+  (project, folders, file, then the scopes around the caret; the scopes move the
+  caret, the path is text). They replace the separate bar under each editor,
+  which is removed. On the right: line:col, encoding, indentation (from
+  EditorConfig or detected) and the TypeScript server state, next to the
+  existing language, saved or modified, problem counts and Git branch.
+- Keyboard (from review): Alt+letter no longer opens a menu while a popup or a
+  dialog is open; Home and End jump to the first and last menu; F10 (Linux and
+  Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
+  disabled while nothing runs. Tests written, not run (CI is frozen until
+  7 December 2026).
+- Not shown: the line separator. The backend normalizes it away when it opens a
+  file and does not tell the view which one the file had, so a label would be a
+  guess; it needs a field on the opened document from Rust first.
+- Demo: run `bun tauri dev` and open a folder. You see the menu bar at the top;
+  press Alt+F (Linux and Windows) or click File and read each shortcut; open a
+  `.tsx` file, put the caret inside a component and read the path and scopes at
+  the bottom left, the position, UTF-8 and indentation on the right.
+
+### Added (M6-3: islands shell and resizable workspace)
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe buttons show icons (folder tree, alert, terminal,
+  check, branch, play) from the icon set of M6-2; their name is the label.
+  Alt+1 does nothing while a text field (a popup's search box, the run
+  chooser) has the keyboard.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits). Escape during a drag,
+  or a pointer the system cancels, puts the panel back to the size it had when
+  the drag began and stores nothing. A handle's reported value (`aria-valuenow`,
+  min and max) follows every drag, key press and reset, the editor groups' handle
+  included.
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights. The smallest window (640 x 400) and the narrowest editor group (160)
+  are written once in `layout.css`; a test compares the window minimum with
+  `src-tauri/tauri.conf.json`.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
+
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
+
 ### Security
 
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
