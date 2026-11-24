@@ -44,13 +44,16 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
-      # Not cached: restoring the .deb files was measured and did not help
-      # (the time goes into unpacking and configuring, not downloading).
+      # The installed files (not the .debs) are cached, so a warm run copies
+      # them back instead of downloading, unpacking and configuring. The cache
+      # key is the package list plus `version`; bump `version` to rebuild.
+      # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        run: |
-          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: "1"
 
       # Saved only for the long-lived branches; pull requests restore it.
       - uses: Swatinem/rust-cache@v2
@@ -117,13 +120,16 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
-      # Not cached: restoring the .deb files was measured and did not help
-      # (the time goes into unpacking and configuring, not downloading).
+      # The installed files (not the .debs) are cached, so a warm run copies
+      # them back instead of downloading, unpacking and configuring. The cache
+      # key is the package list plus `version`; bump `version` to rebuild.
+      # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        run: |
-          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: "1"
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -156,13 +162,16 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
-      # Not cached: restoring the .deb files was measured and did not help
-      # (the time goes into unpacking and configuring, not downloading).
+      # The installed files (not the .debs) are cached, so a warm run copies
+      # them back instead of downloading, unpacking and configuring. The cache
+      # key is the package list plus `version`; bump `version` to rebuild.
+      # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'
-        run: |
-          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
-          sudo apt-get install -y "${pkgs[@]}" || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: "1"
 
       - uses: Swatinem/rust-cache@v2
         with:
