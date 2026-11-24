@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-5: project tree and editor chrome)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- Project tree: a root row with the project name and its path (muted), chevron
+  icons, file-type and folder icons, indent guides, greyed ignored entries and
+  a "library root" label on `node_modules`. Still virtualized (rows are placed
+  by index; the root row is part of the same list).
+- Tabs (`src/tabs/`): file icon, a close button that shows on hover, a dot for
+  a modified document (the X replaces it on hover), a scrolling strip with an
+  "all tabs" menu when the tabs do not fit, and a split button with a real
+  icon. The test ids the end-to-end tests read (`tab`, `tab-close`,
+  `tab-dirty`, `split-right`) are unchanged.
+- Editor: fold chevrons in the gutter, a current-line highlight from the
+  tokens, indent guides, an inspection widget at the top right with the error
+  and warning counts of the language server, and diagnostic markers along the
+  scrollbar. Counting and placing only; the diagnostics are Rust's.
+- Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
+  Files, Find in Files, Find Action) with the real shortcuts from the keymap,
+  right-aligned; an action without a binding is not listed.
+- Unit tests for the tree model, the tab model, the chrome model and the hint
+  list; Playwright tests in `e2e/ui/chrome.spec.ts`.
+
 ### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
 
 - The top bar (`src/topbar/`) shows the product name, the main menu, the open
