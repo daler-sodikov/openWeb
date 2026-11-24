@@ -605,13 +605,20 @@ async fn drive(d: Drive) {
                         // Asks the file system for each frame's real path,
                         // so not on this task.
                         let (shown, root) = (kind.clone(), root.clone());
-                        kind = tokio::task::spawn_blocking(move || {
+                        let relative = tokio::task::spawn_blocking(move || {
                             let mut shown = shown;
                             project_relative(&mut shown, &root);
                             shown
                         })
-                        .await
-                        .unwrap_or(kind);
+                        .await;
+                        match relative {
+                            Ok(shown) => kind = shown,
+                            // The frames keep the absolute paths Node reported.
+                            Err(err) => tracing::warn!(
+                                ?err,
+                                "could not show the stop's files by project path"
+                            ),
+                        }
                     }
                     if let (
                         ipc::DebugEventKind::Paused { watches, .. },
