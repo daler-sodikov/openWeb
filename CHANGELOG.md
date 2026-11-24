@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (B-T27: Linux CI jobs on the self-hosted runner)
+
+- `Check (ubuntu-24.04)` and `cargo-deny` run on a self-hosted runner with the
+  labels `self-hosted` and `linux`; macOS and Windows stay GitHub-hosted, and
+  the job names are unchanged. With no such runner online the Linux jobs stay
+  queued. The workflow no longer assumes a clean machine (clean checkout,
+  apt only for missing packages, e2e runs serialized with `flock`), and
+  `cargo-deny` is installed directly instead of through a Docker action.
+  Runner requirements are in `docs/ARCHITECTURE.md` ("CI runners").
+
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 
 - Running one test (gutter, test tree) or rerunning failed tests skipped every

@@ -18,22 +18,45 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
+# Linux jobs run on the self-hosted runner (labels `self-hosted` and `linux`,
+# see "CI" in docs/ARCHITECTURE.md for what it needs). Do not do this if the
+# repository becomes public: a pull request from a fork could run its own code
+# on that machine. If no such runner is online, the Linux jobs stay queued and
+# never fail. macOS and Windows stay on GitHub-hosted runners.
 jobs:
   check:
     name: Check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: ubuntu-24.04
+            runner: '["self-hosted", "linux"]'
+          - os: macos-latest
+            runner: '["macos-latest"]'
+          - os: windows-latest
+            runner: '["windows-latest"]'
+    runs-on: ${{ fromJSON(matrix.runner) }}
     steps:
+      # `clean` (the default, spelled out because the runner is not a fresh
+      # VM) removes leftovers of an earlier job: untracked and ignored files
+      # such as target/ and node_modules/.
       - uses: actions/checkout@v7
+        with:
+          clean: true
 
+      # The packages are installed once on the runner. This step only installs
+      # what is missing, so a prepared runner does not need sudo or the network.
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          pkgs=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb)
+          missing=()
+          for p in "${pkgs[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y "${missing[@]}"
+          fi
 
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -92,12 +115,21 @@ jobs:
       - name: Vitest
         run: bun run test
 
+      # Chromium's system libraries are installed once on the Linux runner
+      # (`bunx playwright install-deps chromium`), so no sudo here.
       - name: Install Playwright Chromium
+        if: runner.os != 'Linux'
         run: bunx playwright install --with-deps chromium
 
+      - name: Install Playwright Chromium (Linux)
+        if: runner.os == 'Linux'
+        run: bunx playwright install chromium
+
+      # The e2e ports (1430, 1431) and data directory are fixed, so two runner
+      # instances on one machine take turns; `xvfb-run -a` picks a free display.
       - name: Playwright end-to-end (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a bunx playwright test
+        run: flock /tmp/ferrule-e2e.lock xvfb-run -a bunx playwright test
 
       - name: Playwright end-to-end
         if: runner.os != 'Linux'
@@ -105,9 +137,22 @@ jobs:
 
   deny:
     name: cargo-deny
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux]
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check
+          clean: true
+
+      # cargo-deny-action runs a Docker container, which the runner may not
+      # have; the tool is installed directly instead (kept between jobs).
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install cargo-deny
+        run: |
+          if [ "$(cargo deny --version 2>/dev/null)" != "cargo-deny 0.22.0" ]; then
+            cargo install cargo-deny --version 0.22.0 --locked
+          fi
+
+      - name: cargo deny check
+        run: cargo deny check

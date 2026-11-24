@@ -1361,6 +1361,34 @@ Decision: **B + E.**
 Playwright runs under Bun today (`bunx playwright test`). If that breaks,
 only that CI step moves to Node and this section records why.
 
+### CI runners (`.github/workflows/ci.yml`)
+
+The Linux jobs (`Check (ubuntu-24.04)` and `cargo-deny`) run on a
+self-hosted runner with the labels `self-hosted` and `linux`; the macOS and
+Windows jobs stay on GitHub-hosted runners. The job names did not change. The
+GitHub-hosted Ubuntu runners were too slow (the apt downloads ran at about
+1 MB a minute). **If no runner with those labels is online, the Linux jobs
+stay queued and never fail.** Use a self-hosted runner only while the
+repository is private: on a public repository a fork's pull request could
+run its own code on that machine.
+
+The runner is not a clean VM, so the workflow does not assume one:
+
+- `actions/checkout` runs with `clean: true`, which removes untracked and
+  ignored files (`target/`, `node_modules/`) left by an earlier job.
+- The e2e ports (1430, 1431) and data directory are fixed, so the Playwright
+  step runs under `flock /tmp/ferrule-e2e.lock`: runner instances on one
+  machine take turns. `xvfb-run -a` picks a free display.
+- Installed once on the runner, because the jobs do not rely on sudo: the
+  packages `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+xvfb`, Chromium's system libraries (`bunx playwright install-deps
+chromium`), `rustup`, `curl`, `git`, `unzip`, `flock` (util-linux) and a C
+  toolchain (`build-essential`). Node, Bun and the TypeScript language server
+  are installed by the jobs. The apt step installs only missing packages and
+  needs passwordless sudo only then.
+- `cargo-deny` is installed with `cargo install` (pinned to 0.22.0, kept
+  between jobs) instead of `cargo-deny-action`, which needs Docker.
+
 ## 8. Milestone roadmap
 
 Detailed task lists live in [ROADMAP.md](ROADMAP.md).
