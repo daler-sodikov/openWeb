@@ -408,11 +408,11 @@ test("the console evaluates and shows results and errors", async ({ page, projec
   await expect(lines.nth(3)).toHaveClass(/debug-error/);
 
   // Not paused (the scripted program ran to its end): it says so.
-  await page.keyboard.press("F9");
+  await page.keyboard.press(keys.resume);
   await expect.poll(() => stoppedOn(page)).toBe("const fourth = 4;");
-  await page.keyboard.press("F9");
+  await page.keyboard.press(keys.resume);
   await expect.poll(() => stoppedOn(page)).toBe("console.log(first + second + fourth);");
-  await page.keyboard.press("F9");
+  await page.keyboard.press(keys.resume);
   await expect(win.getByTestId("debug-status")).toHaveText("No session");
   await input.fill("1");
   await input.press("Enter");
