@@ -76,6 +76,8 @@ class DebugMarker extends GutterMarker {
     el.textContent = "🐞";
     const name = this.block.name[this.block.name.length - 1] ?? "";
     el.title = `Debug '${name}'`;
+    el.setAttribute("aria-label", `Debug ${name}`);
+    el.setAttribute("role", "button");
     return el;
   }
 }

@@ -741,6 +741,23 @@ cap is first come, first kept (scripts parsed later are not mapped); a slow
 map can delay a stop by up to 5 s (the budget of one stop); a stop with more
 than 32 user scripts maps the 32 innermost.
 
+**Open items from the review of B-T12 (small, none blocks it).**
+
+- Re-check Vitest 3 and 4 for the debug flags now that B-T22 fixed `-t`;
+  until then they are refused (ARCHITECTURE.md, 4.10.7).
+- `project_relative` clones each `Paused` event and canonicalizes every frame
+  on every stop; a per-session cache of `absolute path -> relative` would make
+  stepping cheaper.
+- The debug icon is the emoji 🐞: replace it with the Lucide `bug` icon when
+  the icon system (M6-2) is merged; the button now has an aria-label.
+- What a second click on the debug icon does while a start is still in flight
+  was not checked; it needs a test and a clear error, not a second inspector.
+- The port is picked, released and bound later by the tool; for Vitest the
+  window is wider than for Node. A retry or a log line when the attach fails
+  would make it diagnosable.
+- One command test asserts `args[1] == "run"`; prefer a `contains` check.
+- Jest is covered at command level only; a gated real-Jest test would close it.
+
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
 "Start M5b"). Work continues on the `m5a` branch until CI on `main` is

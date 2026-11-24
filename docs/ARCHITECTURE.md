@@ -1217,12 +1217,15 @@ No debugger logic in TypeScript: the view sends commands and draws events.
     under test ever stopped. `--pool=threads` with Node's flag failed the
     run ("no tests", exit 1). Vitest starts one worker per file, so a second
     file would find the port taken and run undebugged: Ferrule debugs one
-    test file at a time. Vitest 3.2.7 and 4.1.12 also accept the flag, but
-    their `-t` pattern does not match Ferrule's `" > "` names and every test
-    is skipped, so nothing runs: Ferrule refuses Vitest older than 5.
+    test file at a time. Vitest 3.2.7 and 4.1.12 also accept the flag. Their
+    `-t` pattern used to skip every test (they join names with a space, not
+    `" > "`); that is fixed (B-T22, the separator is chosen by the installed
+    major), but the debug flags were only checked on Vitest 5, so Ferrule
+    still refuses Vitest older than 5 (re-checking 3 and 4 is an open item in
+    ROADMAP.md).
   - **Jest 30.5.2 and 29.7.0: Node's `--inspect-brk=127.0.0.1:<port>` and
-    `--runInBand`.** `node jest.js --runTestsByPath jest/math.test.cjs -t
-"math adds" --runInBand` stopped in the test body and in `add`, in both
+    `--runInBand`.** `node --inspect-brk=127.0.0.1:<port> jest.js
+--runTestsByPath jest/math.test.cjs -t "math adds" --runInBand` stopped in the test body and in `add`, in both
     versions (Jest 29 checked with breakpoints by URL in both files, Jest 30
     with `debugger;`). Jest also runs a single file in the main process
     without the flag; `--runInBand` is what makes that true for every case.
@@ -1231,8 +1234,16 @@ No debugger logic in TypeScript: the view sends commands and draws events.
     without `--workers=1`, the runner process loads the spec only to list
     the tests; the test body runs in a worker that inherits `--inspect-brk`
     and fails with "address already in use". A breakpoint in the test body
-    never hit. `--debug` opens the Playwright Inspector window, which is not
-    a Node debugger. Ferrule says so and starts nothing.
+    never hit (command: Node's `--inspect-brk=127.0.0.1:<port>` before the
+    Playwright CLI script, `test e2e/math.spec.ts`, with and without
+    `--workers=1`). `--debug` opens the Playwright Inspector window, which is
+    not a Node debugger. Ferrule says so and starts nothing.
+  - **How far this evidence goes.** The commands are as run; the results
+    (stop counts, the "no tests" and "address already in use" messages) are
+    what was observed and are summarized here, not kept as logs. Only Vitest
+    is also covered through the gutter (the `FERRULE_E2E_REAL_RUNS=1` e2e
+    test); **Jest is verified at command level only**, and Playwright by the
+    command above.
   - **Refused before anything starts:** Playwright, an npm script, no test
     file or more than one, a Vitest older than 5 or Jest older than 29, and
     a version that cannot be read from `node_modules`. The message names the
