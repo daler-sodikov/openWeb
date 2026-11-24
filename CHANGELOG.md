@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-4b: line separator in the status bar)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- `OpenedDocument` has a `lineSeparator` (`lf`, `crLf`, `cr`, a new `LineSeparator`
+  enum in `ferrule-ipc`; the TypeScript type is generated, not hand-written).
+  Rust decides it: `crLf` if the file has strictly more `\r\n` than lone `\n`,
+  otherwise `lf` (a tie is `lf`), the same rule a save writes back with. A lone
+  `\r` is converted by the buffer, so `cr` is not produced yet.
+- The status bar shows it between line:col and the encoding (`LF`, `CRLF`) and
+  hides it with no file open.
+- Core test: LF, CRLF, two mixed files, a tie, no line break, lone `\r`, and the
+  separator after a save with `end_of_line = lf`. Playwright test:
+  `e2e/ui/line-separator.spec.ts`.
+
 ### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
 
 - The top bar (`src/topbar/`) shows the product name, the main menu, the open

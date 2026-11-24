@@ -6,10 +6,11 @@
 // encoding and indentation items.
 import "../styles/statusbar.css";
 
+import type { LineSeparator } from "../ipc/bindings";
 import { statusBarItem } from "../ui/primitives";
 import { create } from "../ui/primitives/dom";
 import { renderBreadcrumbs, type BreadcrumbModel, type Scope } from "./breadcrumbs";
-import { ENCODING_LABEL, indentLabel } from "./format";
+import { ENCODING_LABEL, indentLabel, lineSeparatorLabel } from "./format";
 
 /** The items someone else updates. */
 export interface StatusBarParts {
@@ -35,11 +36,18 @@ export interface StatusBarParts {
 export interface FileFacts {
   indentUnit: string;
   tabWidth: number;
+  /** From Rust, with the opened document. */
+  lineSeparator: LineSeparator;
 }
 
 export class StatusBar {
   readonly element = create("footer", "statusbar", { "data-testid": "status-bar" });
   private readonly crumbs = create("div", "status-crumbs", { "data-testid": "breadcrumbs" });
+  private readonly separator = statusBarItem({
+    text: "",
+    title: "Line separator",
+    testId: "status-line-separator",
+  });
   private readonly encoding = statusBarItem({
     text: "",
     title: "File encoding",
@@ -58,6 +66,7 @@ export class StatusBar {
       parts.language,
       parts.state,
       parts.position,
+      this.separator.element,
       this.encoding.element,
       this.indent.element,
       parts.server,
@@ -71,11 +80,15 @@ export class StatusBar {
     renderBreadcrumbs(this.crumbs, model, onScope);
   }
 
-  /** Shows the encoding and indentation of the active file (null: no file, items hidden). */
+  /** Shows the line separator, encoding and indentation of the active file (null: no file, items hidden). */
   setFile(file: FileFacts | null): void {
+    this.separator.element.hidden = file === null;
     this.encoding.element.hidden = file === null;
     this.indent.element.hidden = file === null;
     if (!file) return;
+    const separator = lineSeparatorLabel(file.lineSeparator);
+    this.separator.setText(separator.text);
+    this.separator.element.title = separator.title;
     this.encoding.setText(ENCODING_LABEL);
     const label = indentLabel(file.indentUnit, file.tabWidth);
     this.indent.setText(label.text);

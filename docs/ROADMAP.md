@@ -1060,6 +1060,25 @@ Small, none blocks M6. The dead legacy CSS is MUD-T06.
   has no teardown (it lives as long as the window). Call them when it gets one.
 - Alt alone (press and release) does not focus the menu bar; F10 does.
 
+### M6-4b: line separator in the status bar (MUD-T08)
+
+Done: `OpenedDocument.lineSeparator` (`lf`, `crLf`, `cr`) comes from the
+buffer's line ending, and the status bar shows it between line:col and the
+encoding. Tests written, not run (CI frozen until 2026-12-07).
+
+Open, small:
+
+- **`cr` is never produced.** The buffer converts a lone `\r` and writes the
+  detected `\n` or `\r\n` back, so a file of lone `\r` shows `LF`, which is what
+  a save writes. Showing `CR` needs the buffer (`crates/buffer`) to keep it.
+- **The item shows the separator as it was when the document opened.** An
+  EditorConfig `end_of_line` takes effect on save and an external reload can
+  change the file's style; neither refreshes the item until the file is
+  opened again. The fix is to return the separator with the save result and
+  the reload update.
+- A click on the item (to change the separator) is not offered: nothing in
+  Rust converts a document's separator yet.
+
 ## After M5 (feature scope phases 3 and 4)
 
 - HTTP client (`.http` files), npm dependency panel, local history, TODO,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ENCODING_LABEL, indentLabel } from "./format";
+import { ENCODING_LABEL, indentLabel, lineSeparatorLabel } from "./format";
 
 describe("indentLabel", () => {
   it("counts spaces", () => {
@@ -27,5 +27,19 @@ describe("indentLabel", () => {
 describe("ENCODING_LABEL", () => {
   it("is UTF-8, the only encoding a file can have once it is open", () => {
     expect(ENCODING_LABEL).toBe("UTF-8");
+  });
+});
+
+describe("lineSeparatorLabel", () => {
+  it("names each separator Rust can report", () => {
+    expect(lineSeparatorLabel("lf")).toEqual({
+      text: "LF",
+      title: "Line separator: LF (Unix and macOS)",
+    });
+    expect(lineSeparatorLabel("crLf")).toEqual({
+      text: "CRLF",
+      title: "Line separator: CRLF (Windows)",
+    });
+    expect(lineSeparatorLabel("cr").text).toBe("CR");
   });
 });
