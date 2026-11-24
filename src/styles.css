@@ -1,5 +1,19 @@
 /* Ferrule base styles. Colors come from the design tokens (styles/tokens.css) and
    the palettes (styles/palette.css); this file has none of its own. */
+
+/* Component sizes (named, so no rule carries a bare pixel value). */
+:root {
+  --sz-popup-width: 720px;
+  --sz-popup-goto-line-width: 360px;
+  --sz-popup-recent-files-width: 520px;
+  --sz-popup-footer-min-height: 22px;
+  --sz-find-toggle-min-width: 28px;
+  --sz-vlist-min-height: 120px;
+  --sz-se-kind-width: 16px;
+  /* A box-shadow wider than any autofilled field repaints it in the panel color. */
+  --sz-autofill-cover: 100px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -208,50 +222,50 @@ button {
 .popup-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--ui-z-popup);
   display: flex;
   justify-content: center;
   align-items: flex-start;
   padding-top: 12vh;
-  background: rgb(0 0 0 / 25%);
+  background: color-mix(in srgb, var(--ui-backdrop) 50%, transparent);
 }
 
 .popup {
   display: flex;
   flex-direction: column;
-  width: min(720px, 90vw);
+  width: min(var(--sz-popup-width), 90vw);
   max-height: 70vh;
-  border: 1px solid var(--fr-border);
-  border-radius: 6px;
-  background: var(--fr-surface);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 40%);
+  border: 1px solid var(--ui-popup-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-popup-bg);
+  box-shadow: var(--ui-shadow-lg);
   overflow: hidden;
 }
 
 .popup.goto-line {
-  width: min(360px, 90vw);
+  width: min(var(--sz-popup-goto-line-width), 90vw);
 }
 
 .popup.recent-files {
-  width: min(520px, 90vw);
+  width: min(var(--sz-popup-recent-files-width), 90vw);
 }
 
 .popup-title {
-  padding: 8px 12px 4px;
+  padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-1);
   color: var(--fr-text-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-sm);
 }
 
 .popup-tabs {
   display: flex;
-  gap: 2px;
-  padding: 6px 8px 0;
+  gap: calc(var(--ui-space-1) * 0.5);
+  padding: calc(var(--ui-space-1) * 1.5) var(--ui-space-2) 0;
 }
 
 .popup-tab {
-  padding: 3px 10px;
+  padding: var(--ui-space-1) calc(var(--ui-space-1) * 2.5);
   border: none;
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--ui-radius-sm) var(--ui-radius-sm) 0 0;
   background: none;
   color: var(--fr-text-muted);
   cursor: pointer;
@@ -259,15 +273,15 @@ button {
 
 .popup-tab[aria-pressed="true"] {
   color: var(--fr-text);
-  box-shadow: inset 0 -2px 0 var(--fr-accent);
+  box-shadow: inset 0 calc(-1 * var(--ui-accent-underline)) 0 var(--ui-accent);
 }
 
 .popup-input {
   flex: 1;
-  margin: 6px 8px;
-  padding: 6px 8px;
+  margin: calc(var(--ui-space-1) * 1.5) var(--ui-space-2);
+  padding: calc(var(--ui-space-1) * 1.5) var(--ui-space-2);
   border: 1px solid var(--fr-border);
-  border-radius: 4px;
+  border-radius: var(--ui-radius-sm);
   background: var(--fr-bg);
   color: var(--fr-text);
   font: inherit;
@@ -279,24 +293,24 @@ button {
 }
 
 .popup-footer {
-  min-height: 22px;
-  padding: 3px 12px 6px;
+  min-height: var(--sz-popup-footer-min-height);
+  padding: var(--ui-space-1) var(--ui-space-3) calc(var(--ui-space-1) * 1.5);
   color: var(--fr-text-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-sm);
 }
 
 .find-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding-right: 8px;
+  gap: var(--ui-space-1);
+  padding-right: var(--ui-space-2);
 }
 
 .find-toggle {
-  min-width: 28px;
-  padding: 3px 6px;
+  min-width: var(--sz-find-toggle-min-width);
+  padding: var(--ui-space-1) calc(var(--ui-space-1) * 1.5);
   border: 1px solid var(--fr-border);
-  border-radius: 4px;
+  border-radius: var(--ui-radius-sm);
   background: var(--fr-bg);
   color: var(--fr-text-muted);
   font-family: var(--fr-font-code);
@@ -312,7 +326,7 @@ button {
 .vlist {
   position: relative;
   flex: 1;
-  min-height: 120px;
+  min-height: var(--sz-vlist-min-height);
   max-height: 50vh;
   overflow: auto;
   border-top: 1px solid var(--fr-border);
@@ -328,8 +342,8 @@ button {
   right: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--ui-space-2);
+  padding: 0 var(--ui-space-3);
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
@@ -357,7 +371,7 @@ button {
 }
 
 .se-kind {
-  width: 16px;
+  width: var(--sz-se-kind-width);
   flex: none;
   color: var(--fr-text-muted);
   text-align: center;
@@ -372,9 +386,9 @@ button {
 .se-detail,
 .find-location {
   margin-left: auto;
-  padding-left: 12px;
+  padding-left: var(--ui-space-3);
   color: var(--fr-text-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-sm);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -459,11 +473,11 @@ button {
 }
 
 .editor-group.focused .tab.active {
-  box-shadow: inset 0 -2px 0 var(--fr-accent);
+  box-shadow: inset 0 calc(-1 * var(--ui-accent-underline)) 0 var(--ui-accent);
 }
 
 .editor-group:not(.focused) .tab.active {
-  box-shadow: inset 0 -2px 0 var(--fr-text-muted);
+  box-shadow: inset 0 calc(-1 * var(--ui-accent-underline)) 0 var(--ui-text-muted);
 }
 
 /* Folding and brackets */
@@ -547,7 +561,7 @@ button {
   border: 1px solid var(--fr-border);
   border-radius: 6px;
   background: var(--fr-surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 30%);
+  box-shadow: var(--ui-shadow-md);
 }
 .insight {
   max-width: min(640px, 70vw);
@@ -759,7 +773,7 @@ button {
 /* Browser autofill must not paint light fields in the dark theme. */
 input:-webkit-autofill {
   -webkit-text-fill-color: var(--fr-text);
-  box-shadow: 0 0 0 100px var(--fr-surface) inset;
+  box-shadow: 0 0 0 var(--sz-autofill-cover) var(--fr-surface) inset;
   caret-color: var(--fr-text);
 }
 
