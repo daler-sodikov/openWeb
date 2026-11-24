@@ -26,10 +26,68 @@ function div(className: string, testId?: string): HTMLElement {
 /** The observer of each bar's strip, so a rebuild stops watching the old one. */
 const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
-/** Rebuilds `bar` from `options`; the active tab is scrolled into view. */
+/** What a bar showed the last time, so a rebuild keeps the scroll and the focus. */
+interface Shown {
+  scrollLeft: number;
+  activePath: string | null;
+  count: number;
+}
+const shown = new WeakMap<HTMLElement, Shown>();
+
+/** The path of the tab inside `bar` that has the keyboard, if any. */
+function focusedTabPath(bar: HTMLElement): string | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !bar.contains(active)) return null;
+  return active.closest<HTMLElement>(".ui-tab")?.dataset.path ?? null;
+}
+
+/**
+ * Left and Right move the keyboard between the tabs (wrapping), Home and End
+ * go to the first and the last; Enter and Space open the tab (the tab
+ * primitive does that). The tabs are not opened by moving, so a screen reader
+ * user can read through them.
+ */
+function moveBetweenTabs(event: KeyboardEvent, strip: HTMLElement): void {
+  const tabs = [...strip.querySelectorAll<HTMLElement>(".ui-tab")];
+  const at = tabs.findIndex((node) => node === event.target);
+  if (at < 0 || tabs.length === 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowRight":
+      next = (at + 1) % tabs.length;
+      break;
+    case "ArrowLeft":
+      next = (at - 1 + tabs.length) % tabs.length;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = tabs.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  tabs[next]?.focus();
+}
+
+/**
+ * Rebuilds `bar` from `options`. The scroll position and the tab that has
+ * the keyboard are kept; the active tab is scrolled into view only when it
+ * changed or a tab was added.
+ */
 export function renderTabBar(bar: HTMLElement, options: TabBarOptions): void {
   const strip = div("tab-strip", "tab-strip");
-  strip.setAttribute("role", "presentation");
+  // The tablist is the strip: the buttons next to it are not tabs.
+  bar.removeAttribute("role");
+  strip.setAttribute("role", "tablist");
+  strip.setAttribute("aria-label", "Open files");
+  strip.addEventListener("keydown", (event) => {
+    moveBetweenTabs(event, strip);
+  });
+  const previous = shown.get(bar);
+  const hadFocus = focusedTabPath(bar);
   let activeElement: HTMLElement | null = null;
 
   options.tabs.forEach((item, index) => {
@@ -126,12 +184,35 @@ export function renderTabBar(bar: HTMLElement, options: TabBarOptions): void {
   }
   bar.replaceChildren(strip, actions);
 
+  const activePath = options.tabs.find((item) => item.active)?.path ?? null;
+  // A rebuild must not move the strip or take the keyboard away.
+  if (previous) strip.scrollLeft = previous.scrollLeft;
+  if (hadFocus !== null) {
+    [...strip.querySelectorAll<HTMLElement>(".ui-tab")]
+      .find((node) => node.dataset.path === hadFocus)
+      ?.focus({ preventScroll: true });
+  }
+  const reveal =
+    previous === undefined ||
+    previous.activePath !== activePath ||
+    options.tabs.length > previous.count;
+  shown.set(bar, { scrollLeft: strip.scrollLeft, activePath, count: options.tabs.length });
+  strip.addEventListener("scroll", () => {
+    const state = shown.get(bar);
+    if (state) state.scrollLeft = strip.scrollLeft;
+  });
+
   const measure = (): void => {
     overflow.hidden = !isOverflowing(strip.scrollWidth, strip.clientWidth);
+  };
+  const revealActive = (): void => {
     (activeElement as HTMLElement | null)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   // Layout is only known once the bar is in the page.
-  requestAnimationFrame(measure);
+  requestAnimationFrame(() => {
+    measure();
+    if (reveal) revealActive();
+  });
   observers.get(bar)?.disconnect();
   const observer = new ResizeObserver(measure);
   observer.observe(strip);

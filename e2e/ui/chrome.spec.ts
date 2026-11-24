@@ -113,6 +113,74 @@ test.describe("project tree", () => {
   });
 });
 
+test.describe("project tree keyboard", () => {
+  test("keeps the keyboard after a click; Left, Right and Enter on a folder act once", async ({
+    page,
+    project,
+  }) => {
+    await openApp(page, project);
+    const tree = page.getByTestId("project-tree");
+    const src = treeRow(page, "src");
+    await src.click();
+    await expect(src).toHaveAttribute("aria-expanded", "true");
+    // The click did not move the keyboard to a row that the next render throws away.
+    await expect(tree).toBeFocused();
+    await expect(tree).toHaveAttribute("aria-activedescendant", /^tree-row-\d+$/);
+
+    await page.keyboard.press("ArrowLeft");
+    await expect(src).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("ArrowRight");
+    await expect(src).toHaveAttribute("aria-expanded", "true");
+    // Already open: Right does not close it again (nothing handles the key twice).
+    await page.keyboard.press("ArrowRight");
+    await expect(src).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Enter");
+    await expect(src).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Enter");
+    await expect(src).toHaveAttribute("aria-expanded", "true");
+    await expect(tree).toBeFocused();
+  });
+
+  test("arrows move the selection one row at a time, with one row selected", async ({
+    page,
+    project,
+  }) => {
+    await openApp(page, project);
+    const tree = page.getByTestId("project-tree");
+    await treeRow(page, "src").click();
+    await expect(tree).toBeFocused();
+    const selected = page.locator('[data-testid="tree-row"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    await page.keyboard.press("ArrowDown");
+    await expect(selected).toHaveCount(1);
+    await expect(treeRow(page, "src")).toHaveAttribute("aria-selected", "false");
+    const second = await selected.getAttribute("data-path");
+    await page.keyboard.press("ArrowDown");
+    await expect(selected).toHaveCount(1);
+    expect(await selected.getAttribute("data-path")).not.toBe(second);
+    await page.keyboard.press("ArrowUp");
+    await expect(selected).toHaveAttribute("data-path", second ?? "");
+    await expect(tree).toBeFocused();
+  });
+
+  test("Enter on a file opens it", async ({ page, project }) => {
+    await openApp(page, project);
+    const tree = page.getByTestId("project-tree");
+    await treeRow(page, "src").click();
+    await expect(tree).toBeFocused();
+    // Down to the first file of src (the folders come first), then Enter.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("ArrowDown");
+      const path = await page
+        .locator('[data-testid="tree-row"][aria-selected="true"]')
+        .getAttribute("data-path");
+      if (path && /\.(tsx?|css)$/.test(path)) break;
+    }
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("tab")).toHaveCount(1);
+  });
+});
+
 test.describe("editor tabs", () => {
   test("show a file icon and a modified dot that the X replaces on hover", async ({
     page,
@@ -183,6 +251,80 @@ test.describe("editor tabs", () => {
     await items.first().click();
     await expect(activeTab(page)).toHaveAttribute("data-path", names[0] ?? "");
     await expect(activeTab(page)).toBeInViewport();
+  });
+
+  test("the modified dot stays visible on an inactive tab that is not hovered", async ({
+    page,
+    project,
+  }) => {
+    await openApp(page, project);
+    await openFile(page, "src/App.tsx");
+    await caretToStart(page);
+    await page.keyboard.type("// draft\n");
+    await openFile(page, "src/main.tsx");
+    const first = page.getByTestId("tab").filter({ hasText: "App.tsx" });
+    await page.mouse.move(0, 0);
+    await expect(first).toHaveAttribute("data-modified", "true");
+    await expect(first).toHaveAttribute("aria-selected", "false");
+    const close = first.getByTestId("tab-close");
+    await expect(close).toHaveCSS("opacity", "1");
+    // The dot is the button's ::before, as wide as the token says.
+    expect(await close.evaluate((el) => getComputedStyle(el, "::before").width)).toBe("8px");
+    // A saved, inactive tab shows nothing until it is hovered.
+    const second = page.getByTestId("tab").filter({ hasText: "main.tsx" });
+    await first.click();
+    await page.mouse.move(0, 0);
+    await expect(second.getByTestId("tab-close")).toHaveCSS("opacity", "0");
+  });
+
+  test("the tab strip is a tablist: Left, Right, Home and End move between tabs, Enter opens", async ({
+    page,
+    project,
+  }) => {
+    await openApp(page, project);
+    await openFile(page, "src/App.tsx");
+    await openFile(page, "src/main.tsx");
+    await openFile(page, "src/utils/format.ts");
+    await expect(page.getByTestId("tab-strip").first()).toHaveAttribute("role", "tablist");
+    const tabs = page.getByTestId("tab");
+    await activeTab(page).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(tabs.nth(1)).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(tabs.nth(0)).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(tabs.nth(2)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(tabs.nth(2)).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(tabs.nth(0)).toBeFocused();
+    // Moving does not open a tab; Enter does.
+    await expect(activeTab(page)).toHaveAttribute("data-path", "src/utils/format.ts");
+    await page.keyboard.press("Enter");
+    await expect(activeTab(page)).toHaveAttribute("data-path", "src/App.tsx");
+  });
+
+  test("a rebuild of the tab bar keeps the scroll position and the keyboard", async ({
+    page,
+    project,
+  }) => {
+    const names: string[] = [];
+    for (let i = 0; i < 24; i++) {
+      const name = `long-file-name-number-${String(i).padStart(2, "0")}.ts`;
+      names.push(name);
+      fs.writeFileSync(path.join(project, name), `export const n${String(i)} = ${String(i)};\n`);
+    }
+    await openApp(page, project);
+    for (const name of names) await openFile(page, name);
+    const strip = page.getByTestId("tab-strip").first();
+    await strip.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    // The first change of a document rebuilds the bar (the dot appears).
+    await caretToStart(page);
+    await page.keyboard.type("// x\n");
+    await expect(activeTab(page)).toHaveAttribute("data-modified", "true");
+    expect(await strip.evaluate((el) => el.scrollLeft)).toBe(0);
   });
 
   test("the split button has an icon and splits the editor", async ({ page, project }) => {

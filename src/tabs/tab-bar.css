@@ -18,7 +18,7 @@
 }
 .tab-strip .ui-tab {
   flex: none;
-  max-width: 220px;
+  max-width: var(--ui-tab-max-width);
   gap: var(--ui-space-1);
   padding: 0 var(--ui-space-2) 0 var(--ui-space-3);
   border-right: var(--ui-border-width) solid var(--ui-border);
@@ -35,14 +35,14 @@
   height: 100%;
 }
 .tab-strip .ui-tab-close svg {
-  width: 12px;
-  height: 12px;
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
 }
 .tab-strip .tab-read-only {
   margin-left: var(--ui-space-1);
-  padding: 0 3px;
+  padding: 0 var(--ui-space-1);
   color: var(--ui-text-muted);
-  font-size: 9px;
+  font-size: var(--ui-font-size-xs);
   border: var(--ui-border-width) solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
 }
@@ -99,6 +99,13 @@
 .tab-strip .ui-tab:focus-visible .ui-tab-close,
 .tab-strip .ui-tab-close:focus-visible,
 .tab-strip .ui-tab[aria-selected="true"] .ui-tab-close {
+  opacity: 1;
+}
+
+/* A modified tab's button is the dot, so it is never transparent (an inactive,
+   un-hovered tab must still say it has unsaved changes); the hover rules
+   above swap it for the X. */
+.tab-strip .ui-tab-modified .ui-tab-close {
   opacity: 1;
 }
 

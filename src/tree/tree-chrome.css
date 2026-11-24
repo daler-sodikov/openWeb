@@ -21,16 +21,23 @@
 .tree-spacer .tree-directory .tree-label {
   font-weight: var(--ui-font-weight-medium);
 }
+/* Greyed, but still readable: the muted text color passes AA on the panel
+   (the faint one does not), and a selected row goes back to the normal color
+   because the selection background is darker. */
 .tree-spacer .tree-row.ignored,
 .tree-spacer .tree-row.ignored .tree-label {
-  color: var(--ui-text-faint);
+  color: var(--ui-text-muted);
+}
+.tree-spacer .tree-row.ignored.selected .tree-label,
+.tree-spacer .tree-row.ignored[aria-selected="true"] .tree-label {
+  color: var(--ui-text);
 }
 .tree-spacer .tree-row.ignored .ui-tree-icon {
-  opacity: 0.6;
+  opacity: 0.75;
 }
 .tree-spacer .tree-row .ui-tree-chevron svg {
-  width: 12px;
-  height: 12px;
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
 }
 /* The guides are drawn faint so deep trees stay calm. */
 .tree-spacer .tree-row .ui-tree-guide {
@@ -47,7 +54,6 @@
   min-width: 0;
   font-weight: normal;
   text-overflow: ellipsis;
-  direction: rtl;
 }
 .tree-spacer .tree-row[data-library="true"] .ui-tree-suffix {
   padding: 0 var(--ui-space-1);

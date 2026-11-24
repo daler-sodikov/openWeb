@@ -29,8 +29,8 @@
   transition: opacity var(--ui-transition);
 }
 .cm-editor .cm-foldGutter .cm-fold-marker svg {
-  width: 12px;
-  height: 12px;
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
 }
 
 /* Indent guides: the image is as wide as the line's guides and repeats one
@@ -38,8 +38,8 @@
 .cm-editor .cm-line.cm-indent-guided {
   background-image: repeating-linear-gradient(
     to right,
-    var(--ui-border) 0 1px,
-    transparent 1px calc(var(--ig-unit) * 1ch)
+    var(--ui-border) 0 var(--ui-border-width),
+    transparent var(--ui-border-width) calc(var(--ig-unit) * 1ch)
   );
   background-repeat: no-repeat;
   background-origin: content-box;
@@ -55,7 +55,7 @@
   display: flex;
   gap: var(--ui-space-2);
   align-items: center;
-  padding: 2px var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2);
   font-family: var(--ui-font-ui);
   font-size: var(--ui-font-size-sm);
   color: var(--ui-text-muted);
@@ -74,8 +74,8 @@
   align-items: center;
 }
 .cm-inspection svg {
-  width: 12px;
-  height: 12px;
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
 }
 .cm-inspection-error {
   color: var(--ui-error);
@@ -94,15 +94,15 @@
   right: 0;
   bottom: 0;
   z-index: 4;
-  width: 8px;
+  width: var(--ui-marker-width);
   pointer-events: none;
 }
 .cm-diag-tick {
   position: absolute;
-  right: 1px;
-  left: 1px;
-  height: 3px;
-  border-radius: 1px;
+  right: var(--ui-border-width);
+  left: var(--ui-border-width);
+  height: var(--ui-marker-height);
+  border-radius: var(--ui-border-width);
 }
 .cm-diag-tick-error {
   background: var(--ui-error);

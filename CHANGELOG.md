@@ -26,6 +26,15 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
   Files, Find in Files, Find Action) with the real shortcuts from the keymap,
   right-aligned; an action without a binding is not listed.
+- Review fixes: the tree keeps the keyboard after a click (its rows are not
+  focusable; Right, Left and Enter act once) and says which row is current with
+  `aria-activedescendant`; a modified tab shows its dot even when it is not
+  active or hovered; the tab strip is the tablist, with Left, Right, Home and
+  End between tabs, and a rebuild keeps its scroll position and focus; the
+  inspection widget only redraws when its numbers or markers change; greyed
+  tree rows use the muted text color (AA); the row height is read from
+  `--ui-row-height`; the sizes in the new CSS are tokens. Tests written, not
+  run.
 - Unit tests for the tree model, the tab model, the chrome model and the hint
   list; Playwright tests in `e2e/ui/chrome.spec.ts`.
 
