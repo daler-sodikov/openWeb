@@ -49,9 +49,9 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
   disabled while nothing runs. Tests written, not run (CI is frozen until
   7 December 2026).
-- Not shown: the line separator. The backend normalizes it away when it opens a
-  file and does not tell the view which one the file had, so a label would be a
-  guess; it needs a field on the opened document from Rust first.
+- The line separator is shown too (LF or CRLF, between line:col and the
+  encoding): Rust reports it with the opened document (M6-4b, above), so the
+  view guesses nothing.
 - Demo: run `bun tauri dev` and open a folder. You see the menu bar at the top;
   press Alt+F (Linux and Windows) or click File and read each shortcut; open a
   `.tsx` file, put the caret inside a component and read the path and scopes at
