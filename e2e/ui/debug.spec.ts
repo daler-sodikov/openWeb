@@ -418,3 +418,17 @@ test("the console evaluates and shows results and errors", async ({ page, projec
   await input.press("Enter");
   await expect(lines.last()).toHaveText("The program is not paused.");
 });
+
+test("toolbar tooltips show the platform shortcuts", async ({ page, project }) => {
+  await pausedInWindow(page, project);
+  const win = debugWindow(page);
+  await expect(win.getByTestId("debug-resume")).toHaveAttribute(
+    "title",
+    isMac ? "Resume Program (⌥⌘R)" : "Resume Program (F9)",
+  );
+  await expect(win.getByTestId("debug-stepOver")).toHaveAttribute("title", "Step Over (F8)");
+  await expect(win.getByTestId("debug-stop")).toHaveAttribute(
+    "title",
+    isMac ? "Stop (⌘F2)" : "Stop (Ctrl+F2)",
+  );
+});

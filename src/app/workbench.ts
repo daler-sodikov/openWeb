@@ -231,6 +231,7 @@ export class Workbench implements PaneHost, DocHost {
       sessionEnded: (session) => {
         this.runs.debugEnded(session);
       },
+      shortcutFor: (action) => this.shortcutFor(action),
     });
     toolbar.append(this.runs.toolbar);
     main.append(

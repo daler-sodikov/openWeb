@@ -41,6 +41,8 @@ export interface DebugHost {
   /** Shows one bottom tool window and hides the others. */
   showBottom(element: HTMLElement | null): void;
   focusEditor(): void;
+  /** The keymap's shortcut text for an action. */
+  shortcutFor(action: KeyAction): string;
 }
 
 type Phase = "none" | "running" | "paused";
@@ -87,6 +89,7 @@ export class DebugUi {
       onHide: () => {
         host.focusEditor();
       },
+      shortcut: (action) => host.shortcutFor(action === "stop" ? "stopRun" : action),
     });
   }
 

@@ -21,6 +21,8 @@ export interface DebugWindowActions {
   addWatch(expression: string): Promise<readonly DebugWatch[]>;
   removeWatch(index: number): Promise<readonly DebugWatch[]>;
   onHide(): void;
+  /** The keymap's shortcut text for a toolbar action (platform specific). */
+  shortcut(action: "resume" | "stepOver" | "stepInto" | "stepOut" | "pause" | "stop"): string;
 }
 
 type Phase = "none" | "running" | "paused";
@@ -85,14 +87,15 @@ export class DebugWindow {
     const title = el("span", "tool-window-title");
     title.textContent = "Debug";
     const toolbar = el("div", "debug-toolbar");
-    for (const [action, glyph, label, key] of [
-      ["resume", "▶", "Resume Program", "F9"],
-      ["stepOver", "⤼", "Step Over", "F8"],
-      ["stepInto", "↓", "Step Into", "F7"],
-      ["stepOut", "↑", "Step Out", "Shift+F8"],
-      ["pause", "⏸", "Pause Program", ""],
-      ["stop", "■", "Stop", "Ctrl+F2"],
+    for (const [action, glyph, label] of [
+      ["resume", "▶", "Resume Program"],
+      ["stepOver", "⤼", "Step Over"],
+      ["stepInto", "↓", "Step Into"],
+      ["stepOut", "↑", "Step Out"],
+      ["pause", "⏸", "Pause Program"],
+      ["stop", "■", "Stop"],
     ] as const) {
+      const key = this.actions.shortcut(action);
       const button = iconButton(label, glyph, `debug-${action}`, key ? `${label} (${key})` : label);
       button.addEventListener("click", () => {
         this.actions.command(action);
