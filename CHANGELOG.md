@@ -131,6 +131,36 @@ All notable changes to this project are documented here. The format follows
   in the generated TypeScript bindings yet), running installs, and
   `catalog:`/`overrides` resolution.
 
+### Added (P3R-T10: sending `.http` requests)
+
+- `ferrule_http_client::execute` sends one resolved request: redirects are
+  followed by us (limit configurable, `0` follows none; the chain is recorded;
+  `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a
+  redirect leaves the server; 301/302 of a POST and 303 become a GET), one
+  deadline covers connect, headers and body, and a `CancellationToken` stops it
+  at once, also in the middle of the body. TLS is rustls with the operating
+  system's trusted roots.
+- Responses: status, headers, size, timings (headers, body, total), the
+  redirect chain, and the body detected as JSON, text or binary. A body over
+  1 MiB streams to a file in the project's data folder (hard limit 1 GiB);
+  a transfer that fails or is cancelled leaves no file.
+- Session API and typed events: `http_environments`, `http_run` (explicit
+  only; refuses unknown environments, undefined variables and syntax errors
+  before anything is sent), `http_cancel`, `http_discard`, and
+  `SessionEvent::HttpFinished` (`http-finished-event`). Environment values
+  never reach the frontend (names only). Closing the project cancels requests
+  and deletes the body files.
+- Secrets: values of the private environment file are not logged and appear in
+  no error or `Debug` output (query strings are dropped from logs, errors and
+  redirect chains); tests capture all log levels to check it.
+- Dependencies: `reqwest` 0.13 (already present for Tauri, now with rustls),
+  `rustls` with the `ring` provider (not `aws-lc-rs`: its OpenSSL license is not
+  allowed), `rcgen` and `tokio-rustls` for tests only. See
+  `THIRD_PARTY_LICENSES.md`.
+- Not done: Tauri command registration and the UI (`src-tauri`), `{{$uuid}}`
+  and other dynamic variables (only `{{$timestamp}}`), proxies configured in
+  settings, cookies.
+
 ### Added (P3R-T01: `.http` file parser)
 
 - New crate `ferrule-http-client`: a pure parser for `.http`/`.rest` files.

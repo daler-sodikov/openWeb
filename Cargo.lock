@@ -1039,6 +1039,7 @@ dependencies = [
  "ferrule-core",
  "ferrule-dap-client",
  "ferrule-git",
+ "ferrule-http-client",
  "ferrule-indexer",
  "ferrule-ipc",
  "ferrule-lang-css",
