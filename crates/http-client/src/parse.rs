@@ -434,7 +434,7 @@ fn looks_like_url(word: &str) -> bool {
 }
 
 fn is_method(word: &str) -> bool {
-    METHODS.iter().any(|method| *method == word)
+    METHODS.contains(&word)
 }
 
 fn is_version(word: &str) -> bool {
