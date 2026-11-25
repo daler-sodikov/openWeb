@@ -55,6 +55,8 @@ pub(crate) struct ProjectRuntime {
     pub runs: Arc<crate::runs::Runs>,
     /// Debug sessions (each one is also a run).
     pub debug: Arc<crate::debug::Debugs>,
+    /// HTTP requests of `.http` files in flight.
+    pub http: Arc<crate::http::Http>,
     /// Whether the user trusted the project to run commands.
     trusted: AtomicBool,
     /// The background index build (awaited when the project closes).
@@ -141,6 +143,12 @@ impl ProjectRuntime {
             sink.clone(),
         );
         let debug = crate::debug::Debugs::new(sink.clone(), debug_connector, breakpoints);
+        let cancel = CancellationToken::new();
+        let http = crate::http::Http::new(
+            sink.clone(),
+            data_dir.join("http").join(&hash),
+            cancel.child_token(),
+        );
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
@@ -154,7 +162,7 @@ impl ProjectRuntime {
             lsp,
             index: RwLock::new(None),
             watcher: Mutex::new(None),
-            cancel: CancellationToken::new(),
+            cancel,
             cache_file: data_dir.join("index").join(format!("{hash}.json")),
             project_file,
             recent: Mutex::new(stored.recent),
@@ -162,6 +170,7 @@ impl ProjectRuntime {
             git,
             runs,
             debug,
+            http,
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),
             git_start: Mutex::new(None),
@@ -180,6 +189,9 @@ impl ProjectRuntime {
         // Debug sessions first: their `Ended` events go out while the
         // runtime is alive, and their tasks are gone before the runs close.
         self.debug.shut_down().await;
+        if !self.http.shut_down().await {
+            still_running.push("HTTP requests".to_owned());
+        }
         let me = self.clone();
         match tokio::task::spawn_blocking(move || me.terminals.close_all_and_wait(CLOSE_WAIT)).await
         {
