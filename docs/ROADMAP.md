@@ -968,7 +968,13 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
-- HTTP client (`.http` files), npm dependency panel, local history, TODO,
+- Local history: store, snapshots on save/reload/refactor/rollback/manual,
+  retention and restore as one undo step are done (`crates/local-history`,
+  `core`, P3R-T07). The session methods `local_history_*` are not registered
+  as Tauri commands yet and there is no UI; both belong to the UI task. Open:
+  a diff between revisions, deleting single revisions, a retention setting
+  UI, macOS/Windows runs.
+- HTTP client (`.http` files), npm dependency panel, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes

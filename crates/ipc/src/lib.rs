@@ -1971,6 +1971,62 @@ pub struct TestBlocks {
     pub blocks: Vec<TestBlock>,
 }
 
+/// Why a local-history revision was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryTrigger {
+    /// The file was saved.
+    Save,
+    /// The buffer was replaced by a newer version from disk.
+    ExternalReload,
+    /// A refactoring or code action rewrote the file.
+    Refactor,
+    /// A change was rolled back, or a revision restored.
+    Rollback,
+    /// The user asked for it.
+    Manual,
+}
+
+/// One saved version of a file in the local history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRevision {
+    /// Id for `local_history_read` and `local_history_restore`.
+    pub id: u32,
+    /// Project-relative path, `/` separators.
+    pub path: String,
+    /// Unix time in milliseconds.
+    pub time_ms: f64,
+    /// Size in bytes.
+    pub size: f64,
+    /// Why it was taken.
+    pub trigger: HistoryTrigger,
+    /// The label of a manual snapshot.
+    pub label: Option<String>,
+}
+
+/// The content of a revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryContent {
+    /// The revision.
+    pub revision: HistoryRevision,
+    /// Its text (line endings as `\n`); `None` if it is not UTF-8 text.
+    pub text: Option<String>,
+}
+
+/// What `local_history_snapshot` did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistorySnapshot {
+    /// A revision was added.
+    Created(HistoryRevision),
+    /// The file is bigger than the size limit in the settings.
+    TooLarge,
+    /// Local history is turned off in the settings.
+    Disabled,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

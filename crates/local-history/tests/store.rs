@@ -244,9 +244,21 @@ fn content_shared_by_a_kept_revision_is_not_deleted_and_counts_once() {
         ..Config::default()
     };
     let store = Store::open(dir.path(), config).unwrap();
-    let a = created(store.snapshot("a.ts", &[b'x'; 10], Trigger::Save, None, 1).unwrap());
-    let c = created(store.snapshot("c.ts", &[b'y'; 10], Trigger::Save, None, 2).unwrap());
-    let b = created(store.snapshot("b.ts", &[b'x'; 10], Trigger::Save, None, 3).unwrap());
+    let a = created(
+        store
+            .snapshot("a.ts", &[b'x'; 10], Trigger::Save, None, 1)
+            .unwrap(),
+    );
+    let c = created(
+        store
+            .snapshot("c.ts", &[b'y'; 10], Trigger::Save, None, 2)
+            .unwrap(),
+    );
+    let b = created(
+        store
+            .snapshot("b.ts", &[b'x'; 10], Trigger::Save, None, 3)
+            .unwrap(),
+    );
     assert_eq!(store.total_bytes(), 20, "x counts once");
     store.cleanup(10, &CancellationToken::new());
     // Removing `a` frees nothing (`b` has the same content), so `c` goes too.

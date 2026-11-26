@@ -210,6 +210,22 @@ async fn gutter_hunks_follow_unsaved_edits_and_roll_back() {
         apply("zero\none\ntwo\nthree\n", &replace.edits),
         "one\ntwo\nthree\n"
     );
+    // The text the rollback changes went to the local history first.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let kept = loop {
+        let found = s
+            .local_history_list("web/src/a.ts".into(), false)
+            .await
+            .unwrap();
+        if let Some(first) = found.first() {
+            break first.clone();
+        }
+        assert!(Instant::now() < deadline, "no history revision");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(kept.trigger, ferrule_ipc::HistoryTrigger::Rollback);
+    let content = s.local_history_read(kept.id).await.unwrap();
+    assert_eq!(content.text.as_deref(), Some("zero\none\ntwo\nthree\n"));
     let stale = s.git_rollback_hunk(doc.doc_id, 0, 0, 1).await.unwrap_err();
     assert_eq!(stale.kind, IpcErrorKind::Conflict);
 

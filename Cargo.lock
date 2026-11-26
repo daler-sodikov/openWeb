@@ -974,6 +974,7 @@ dependencies = [
  "ferrule-lang-js",
  "ferrule-lang-markdown",
  "ferrule-lang-yaml",
+ "ferrule-local-history",
  "ferrule-lsp-client",
  "ferrule-plugin-host",
  "ferrule-project",
