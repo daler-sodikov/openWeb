@@ -3,7 +3,7 @@
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
     DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, RunFinished, ServerStatus,
-    TerminalExited, TerminalFrame,
+    TerminalExited, TerminalFrame, TodoChanged,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -47,6 +47,10 @@ pub struct RunFinishedEvent(pub RunFinished);
 #[tauri_specta(event_name = "debug-event")]
 pub struct DebugEventMessage(pub DebugEvent);
 
+/// TODO markers changed (`todo-changed-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct TodoChangedEvent(pub TodoChanged);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -68,6 +72,9 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
         SessionEvent::GitStatus(status) => (GitStatusEvent::NAME, serde_json::to_value(status)),
         SessionEvent::RunFinished(run) => (RunFinishedEvent::NAME, serde_json::to_value(run)),
         SessionEvent::Debug(event) => (DebugEventMessage::NAME, serde_json::to_value(event)),
+        SessionEvent::TodoChanged(changed) => {
+            (TodoChangedEvent::NAME, serde_json::to_value(changed))
+        }
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -87,6 +94,7 @@ impl<R: Runtime> EventSink for TauriSink<R> {
             SessionEvent::GitStatus(status) => GitStatusEvent(status).emit(&self.0),
             SessionEvent::RunFinished(run) => RunFinishedEvent(run).emit(&self.0),
             SessionEvent::Debug(event) => DebugEventMessage(event).emit(&self.0),
+            SessionEvent::TodoChanged(changed) => TodoChangedEvent(changed).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");
