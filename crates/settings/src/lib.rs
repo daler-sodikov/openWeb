@@ -9,7 +9,7 @@ mod editorconfig;
 mod user;
 
 pub use editorconfig::{EditorConfig, EndOfLine, IndentStyle, resolve as resolve_editorconfig};
-pub use user::{UserSettings, load_user_settings};
+pub use user::{TodoScope, TodoSettings, UserSettings, load_user_settings};
 
 /// Editor actions that have key bindings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

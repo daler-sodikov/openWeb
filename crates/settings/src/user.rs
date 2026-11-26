@@ -7,7 +7,8 @@
 //! {
 //!   "typescript": { "serverPath": "/opt/tools/typescript-language-server" },
 //!   "terminal": { "shellPath": "/bin/bash", "shellArgs": ["-l"] },
-//!   "git": { "path": "/usr/local/bin/git" }
+//!   "git": { "path": "/usr/local/bin/git" },
+//!   "todo": { "patterns": ["\\bTODO\\b", "\\bFIXME\\b"], "caseSensitive": true, "scope": "project" }
 //! }
 //! ```
 
@@ -25,6 +26,42 @@ pub struct UserSettings {
     pub terminal_shell: Option<(PathBuf, Vec<String>)>,
     /// `git.path`: the git executable (default: `git` on `PATH`).
     pub git_path: Option<PathBuf>,
+    /// `todo.*`: which markers the TODO view looks for and where.
+    pub todo: TodoSettings,
+}
+
+/// Where the TODO view looks (`todo.scope`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TodoScope {
+    /// Every indexed file of the project.
+    #[default]
+    Project,
+    /// The open documents (their unsaved text).
+    OpenFiles,
+    /// The current document only.
+    CurrentFile,
+}
+
+/// TODO view settings. `None` patterns mean the built-in `TODO` and `FIXME`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TodoSettings {
+    /// `todo.patterns`: regular expressions matched against the lines of
+    /// comments.
+    pub patterns: Option<Vec<String>>,
+    /// `todo.caseSensitive` (default `true`).
+    pub case_sensitive: bool,
+    /// `todo.scope` (`"project"`, `"openFiles"` or `"currentFile"`).
+    pub scope: TodoScope,
+}
+
+impl Default for TodoSettings {
+    fn default() -> Self {
+        Self {
+            patterns: None,
+            case_sensitive: true,
+            scope: TodoScope::Project,
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -33,6 +70,15 @@ struct File {
     typescript: TypeScript,
     terminal: Terminal,
     git: GitSettings,
+    todo: TodoFile,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct TodoFile {
+    patterns: Option<Vec<String>>,
+    case_sensitive: Option<bool>,
+    scope: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -82,6 +128,16 @@ pub fn load_user_settings(path: &Path) -> Result<UserSettings, String> {
             .path
             .filter(|p| !p.trim().is_empty())
             .map(PathBuf::from),
+        todo: TodoSettings {
+            patterns: file.todo.patterns,
+            case_sensitive: file.todo.case_sensitive.unwrap_or(true),
+            scope: match file.todo.scope.as_deref() {
+                Some("openFiles") => TodoScope::OpenFiles,
+                Some("currentFile") => TodoScope::CurrentFile,
+                // Unknown values fall back to the default.
+                _ => TodoScope::Project,
+            },
+        },
     })
 }
 
@@ -125,6 +181,34 @@ mod tests {
         );
         std::fs::write(&path, r#"{ "terminal": { "shellArgs": ["-l"] } }"#).unwrap();
         assert_eq!(load_user_settings(&path).unwrap().terminal_shell, None);
+    }
+
+    #[test]
+    fn todo_settings_have_defaults_and_read_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(
+            load_user_settings(&path).unwrap().todo,
+            TodoSettings::default()
+        );
+        std::fs::write(
+            &path,
+            r#"{ "todo": { "patterns": ["\\bHACK\\b"], "caseSensitive": false, "scope": "openFiles" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_user_settings(&path).unwrap().todo,
+            TodoSettings {
+                patterns: Some(vec![r"\bHACK\b".to_owned()]),
+                case_sensitive: false,
+                scope: TodoScope::OpenFiles,
+            }
+        );
+        std::fs::write(&path, r#"{ "todo": { "scope": "nonsense" } }"#).unwrap();
+        assert_eq!(
+            load_user_settings(&path).unwrap().todo.scope,
+            TodoScope::Project
+        );
     }
 
     #[test]
