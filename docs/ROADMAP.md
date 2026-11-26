@@ -968,7 +968,11 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
-- HTTP client (`.http` files), npm dependency panel, local history, TODO,
+- TODO/FIXME: index, settings, paged `todo_list` and `todo-changed-event` are
+  done (`crates/indexer`, `core`, P3R-T08). `todo_list` is not registered as a
+  Tauri command yet and there is no UI; both belong to the UI task. Open:
+  macOS/Windows runs, a TODO filter by pattern.
+- HTTP client (`.http` files), npm dependency panel, local history,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes
