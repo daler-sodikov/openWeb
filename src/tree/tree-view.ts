@@ -162,6 +162,8 @@ export class TreeView {
   private renderRow(row: TreeRow, index: number): HTMLElement {
     const { entry } = row;
     const isDirectory = entry.kind === "directory";
+    // `exactOptionalPropertyTypes`: leave `suffix` out rather than pass undefined.
+    const suffix = row.root ? this.project?.path : isLibraryRoot(row) ? "library root" : undefined;
     const handle = treeRow({
       label: entry.name,
       depth: row.depth,
@@ -170,7 +172,7 @@ export class TreeView {
       expanded: row.expanded,
       selected: entry.path === this.selected,
       muted: entry.ignored,
-      suffix: row.root ? this.project?.path : isLibraryRoot(row) ? "library root" : undefined,
+      ...(suffix === undefined ? {} : { suffix }),
       onActivate: () => {
         if (row.root) return;
         this.selected = entry.path;
