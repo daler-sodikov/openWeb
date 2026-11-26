@@ -336,3 +336,61 @@ fn a_warm_index_of_the_react_fixture_is_ready_in_under_200_ms() {
     assert_eq!(warm.todos().count(), cold.todos().count());
     assert!(elapsed.as_millis() < 200, "took {elapsed:?}");
 }
+
+#[test]
+fn odd_and_unfinished_input_never_panics() {
+    let reg = registry();
+    let matcher = TodoMatcher::default();
+    let long_line = format!("// TODO {}\n", "x".repeat(100_000));
+    let inputs = [
+        "",
+        "/* TODO never closed",
+        "// TODO at the very end without a newline",
+        "<!-- TODO unterminated html",
+        "const s = `TODO ${",
+        "// TODO crlf\r\n// FIXME second\r\n",
+        "\u{feff}// TODO after a byte order mark\n",
+        "// 😀😀😀 TODO emoji before\n",
+        long_line.as_str(),
+    ];
+    for path in [
+        "a.ts", "a.css", "a.html", "a.vue", "a.svelte", "a.yaml", "a.md",
+    ] {
+        for text in inputs {
+            let found = find_todos(&reg, Path::new(path), text, &matcher);
+            let lines = text.matches('\n').count() as u32;
+            for item in found {
+                assert!(item.line <= lines, "{path}: {item:?}");
+            }
+        }
+    }
+    // Every prefix of a file with markers (as when the text changes under the reader).
+    let text = "<script>\n// TODO a 日本\nconst s = 'TODO';\n</script>\n<!-- FIXME b -->\n";
+    for (index, _) in text.char_indices() {
+        let _ = find_todos(&reg, Path::new("a.vue"), &text[..index], &matcher);
+    }
+}
+
+#[test]
+fn a_file_that_changes_or_vanishes_while_the_index_updates_is_handled() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let reg = registry();
+    write(root, "a.ts", "// TODO one\n");
+    let (mut index, _) = Index::build(root, &reg, None, &|| false).unwrap();
+    // Reported as changed, but gone by the time it is read.
+    fs::remove_file(root.join("a.ts")).unwrap();
+    let report = index.update_files(&reg, &[root.join("a.ts")]);
+    assert_eq!(report.todo_paths, ["a.ts"]);
+    assert_eq!(index.todos().count(), 0);
+    // A directory reported that does not exist.
+    let report = index.update_files(&reg, &[root.join("never/was")]);
+    assert!(report.todo_paths.is_empty());
+    // A file that is not valid UTF-8 text is skipped, not fatal.
+    fs::write(
+        root.join("bin.ts"),
+        [0xff, 0xfe, b'/', b'/', b' ', b'T', b'O', b'D', b'O'],
+    )
+    .unwrap();
+    index.update_files(&reg, &[root.join("bin.ts")]);
+}
