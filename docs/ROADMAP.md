@@ -1045,6 +1045,33 @@ the spec and gets its own done-when when it starts.
   and `overrides` are not resolved; nothing is ever installed or updated.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
   sending requests and the editor UI are not started), npm dependency panel, TODO,
+  and `overrides` are not resolved.
+- npm commands: install, add, remove, update and outdated through the detected
+  manager are done in `core` (`Session::package_command`, `package_outdated`,
+  `cancel_package_outdated`; `crates/project` plans the arguments and parses
+  `outdated`; P3R-T13). They are not Tauri commands yet and there is no UI, so
+  `PackageOperation` and `OutdatedReport` are not in the generated bindings
+  (`RunFinished.failure` is). Known gaps: the `outdated` table of Bun is
+  parsed from the format of its documentation and tests, not checked against a
+  real registry (the sandbox is offline; only the "nothing to look up" and
+  "no lock file" answers of Bun 1.4 were run); Yarn 2+ has no `outdated`
+  (reported as unsupported); a failure's reason (`failure`) is read from the
+  last screen of the run, so a message that scrolled away is not seen and the
+  reason is then just the exit code; a package command is not re-runnable from
+  its tab (start it again from the dependencies); the frontend must call
+  `disk_changed`/`reload_document` for an open `package.json` as it does for
+  any watcher change (tested in core); `catalog:` and `overrides` still are
+  not resolved; Windows has run none of this yet (npm and Yarn shims go
+  through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
+  like).
+- HTTP client (`.http` files), local history, TODO,
+  sending requests done in the same crate and in `core`, P3R-T10. The executor
+  has no IPC commands yet: `http_run`, `http_cancel`, `http_environments` and
+  `http_discard` exist on `Session` but are not registered in `src-tauri`, and
+  `HttpFinishedEvent` is not in `collect_events!`; both belong to P3R-T12, which
+  owns the IPC surface. Open: the editor UI and response panel, dynamic variables beyond
+  `$timestamp`, cookies, proxy settings, saving a binary body, macOS/Windows
+  runs of the TLS tests), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes

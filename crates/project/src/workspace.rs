@@ -39,6 +39,16 @@ impl PackageManager {
             Self::Bun => "Bun",
         }
     }
+
+    /// The program that runs it, as it is found on `PATH`.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Npm => "npm",
+            Self::Yarn => "yarn",
+            Self::Pnpm => "pnpm",
+            Self::Bun => "bun",
+        }
+    }
 }
 
 /// What [`Project::detect_workspace`] found. Paths are project-relative
