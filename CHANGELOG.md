@@ -25,6 +25,37 @@ All notable changes to this project are documented here. The format follows
   without regenerating the IPC types); `lint`, `typecheck` and `test` are
   unchanged. No check was dropped on any OS.
 
+### Added (P3R-T09: bookmarks in core)
+
+- Persistent per-project bookmarks: a file and a line, an optional mnemonic
+  `0` to `9` (unique in the project: giving one that is taken moves it) and a
+  description (trimmed, at most 500 characters). Stored in Ferrule's data folder
+  next to the project's other per-project state (`projects/<hash>.bookmarks.json`),
+  never in the project; a damaged file is ignored and replaced by the next change.
+- The model is `ferrule_project::BookmarkStore` (pure, with the stored form);
+  `ferrule-core` keeps the file and sends `bookmarks-changed-event` with the
+  whole list after every change.
+- Session API: `bookmarks`, `bookmark_toggle` (adds, or removes the bookmark that
+  is on the line), `bookmark_set_mnemonic`, `bookmark_set_description`,
+  `bookmark_remove`, `bookmark_next` and `bookmark_previous` (by path and line,
+  wrapping around) and `bookmark_by_mnemonic`. Typed IPC (`BookmarkInfo`,
+  `BookmarkToggled`, `BookmarksChanged`).
+- Bookmarks follow edits made in the editor through the one hook every edit
+  path already goes through (the one breakpoints use): typing keeps the
+  bookmark, Enter keeps it on the first of the two lines, a paste or a deleted
+  line above moves it, deleting its line or joining it to the one above removes
+  it, several carets, undo and redo, formatting, and Replace in Files on open
+  and closed files.
+- A bookmark remembers the text of its line. A change made outside Ferrule (a
+  reload from disk, or a file that changed while it was closed and is opened)
+  looks for that text again: where it was, else the nearest line with the same
+  text; if it is gone the bookmark is marked `stale` and kept on the nearest line
+  that exists. A deleted file marks its bookmarks stale. Nothing is deleted behind
+  the user's back.
+- Not done: Tauri command registration and any UI (BM-2, P3R-T19), so the types
+  are not in the generated bindings yet; mnemonics are not tied to keyboard
+  shortcuts yet.
+
 ### Added (P3R-T03: merge conflict model and resolution in core)
 
 - `ferrule-git`: `Repo::conflicted_paths`, `Repo::conflict` (the three index
