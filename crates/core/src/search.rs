@@ -320,6 +320,9 @@ impl Session {
                     .map(|e| (e.from, e.to, e.insert.as_str()))
                     .collect();
                 let changes = crate::breakpoints::changes_for_offset_edits(&file.text, &offsets);
+                // Bookmarks of the closed file follow the same way (their
+                // remembered text is refreshed when the file is opened).
+                runtime.bookmarks.on_edits(&path, &changes, &|_| None);
                 if runtime.debug.breakpoints.on_edits(&path, &changes)
                     && let Ok(mut list) = moved_in.lock()
                 {

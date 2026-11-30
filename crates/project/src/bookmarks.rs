@@ -327,6 +327,7 @@ impl BookmarkStore {
         let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
         let last = count.saturating_sub(1);
         let mut taken: Vec<u32> = Vec::new();
+        let mut lost: Vec<u64> = Vec::new();
         for b in self.items.iter_mut().filter(|b| b.path == path) {
             let text_at =
                 |line: u32| -> Option<String> { lines.get(line as usize).map(|t| anchor_of(t)) };
@@ -349,13 +350,20 @@ impl BookmarkStore {
                     b.stale = false;
                 }
                 None => {
-                    // Gone: the nearest free line, marked stale.
+                    // Gone: the nearest free line to where it was (inside
+                    // the file), marked stale. With no free line at all (more
+                    // bookmarks than lines, or an empty file) it cannot be
+                    // kept without sharing a line, so it goes.
+                    let start = b.line.min(last);
                     let fallback = (0..=count)
-                        .flat_map(|d| [b.line.checked_sub(d), b.line.checked_add(d)])
+                        .flat_map(|d| [start.checked_sub(d), start.checked_add(d)])
                         .flatten()
-                        .find(|l| free(*l, &taken))
-                        .unwrap_or(last);
-                    b.line = fallback.min(last);
+                        .find(|l| free(*l, &taken));
+                    let Some(line) = fallback else {
+                        lost.push(b.id);
+                        continue;
+                    };
+                    b.line = line;
                     if !b.stale {
                         b.stale = true;
                         shifted.went_stale.push(b.id);
@@ -366,6 +374,13 @@ impl BookmarkStore {
             if b.line != old_line {
                 shifted.moved.push(b.id);
             }
+        }
+        if !lost.is_empty() {
+            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items)
+                .into_iter()
+                .partition(|b| lost.contains(&b.id));
+            self.items = kept;
+            shifted.removed.extend(gone);
         }
         self.sort();
         shifted
@@ -619,6 +634,24 @@ mod tests {
         assert_ne!(at[0], at[1], "two bookmarks never share a line: {at:?}");
         assert!(at.iter().all(|l| *l <= 2));
         assert_eq!(shifted.went_stale.len(), 2);
+    }
+
+    #[test]
+    fn more_stale_bookmarks_than_lines_drop_the_surplus_instead_of_sharing() {
+        let mut s = BookmarkStore::new();
+        for line in [5, 6, 7] {
+            s.toggle("a.ts", line, &format!("gone {line}"));
+        }
+        let shifted = s.reanchor("a.ts", &["a", "b"]);
+        let at = lines(&s, "a.ts");
+        assert_eq!(at.len(), 2, "{at:?}");
+        assert_ne!(at[0], at[1]);
+        assert_eq!(shifted.removed.len(), 1);
+        // An empty file keeps none.
+        let mut s = store(&[("a.ts", 0)]);
+        let shifted = s.reanchor("a.ts", &[]);
+        assert!(s.all().is_empty());
+        assert_eq!(shifted.removed.len(), 1);
     }
 
     #[test]
