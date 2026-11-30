@@ -8,6 +8,7 @@
 
 mod blame;
 mod branches;
+mod conflict;
 mod diff;
 mod error;
 mod log;
@@ -17,6 +18,10 @@ mod status;
 
 pub use blame::{BlameLine, parse_blame};
 pub use branches::{BRANCH_FORMAT, Branch, parse_branches};
+pub use conflict::{
+    ConflictHunk, ConflictKind, ConflictPart, ConflictStages, ManualReason, Resolution,
+    apply_resolutions, parse_conflict_markers,
+};
 pub use diff::{
     DiffRow, Hunk, HunkKind, LineKind, Ranges, SplitRow, diff_lines, hunk_base_text, rollback_hunk,
     split_rows, unified_rows, word_ranges,
@@ -26,5 +31,5 @@ pub use log::{Commit, LOG_FORMAT, parse_log};
 pub use remote::{
     PullMode, RemoteError, RemoteFailureKind, RemoteOp, RemoteProgress, RemoteSummary, redact,
 };
-pub use repo::{Git, Repo};
+pub use repo::{ConflictFile, Git, Repo};
 pub use status::{BranchInfo, Change, FileStatus, RepoStatus, StatusKind, parse_status};

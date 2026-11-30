@@ -1,12 +1,17 @@
 //! Running `git`: discovery and every operation Ferrule uses. Only local
 //! subcommands; prompts are disabled and no credentials are read.
 
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::blame::{BlameLine, parse_blame};
 use crate::branches::{BRANCH_FORMAT, Branch, parse_branches};
+use crate::conflict::{
+    ConflictKind, ConflictPart, ConflictStages, ManualReason, Resolution, StageEntry,
+    apply_resolutions, kind_of, parse_conflict_markers, parse_unmerged,
+};
 use crate::error::{FailureKind, GitError, classify};
 use crate::log::{Commit, LOG_FORMAT, parse_log};
 use crate::status::{RepoStatus, parse_status};
@@ -110,6 +115,22 @@ impl Git {
             prefix,
         }))
     }
+}
+
+/// A conflicted file: its sides and, for a resolvable text conflict, its
+/// parts (plain text and hunks).
+#[derive(Debug, Clone)]
+pub struct ConflictFile {
+    /// Repository-relative path.
+    pub path: String,
+    /// What kind of conflict.
+    pub kind: ConflictKind,
+    /// `Some` when the file must be resolved by hand.
+    pub manual: Option<ManualReason>,
+    /// The index stages.
+    pub stages: ConflictStages,
+    /// The working file split at its markers (empty when `manual`).
+    pub parts: Vec<ConflictPart>,
 }
 
 /// A repository (its worktree root).
@@ -263,6 +284,115 @@ impl Repo {
     pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
         self.run(&["branch", if force { "-D" } else { "-d" }, "--", name])?;
         Ok(())
+    }
+
+    /// Repository paths in a merge conflict, sorted.
+    pub fn conflicted_paths(&self) -> Result<Vec<String>, GitError> {
+        let mut paths: Vec<String> = parse_unmerged(&self.run(&["ls-files", "-u", "-z"])?)?
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        paths.dedup();
+        Ok(paths)
+    }
+
+    /// Reads the three stages of a conflicted path and, for a text
+    /// conflict, the hunks in the working file. Add/add, delete/modify,
+    /// both-deleted, binary and malformed files are marked `manual`.
+    pub fn conflict(&self, path: &str) -> Result<ConflictFile, GitError> {
+        let entries: Vec<StageEntry> = parse_unmerged(&self.run(&["ls-files", "-u", "-z"])?)?
+            .into_iter()
+            .filter(|e| e.path == path)
+            .collect();
+        if entries.is_empty() {
+            return Err(GitError::Failed {
+                kind: FailureKind::Other,
+                message: format!("{path} is not in a merge conflict"),
+            });
+        }
+        let blob = |stage: u8| -> Result<Option<Vec<u8>>, GitError> {
+            entries
+                .iter()
+                .find(|e| e.stage == stage)
+                .map(|e| self.run(&["cat-file", "blob", &e.oid]))
+                .transpose()
+        };
+        let stages = ConflictStages {
+            base: blob(1)?,
+            ours: blob(2)?,
+            theirs: blob(3)?,
+        };
+        let kind = if stages.is_binary() {
+            ConflictKind::Binary
+        } else {
+            kind_of(
+                stages.base.is_some(),
+                stages.ours.is_some(),
+                stages.theirs.is_some(),
+            )
+        };
+        let mut manual = match kind {
+            ConflictKind::Text => None,
+            ConflictKind::AddAdd => Some(ManualReason::AddAdd),
+            ConflictKind::DeleteModify => Some(ManualReason::DeleteModify),
+            ConflictKind::BothDeleted => Some(ManualReason::BothDeleted),
+            ConflictKind::Binary => Some(ManualReason::Binary),
+        };
+        let mut parts = Vec::new();
+        if manual.is_none() {
+            let parsed = fs::read(self.work_path(path)?)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+                .and_then(|t| parse_conflict_markers(&t))
+                .filter(|p| p.iter().any(|p| matches!(p, ConflictPart::Hunk(_))));
+            match parsed {
+                Some(p) => parts = p,
+                None => manual = Some(ManualReason::MalformedMarkers),
+            }
+        }
+        Ok(ConflictFile {
+            path: path.to_owned(),
+            kind,
+            manual,
+            stages,
+            parts,
+        })
+    }
+
+    /// Writes the working file with one resolution per hunk. Does **not**
+    /// stage it: the file stays conflicted until [`Repo::stage`] is called.
+    /// Fails if the file changed since it was read (another hunk count).
+    pub fn write_resolution(&self, path: &str, resolutions: &[Resolution]) -> Result<(), GitError> {
+        let file = self.conflict(path)?;
+        if let Some(reason) = file.manual {
+            return Err(GitError::Failed {
+                kind: FailureKind::Other,
+                message: format!("{path} must be resolved manually ({reason:?})"),
+            });
+        }
+        let text = apply_resolutions(&file.parts, resolutions)?;
+        fs::write(self.work_path(path)?, text).map_err(|e| GitError::Failed {
+            kind: FailureKind::Other,
+            message: format!("cannot write {path}: {e}"),
+        })
+    }
+
+    /// The working-tree path of a repository-relative `path`; refuses
+    /// absolute paths and `..`.
+    fn work_path(&self, path: &str) -> Result<PathBuf, GitError> {
+        let rel = Path::new(path);
+        let safe = !path.is_empty()
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if safe {
+            Ok(self.root.join(rel))
+        } else {
+            Err(GitError::Failed {
+                kind: FailureKind::Other,
+                message: format!("invalid path {path}"),
+            })
+        }
     }
 
     /// Stages files (new, changed or deleted).
