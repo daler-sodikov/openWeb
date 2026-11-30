@@ -2582,6 +2582,44 @@ pub struct GitRemoteFinished {
     pub error: Option<GitRemoteError>,
 }
 
+/// A bookmark of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkInfo {
+    /// Stable id, also across sessions.
+    pub id: u32,
+    /// Project-relative path with `/`.
+    pub path: String,
+    /// Zero-based line.
+    pub line: u32,
+    /// `0` to `9`, unique in the project.
+    pub mnemonic: Option<u32>,
+    /// The user's note; empty when there is none.
+    pub description: String,
+    /// The line it was on is gone (the file changed outside the editor, or
+    /// was deleted): it sits on the nearest line that exists.
+    pub stale: bool,
+}
+
+/// What `bookmark_toggle` did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkToggled {
+    /// A bookmark was added; false: the line had one and it was removed.
+    pub added: bool,
+    /// The bookmark that was added or removed.
+    pub bookmark: BookmarkInfo,
+}
+
+/// The bookmarks changed (`bookmarks-changed-event`): the whole list, by path
+/// and line. Sent after every change, including the moves that follow edits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarksChanged {
+    /// Every bookmark of the project.
+    pub bookmarks: Vec<BookmarkInfo>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

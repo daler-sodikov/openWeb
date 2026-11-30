@@ -16,6 +16,7 @@ ferrule-settings.workspace = true
 thiserror.workspace = true
 ignore.workspace = true
 globset.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 

@@ -2,9 +2,9 @@
 
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitRemoteFinished, GitRemoteProgress, GitStatus,
-    HttpRunFinished, IndexState, PackagesChanged, RunFinished, ServerStatus, TerminalExited,
-    TerminalFrame, TodoChanged,
+    BookmarksChanged, DebugEvent, FileProblems, FsChangeBatch, GitRemoteFinished,
+    GitRemoteProgress, GitStatus, HttpRunFinished, IndexState, PackagesChanged, RunFinished,
+    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -68,6 +68,10 @@ pub struct GitRemoteProgressEvent(pub GitRemoteProgress);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct GitRemoteFinishedEvent(pub GitRemoteFinished);
 
+/// The bookmarks changed (`bookmarks-changed-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct BookmarksChangedEvent(pub BookmarksChanged);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -102,6 +106,9 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
         SessionEvent::GitRemoteFinished(done) => {
             (GitRemoteFinishedEvent::NAME, serde_json::to_value(done))
         }
+        SessionEvent::BookmarksChanged(changed) => {
+            (BookmarksChangedEvent::NAME, serde_json::to_value(changed))
+        }
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -128,6 +135,7 @@ impl<R: Runtime> EventSink for TauriSink<R> {
                 GitRemoteProgressEvent(progress).emit(&self.0)
             }
             SessionEvent::GitRemoteFinished(done) => GitRemoteFinishedEvent(done).emit(&self.0),
+            SessionEvent::BookmarksChanged(changed) => BookmarksChangedEvent(changed).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");
