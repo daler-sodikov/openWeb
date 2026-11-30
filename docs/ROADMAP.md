@@ -720,6 +720,27 @@ Playwright test is clicked and starts nothing. Supporting it needs
 auto-attach to child processes (`NodeWorker` / `Target.setAutoAttach`).
 Evidence: ARCHITECTURE.md, 4.10.7.
 
+**Closed (B-T24): stops are mapped back through source maps.** The execution
+line and every frame of the call stack show the original file and line (the
+generated position stays in `DebugLocation.generated`). Core keeps each
+script's `sourceMapURL` from `Debugger.scriptParsed` (bounded: 20,000 scripts,
+no `data:` URL over 4 MB), reads the map when a stop first needs it (5 s budget
+per stop, ends with the session, never over the network) and keeps at most 32
+decoded maps. A map that is missing, too large or broken is logged and its
+frames keep the generated position; library frames are never mapped. The
+mapped file goes through the same project-relative path rules as any other
+frame. Checked with real Node on the TypeScript fixture (`debug-app`) and with
+the real Vitest 5.1.1 e2e (`src/math.ts`, line index 1). Known limit: the
+call stack has no UI yet, so its original lines are checked in the core test
+only. A frame on the first line of a wrapped module reports a negative column,
+which is clamped to 0; a stop there maps only if the map has a segment at or
+before column 0 of that line.
+Other known limits of the mapping: a source such as `webpack://...` has no
+file and is dropped, so its frames keep the generated position; the 20,000-URL
+cap is first come, first kept (scripts parsed later are not mapped); a slow
+map can delay a stop by up to 5 s (the budget of one stop); a stop with more
+than 32 user scripts maps the 32 innermost.
+
 **Open items from the review of B-T12 (small, none blocks it).**
 
 - Re-check Vitest 3 and 4 for the debug flags now that B-T22 fixed `-t`;
@@ -736,16 +757,6 @@ Evidence: ARCHITECTURE.md, 4.10.7.
   would make it diagnosable.
 - One command test asserts `args[1] == "run"`; prefer a `contains` check.
 - Jest is covered at command level only; a gated real-Jest test would close it.
-
-**Open item (found in M5b-10, from M5b-7): stops are not mapped through source
-maps.** A paused frame shows the position Node reports, which is the generated
-one. Breakpoints are set through source maps (original to generated), but the
-way back is missing. In a file that a transformer rewrites, such as Vitest's
-`src/math.ts` (the stop on `return a + b;`, line index 1, is reported at line
-index 3), the editor marks the wrong line, and the same holds for a `.js` file
-compiled from TypeScript. `DebugLocation.generated` is there for this. The
-decoder maps both ways (`run-debug`, `sourcemap.rs`); core would need each
-script's `sourceMapURL` from `Debugger.scriptParsed` and a map per script.
 
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
@@ -1042,6 +1053,33 @@ the spec and gets its own done-when when it starts.
   and `overrides` are not resolved; nothing is ever installed or updated.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
   sending requests and the editor UI are not started), npm dependency panel, TODO,
+  and `overrides` are not resolved.
+- npm commands: install, add, remove, update and outdated through the detected
+  manager are done in `core` (`Session::package_command`, `package_outdated`,
+  `cancel_package_outdated`; `crates/project` plans the arguments and parses
+  `outdated`; P3R-T13). They are not Tauri commands yet and there is no UI, so
+  `PackageOperation` and `OutdatedReport` are not in the generated bindings
+  (`RunFinished.failure` is). Known gaps: the `outdated` table of Bun is
+  parsed from the format of its documentation and tests, not checked against a
+  real registry (the sandbox is offline; only the "nothing to look up" and
+  "no lock file" answers of Bun 1.4 were run); Yarn 2+ has no `outdated`
+  (reported as unsupported); a failure's reason (`failure`) is read from the
+  last screen of the run, so a message that scrolled away is not seen and the
+  reason is then just the exit code; a package command is not re-runnable from
+  its tab (start it again from the dependencies); the frontend must call
+  `disk_changed`/`reload_document` for an open `package.json` as it does for
+  any watcher change (tested in core); `catalog:` and `overrides` still are
+  not resolved; Windows has run none of this yet (npm and Yarn shims go
+  through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
+  like).
+- HTTP client (`.http` files), local history, TODO,
+  sending requests done in the same crate and in `core`, P3R-T10. The executor
+  has no IPC commands yet: `http_run`, `http_cancel`, `http_environments` and
+  `http_discard` exist on `Session` but are not registered in `src-tauri`, and
+  `HttpFinishedEvent` is not in `collect_events!`; both belong to P3R-T12, which
+  owns the IPC surface. Open: the editor UI and response panel, dynamic variables beyond
+  `$timestamp`, cookies, proxy settings, saving a binary body, macOS/Windows
+  runs of the TLS tests), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes

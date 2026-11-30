@@ -488,11 +488,11 @@ pub(crate) fn spawn_engine(
 }
 
 /// What a script's source map says, with its sources as project paths.
-struct Mapped {
-    map: SourceMap,
+pub(crate) struct Mapped {
+    pub(crate) map: SourceMap,
     /// Each source as `map.sources()` has it, and as a project-relative (or
     /// absolute) path.
-    sources: Vec<(String, String)>,
+    pub(crate) sources: Vec<(String, String)>,
 }
 
 struct Script {
@@ -853,7 +853,7 @@ fn same_path(a: &str, b: &str) -> bool {
 /// Reads and decodes the map a script names, or `None` (with a log line)
 /// when there is none to use. Never over the network; a file map must be
 /// inside the project or next to the script, and at most 50 MB.
-async fn load_map(root: &Path, script_url: &str, map_url: &str) -> Option<Mapped> {
+pub(crate) async fn load_map(root: &Path, script_url: &str, map_url: &str) -> Option<Mapped> {
     let script_path = rd::file_url_to_path(script_url)?;
     let script_dir = script_path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let (map, map_dir) = if map_url.starts_with("data:") {

@@ -24,6 +24,17 @@ All notable changes to this project are documented here. The format follows
   the console, and "add to watches" from a variable (listed in
   `docs/ROADMAP.md`).
 
+### Fixed (B-T24: stops are mapped back through source maps)
+
+- The execution line and the call stack of a paused debug session showed the
+  generated position: in Vitest's `src/math.ts` the editor marked line 4
+  instead of line 2 (`return a + b;`), and the same for a `.js` file compiled
+  from TypeScript. Each stop is now mapped through the script's source map
+  (inline `data:` URL or a `.map` file next to the script or in the project),
+  for the top frame and every frame of the stack. Frames with no map, a map
+  that is missing or broken, and library frames keep Node's position; a failing
+  map is logged and never ends the session.
+
 ### Added (P3R-T08: TODO/FIXME index)
 
 - `ferrule-indexer` finds TODO-like markers in comments only: a file is parsed
@@ -81,6 +92,39 @@ All notable changes to this project are documented here. The format follows
   windows on one project at the same time.
 - New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
 
+### Added (P3R-T13: install, add, remove, update and outdated in core)
+
+- `Session::package_command` runs `install`, `add` (to `dependencies`,
+  `devDependencies`, `optionalDependencies` or `peerDependencies`), `remove`
+  and `update` with the project's package manager, as a run: the output goes
+  to the Run window, `stop_run` ends it with its whole process tree, and the
+  project must be trusted first (install scripts run code). The package is
+  chosen the way each manager does it: npm `--workspace`, pnpm `--filter`,
+  Yarn `workspace`, Bun by running in the package's folder; the root of a pnpm
+  workspace gets `--workspace-root`.
+- `Session::package_outdated` asks the manager which packages are outdated
+  (`outdated --json` for npm, `--format json` for pnpm, `--json` for Yarn 1,
+  the table of Bun) and returns typed `OutdatedPackage` values. It reads the
+  registry, so it runs only when called, never in the background; the project
+  must be trusted; `cancel_package_outdated` ends it, and it gives up after
+  two minutes. The managers' exit code 1 with a list is not a failure; an
+  error with no list is one, whatever the exit code.
+- Errors: a missing manager says which program and where it looked, an
+  unreachable registry says so (`outdated` error and `RunFinished.failure`),
+  and a failed install reports its exit code in `RunFinished.failure`.
+- Package names that start with `-` or contain a space are refused, so a name
+  cannot become an option.
+- `SessionConfig.tool_path` sets where managers are looked for (default: the
+  process's `PATH`).
+- `ferrule_project::{plan, parse_outdated}` (pure planning and parsing) with
+  unit tests; core integration tests with a fake manager script for each
+  operation, cancel and failure, and one test with the real Bun against a
+  local package (offline).
+- A package run cannot be run again from its tab (`rerun` says so).
+- Not done: Tauri commands and UI (the new types are not in the generated
+  bindings yet), Yarn 2+ `outdated`, installs from a lock file only
+  (`--frozen-lockfile`/`ci`).
+
 ### Added (P3R-T02: package manager and dependency model)
 
 - `ferrule_project::PackageModel`: the package manager, the workspace packages
@@ -115,6 +159,36 @@ All notable changes to this project are documented here. The format follows
 - Not done: Tauri command registration and any UI (so the types do not appear
   in the generated TypeScript bindings yet), running installs, and
   `catalog:`/`overrides` resolution.
+
+### Added (P3R-T10: sending `.http` requests)
+
+- `ferrule_http_client::execute` sends one resolved request: redirects are
+  followed by us (limit configurable, `0` follows none; the chain is recorded;
+  `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a
+  redirect leaves the server; 301/302 of a POST and 303 become a GET), one
+  deadline covers connect, headers and body, and a `CancellationToken` stops it
+  at once, also in the middle of the body. TLS is rustls with the operating
+  system's trusted roots.
+- Responses: status, headers, size, timings (headers, body, total), the
+  redirect chain, and the body detected as JSON, text or binary. A body over
+  1 MiB streams to a file in the project's data folder (hard limit 1 GiB);
+  a transfer that fails or is cancelled leaves no file.
+- Session API and typed events: `http_environments`, `http_run` (explicit
+  only; refuses unknown environments, undefined variables and syntax errors
+  before anything is sent), `http_cancel`, `http_discard`, and
+  `SessionEvent::HttpFinished` (`http-finished-event`). Environment values
+  never reach the frontend (names only). Closing the project cancels requests
+  and deletes the body files.
+- Secrets: values of the private environment file are not logged and appear in
+  no error or `Debug` output (query strings are dropped from logs, errors and
+  redirect chains); tests capture all log levels to check it.
+- Dependencies: `reqwest` 0.13 (already present for Tauri, now with rustls),
+  `rustls` with the `ring` provider (not `aws-lc-rs`: its OpenSSL license is not
+  allowed), `rcgen` and `tokio-rustls` for tests only. See
+  `THIRD_PARTY_LICENSES.md`.
+- Not done: Tauri command registration and the UI (`src-tauri`), `{{$uuid}}`
+  and other dynamic variables (only `{{$timestamp}}`), proxies configured in
+  settings, cookies.
 
 ### Added (P3R-T01: `.http` file parser)
 
