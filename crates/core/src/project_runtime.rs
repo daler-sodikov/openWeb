@@ -55,6 +55,10 @@ pub(crate) struct ProjectRuntime {
     pub runs: Arc<crate::runs::Runs>,
     /// Debug sessions (each one is also a run).
     pub debug: Arc<crate::debug::Debugs>,
+    /// Snapshots of the project's files (local history).
+    pub history: Arc<crate::history::LocalHistory>,
+    /// The package model (`package.json` files, lock files).
+    pub packages: crate::packages::Packages,
     /// Whether the user trusted the project to run commands.
     trusted: AtomicBool,
     /// The background index build (awaited when the project closes).
@@ -141,6 +145,21 @@ impl ProjectRuntime {
             sink.clone(),
         );
         let debug = crate::debug::Debugs::new(sink.clone(), debug_connector, breakpoints);
+        let cancel = CancellationToken::new();
+        let history_settings = ferrule_settings::load_user_settings(&settings_file)
+            .map(|s| s.local_history)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "settings unreadable; local history uses its defaults");
+                ferrule_settings::LocalHistorySettings::default()
+            });
+        let history = Arc::new(crate::history::LocalHistory::open(
+            data_dir.join("history").join(&hash),
+            &history_settings,
+            // Not a child of `cancel`: closing the project cancels that
+            // first, and snapshots still queued must be written, not dropped.
+            // The worker's own shutdown cancels this one if it takes too long.
+            CancellationToken::new(),
+        ));
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
@@ -154,7 +173,7 @@ impl ProjectRuntime {
             lsp,
             index: RwLock::new(None),
             watcher: Mutex::new(None),
-            cancel: CancellationToken::new(),
+            cancel,
             cache_file: data_dir.join("index").join(format!("{hash}.json")),
             project_file,
             recent: Mutex::new(stored.recent),
@@ -162,6 +181,8 @@ impl ProjectRuntime {
             git,
             runs,
             debug,
+            history,
+            packages: crate::packages::Packages::default(),
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),
             git_start: Mutex::new(None),
@@ -180,6 +201,13 @@ impl ProjectRuntime {
         // Debug sessions first: their `Ended` events go out while the
         // runtime is alive, and their tasks are gone before the runs close.
         self.debug.shut_down().await;
+        let history = self.history.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || history.shut_down()).await,
+            Ok(true)
+        ) {
+            still_running.push("local history".to_owned());
+        }
         let me = self.clone();
         match tokio::task::spawn_blocking(move || me.terminals.close_all_and_wait(CLOSE_WAIT)).await
         {
@@ -389,6 +417,7 @@ fn on_fs_change(
         })
         .collect();
     let mut changes = Vec::new();
+    let package_paths: Vec<PathBuf>;
     {
         // Lock order: index, then watcher (the only place holding both).
         let Ok(mut guard) = runtime.index.write() else {
@@ -404,6 +433,7 @@ fn on_fs_change(
         if relevant.is_empty() {
             return;
         }
+        package_paths = relevant.clone();
         let new_dirs = index.update(registry, &relevant);
         if let Ok(mut slot) = runtime.watcher.lock()
             && let Some(watcher) = slot.as_mut()
@@ -436,5 +466,13 @@ fn on_fs_change(
     }
     sink.emit(SessionEvent::FsChanged(FsChangeBatch { changes }));
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    if let Some(report) = runtime.packages.refresh(project, &package_paths) {
+        sink.emit(SessionEvent::PackagesChanged(
+            ferrule_ipc::PackagesChanged {
+                packages: report.packages,
+                manager_changed: report.manager_changed,
+            },
+        ));
+    }
     runtime.git.request_refresh();
 }

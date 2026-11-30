@@ -32,6 +32,8 @@ ferrule-lsp-client = { path = "crates/lsp-client" }
 ferrule-dap-client = { path = "crates/dap-client" }
 ferrule-cdp-client = { path = "crates/cdp-client" }
 ferrule-git = { path = "crates/git" }
+ferrule-local-history = { path = "crates/local-history" }
+ferrule-http-client = { path = "crates/http-client" }
 # Without default features: only the app enables the native backend
 # (its "native" feature), so every other crate builds without it.
 ferrule-terminal = { path = "crates/terminal", default-features = false }
@@ -55,6 +57,9 @@ specta = { version = "=2.0.0-rc.26", features = ["derive"] }
 specta-typescript = "=0.0.13"
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 tempfile = "3"
+# P3R-T07: content hash of local-history blobs (MIT OR Apache-2.0, RustCrypto;
+# already in the tree).
+sha2 = "0.10"
 # M1
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 tree-sitter = "0.27"

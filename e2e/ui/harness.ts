@@ -115,19 +115,59 @@ export function initGitRepo(project: string): void {
   git(project, "commit", "-q", "-m", "Initial commit");
 }
 
-/** Waits until the project index is built. */
+const INDEX_TIMEOUT_MS = 20_000;
+const INDEX_CALL_TIMEOUT_MS = 5_000;
+
+/**
+ * Waits until the project index is built, i.e. `search_everywhere` reports
+ * `indexing: false`. Every sample is recorded: on Windows CI this wait timed
+ * out at 20 s in three different run.spec tests (B-T18) while the index of
+ * the fixture takes milliseconds, and a plain poll could not tell "the
+ * backend kept answering `indexing: true`" from "the call never returned".
+ * The failure message says which, and whether the backend still answers
+ * `/health`.
+ */
 export async function waitForIndex(): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const r = (await backend("search_everywhere", { query: "", tab: "files" })) as {
+  const started = Date.now();
+  const samples: string[] = [];
+  let calls = 0;
+  while (Date.now() - started < INDEX_TIMEOUT_MS) {
+    calls++;
+    const at = Date.now() - started;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const answer = await Promise.race([
+        backend("search_everywhere", { query: "", tab: "files" }) as Promise<{
           indexing: boolean;
-        };
-        return r.indexing;
-      },
-      { timeout: 20_000 },
-    )
-    .toBe(false);
+        }>,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`no answer within ${String(INDEX_CALL_TIMEOUT_MS)} ms`));
+          }, INDEX_CALL_TIMEOUT_MS);
+        }),
+      ]);
+      if (!answer.indexing) return;
+      samples.push(`+${String(at)} ms: indexing=true`);
+    } catch (error: unknown) {
+      samples.push(`+${String(at)} ms: call failed: ${String(error)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const health = await fetch(`${BACKEND_URL}/health`, { signal: AbortSignal.timeout(3_000) })
+    .then((r) => `answered ${String(r.status)}`)
+    .catch((error: unknown) => `did not answer (${String(error)})`);
+  const shown =
+    samples.length > 6 ? [...samples.slice(0, 2), "...", ...samples.slice(-4)] : samples;
+  throw new Error(
+    [
+      `The project index was not ready after ${String(INDEX_TIMEOUT_MS / 1000)} s: ` +
+        "waiting for search_everywhere to answer indexing=false.",
+      `${String(calls)} calls; backend /health ${health}.`,
+      `Samples:\n${shown.join("\n") || "(none)"}`,
+    ].join("\n"),
+  );
 }
 
 /** Closes the backend's project; returns what it reported still running. */
