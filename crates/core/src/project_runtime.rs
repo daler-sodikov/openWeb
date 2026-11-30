@@ -61,6 +61,8 @@ pub(crate) struct ProjectRuntime {
     pub history: Arc<crate::history::LocalHistory>,
     /// The package model (`package.json` files, lock files).
     pub packages: crate::packages::Packages,
+    /// HTTP requests of `.http` files in flight.
+    pub http: Arc<crate::http::Http>,
     /// Whether the user trusted the project to run commands.
     trusted: AtomicBool,
     /// The background index build (awaited when the project closes).
@@ -163,6 +165,11 @@ impl ProjectRuntime {
             CancellationToken::new(),
         ));
         let todo_settings_file = settings_file.clone();
+        let http = crate::http::Http::new(
+            sink.clone(),
+            data_dir.join("http").join(&hash),
+            cancel.child_token(),
+        );
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
@@ -187,6 +194,7 @@ impl ProjectRuntime {
             settings_file: todo_settings_file,
             history,
             packages: crate::packages::Packages::default(),
+            http,
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),
             git_start: Mutex::new(None),
@@ -211,6 +219,9 @@ impl ProjectRuntime {
             Ok(true)
         ) {
             still_running.push("local history".to_owned());
+        }
+        if !self.http.shut_down().await {
+            still_running.push("HTTP requests".to_owned());
         }
         let me = self.clone();
         match tokio::task::spawn_blocking(move || me.terminals.close_all_and_wait(CLOSE_WAIT)).await

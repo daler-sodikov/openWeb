@@ -1065,6 +1065,13 @@ the spec and gets its own done-when when it starts.
   through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
   like).
 - HTTP client (`.http` files), local history, TODO,
+  sending requests done in the same crate and in `core`, P3R-T10. The executor
+  has no IPC commands yet: `http_run`, `http_cancel`, `http_environments` and
+  `http_discard` exist on `Session` but are not registered in `src-tauri`, and
+  `HttpFinishedEvent` is not in `collect_events!`; both belong to P3R-T12, which
+  owns the IPC surface. Open: the editor UI and response panel, dynamic variables beyond
+  `$timestamp`, cookies, proxy settings, saving a binary body, macOS/Windows
+  runs of the TLS tests), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes

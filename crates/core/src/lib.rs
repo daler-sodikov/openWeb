@@ -12,6 +12,7 @@ mod events;
 mod git;
 mod history;
 mod hover_html;
+mod http;
 mod intel;
 mod lsp;
 mod package_commands;

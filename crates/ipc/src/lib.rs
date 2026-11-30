@@ -2281,6 +2281,163 @@ pub struct OutdatedReport {
     pub packages: Vec<OutdatedPackage>,
 }
 
+/// The environments an `.http` file can run in (`http_environments`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpEnvironments {
+    /// Names from `http-client.env.json` and `http-client.private.env.json`
+    /// next to the file, sorted. Values are never sent to the frontend.
+    pub names: Vec<String>,
+    /// Why an environment file could not be read, if so.
+    pub error: Option<String>,
+}
+
+/// Sends one request of an open `.http` document. Nothing is ever sent
+/// without this explicit command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunRequest {
+    /// The `.http` document.
+    pub doc_id: DocId,
+    /// One-based line inside the request's block (the request line, a
+    /// header, the body or its `###` title).
+    pub line: u32,
+    /// The environment to take variables from, if any.
+    pub environment: Option<String>,
+    /// Whole-exchange deadline in milliseconds (default 30000).
+    pub timeout_ms: Option<u32>,
+    /// Redirects to follow (default 10; 0 follows none).
+    pub max_redirects: Option<u32>,
+}
+
+/// A request was started; its result arrives as an `HttpRunFinished` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunStarted {
+    /// Id for `http_cancel`, `http_discard` and the finished event.
+    pub id: u32,
+}
+
+/// A header name and value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpHeader {
+    /// Name, lower case.
+    pub name: String,
+    /// Value.
+    pub value: String,
+}
+
+/// What a response body looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpBodyKind {
+    /// JSON.
+    Json,
+    /// Text.
+    Text,
+    /// Anything else.
+    Binary,
+}
+
+/// A redirect that was followed (query strings removed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpHop {
+    /// The URL that redirected.
+    pub from: String,
+    /// Its status code.
+    pub status: u16,
+    /// Where it pointed.
+    pub to: String,
+}
+
+/// How long a request took, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpTimings {
+    /// Start to the headers of the final answer.
+    pub headers_ms: f64,
+    /// Headers to the last body byte.
+    pub body_ms: f64,
+    /// All of it.
+    pub total_ms: f64,
+}
+
+/// An answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpResponseInfo {
+    /// Status code.
+    pub status: u16,
+    /// Reason phrase.
+    pub reason: String,
+    /// Headers in order.
+    pub headers: Vec<HttpHeader>,
+    /// Body size in bytes.
+    pub size: f64,
+    /// What the body looks like.
+    pub kind: HttpBodyKind,
+    /// The body as text, for JSON and text kept in memory.
+    pub body_text: Option<String>,
+    /// File holding a body that was too big for memory. It stays until
+    /// `http_discard` (or the project closes).
+    pub body_file: Option<String>,
+    /// Redirects followed.
+    pub redirects: Vec<HttpHop>,
+    /// The URL that answered (query removed).
+    pub final_url: String,
+    /// Timings.
+    pub timings: HttpTimings,
+}
+
+/// Why a request produced no response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpErrorKind {
+    /// The user cancelled.
+    Cancelled,
+    /// The deadline passed.
+    Timeout,
+    /// More redirects than allowed.
+    TooManyRedirects,
+    /// TLS handshake or certificate failure.
+    Tls,
+    /// Could not connect.
+    Connect,
+    /// The body was larger than the hard limit.
+    TooLarge,
+    /// The request itself is wrong (URL, method, header, body file).
+    InvalidRequest,
+    /// Anything else.
+    Other,
+}
+
+/// A failed request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunError {
+    /// Category.
+    pub kind: HttpErrorKind,
+    /// A sentence; never holds a variable's value or a query string.
+    pub message: String,
+    /// Redirects followed before a `TooManyRedirects`.
+    pub redirects: Vec<HttpHop>,
+}
+
+/// A request ended (`http-finished-event`): exactly one of `response` and
+/// `error` is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunFinished {
+    /// The id `http_run` returned.
+    pub id: u32,
+    /// The answer.
+    pub response: Option<HttpResponseInfo>,
+    /// Why there is none.
+    pub error: Option<HttpRunError>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

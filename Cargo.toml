@@ -98,6 +98,11 @@ oxc_span = "0.157"
 # M5b: Node debugger. Plain ws:// on loopback, so no TLS feature.
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# P3R-T10: HTTP execution. rustls with the ring provider (no aws-lc: its
+# OpenSSL license is not on the allowlist) and the platform verifier for the
+# system roots.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "http2", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # M4 terminal backend (optional "native" feature of ferrule-terminal)
 portable-pty = "0.9"
 alacritty_terminal = "0.26"
