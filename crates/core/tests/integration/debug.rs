@@ -1652,9 +1652,38 @@ async fn real_node_a_ts_breakpoint_hits_with_a_condition_and_a_log_point_prints(
         .collect();
     assert_eq!(
         pauses,
-        ["paused(breakpoint,4)"],
-        "only the book (12 > 5) stopped"
+        ["paused(breakpoint,9)"],
+        "only the book (12 > 5) stopped, at its original line"
     );
+    // The stop and the call stack are in the original file: the generated
+    // line was 4 (B-T24). The caller is main.js, which has no map.
+    let frames: Vec<(String, u32)> = events
+        .debug(session)
+        .into_iter()
+        .rev()
+        .find_map(|e| match e.event {
+            DebugEventKind::Paused { frames, .. } => Some(
+                frames
+                    .into_iter()
+                    .map(|f| (f.location.path_or_script, f.location.line))
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(frames[0], ("src/app.ts".to_owned(), 9), "{frames:?}");
+    assert_eq!(
+        frames[1],
+        ("src/app.ts".to_owned(), 20),
+        "the call of total(cart): {frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|(path, line)| path == "main.js" && *line == 1),
+        "a frame with no map keeps its position: {frames:?}"
+    );
+
     assert!(
         !events.output(run).contains("sum is"),
         "the log point has not run yet:\n{}",
@@ -1712,7 +1741,7 @@ async fn real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads() {
     })
     .await;
     wait_until(&events, session, "the hit", |k| {
-        k.iter().any(|k| k == "paused(breakpoint,4)")
+        k.iter().any(|k| k == "paused(breakpoint,9)")
     })
     .await;
     s.stop_debug(session).await.unwrap();
