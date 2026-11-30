@@ -1425,6 +1425,47 @@ Decision: **B + E.**
 Playwright runs under Bun today (`bunx playwright test`). If that breaks,
 only that CI step moves to Node and this section records why.
 
+### CI layout (`.github/workflows/ci.yml`)
+
+Goal: wall time is the longest job, not the sum of all checks, and one change
+starts one full run.
+
+- **One run per change.** `pull_request` covers every PR branch; `push` only
+  runs for `main`, `m5a`, `m6` and `v*` tags. The concurrency group is the
+  branch name (`github.head_ref || github.ref_name`), and a newer push to a
+  PR cancels its older run. Runs of the long-lived branches are never
+  cancelled.
+- **Three parallel jobs per OS** (Linux, macOS, Windows): `Rust` (rustfmt on
+  Linux, clippy twice, `cargo test` with `FERRULE_REQUIRE_TS_SERVER=1`), `JS`
+  (Prettier on Linux, ESLint, tsc, Vitest) and `E2E` (headless backend build,
+  then Playwright). The cheap checks come first in each job. `JS` builds the
+  small `export-bindings` binary once (`gen:ipc`) and then runs the tools
+  through the `lint:run`, `typecheck:run` and `test:run` scripts, which do not
+  generate again; `lint`, `typecheck` and `test` still do.
+- **E2E is sharded** (`--shard=1/2`, `--shard=2/2`) on every OS. Specs share
+  no state: each test copies its own project from `fixtures/` and the
+  backend closes it afterwards, and every shard runs on its own machine.
+- **Caches: only Rust build output.** `Swatinem/rust-cache` is saved only by
+  pushes (`main`, `m5a`, `m6`) and restored by pull requests: `rust` (Rust
+  job) and `e2e` (E2E jobs; the JS job restores it without saving), so the
+  repository's 10 GB cache limit holds. It is the cache that matters:
+  measured warm against cold, Windows' backend build went from about 190 s to
+  45-61 s, generating the IPC types from 197 s to 43 s, and macOS
+  `cargo test` from 171 s to 49 s. The `.deb` files of the Linux packages and
+  Playwright's Chromium were also measured with `actions/cache` and are
+  **not** cached: a restore did not beat the plain step (apt still spends
+  31-61 s unpacking and configuring; Chromium installs in 12-18 s, and the
+  restore saved about 10 s on macOS and nothing elsewhere). What made Windows'
+  Chromium step take 196 s was `--with-deps`, which only Linux gets now.
+  `bun install`, the TypeScript language server, Node and the Rust toolchain
+  are fast and not cached.
+- **Job names.** No branch has required status checks, so the jobs are
+  named for what they check: `Rust (<os>)`, `JS (<os>)`,
+  `E2E (<os>, shard i/2)` and `cargo-deny`. If a branch ever requires checks,
+  require these names (and update them with the workflow).
+- No bundling runs in CI; release bundles are built by hand with
+  `bun tauri build`.
+
 ## 8. Milestone roadmap
 
 Detailed task lists live in [ROADMAP.md](ROADMAP.md).

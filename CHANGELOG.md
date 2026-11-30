@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (B-T19: faster CI)
+
+- One full run per change: `push` only runs for `main`, `m5a`, `m6` and `v*`
+  tags, pull requests are covered by `pull_request`, and the concurrency group
+  is the branch name, so a newer push cancels the older run.
+- Each OS runs three parallel jobs (`Rust`, `JS`, `E2E`) instead of one long
+  job, the cheap checks first. Playwright runs in two shards per OS. Chromium
+  is installed with `--with-deps` on Linux only (Windows' Chromium step: 196 s
+  to about 12 s).
+- The Rust cache is saved only by pushes to `main`, `m5a` and `m6`; pull
+  requests restore it. Caching the Linux `.deb` files and Chromium was
+  measured and left out (no faster than the plain steps).
+- Jobs are named `Rust (<os>)`, `JS (<os>)`, `E2E (<os>, shard i/2)` and
+  `cargo-deny`; the former `Check (<os>)` jobs are gone (no branch requires
+  status checks).
+- New scripts `lint:run`, `typecheck:run` and `test:run` (the same tools
+  without regenerating the IPC types); `lint`, `typecheck` and `test` are
+  unchanged. No check was dropped on any OS.
+
 ### Added (P3R-T09: bookmarks in core)
 
 - Persistent per-project bookmarks: a file and a line, an optional mnemonic
