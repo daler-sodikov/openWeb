@@ -11,9 +11,14 @@
 //! [`Project::detect_workspace`] finds `tsconfig`/`jsconfig` files and
 //! npm/yarn/pnpm/Bun workspace packages.
 
+mod package_commands;
 mod packages;
 mod workspace;
 
+pub use package_commands::{
+    OutdatedPackage, OutdatedParseError, PackageOp, PackageTarget, PlanError, PlannedCommand,
+    parse_outdated, plan,
+};
 pub use packages::{Dependency, DependencyKind, PackageInfo, PackageModel, Refresh, WorkspaceKind};
 pub use workspace::{Detected, Detection, PackageManager, Workspace};
 

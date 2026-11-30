@@ -31,7 +31,7 @@ pub use breakpoints::{
 };
 pub use command::{
     CommandError, CommandLine, DebugFlags, Os, Tools, command_line, debug_command_line,
-    debug_flags, test_name_pattern,
+    debug_flags, package_manager_command, test_name_pattern,
 };
 pub use config::{
     ConfigError, PackageManager, RunConfig, RunKind, TestFramework, TestRef, TestScope,
