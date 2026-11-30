@@ -1971,6 +1971,89 @@ pub struct TestBlocks {
     pub blocks: Vec<TestBlock>,
 }
 
+/// Where the TODO view looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoScope {
+    /// Every indexed file of the project.
+    Project,
+    /// The open documents, with their unsaved text.
+    OpenFiles,
+    /// One open document.
+    CurrentFile,
+}
+
+/// A page of the TODO list (`todo_list`). Pages are made of whole files, so
+/// a file's markers are never split across pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoQuery {
+    /// Overrides `todo.scope` of the settings.
+    pub scope: Option<TodoScope>,
+    /// The document for [`TodoScope::CurrentFile`].
+    pub doc_id: Option<DocId>,
+    /// Files to skip (from `TodoPage::next_offset`).
+    pub offset: u32,
+    /// Files in the page; `0` means a default of 50.
+    pub limit: u32,
+}
+
+/// A TODO-like marker in a comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    /// Zero-based line.
+    pub line: u32,
+    /// Zero-based UTF-16 column of the match.
+    pub column: u32,
+    /// What the pattern matched (`TODO`).
+    pub tag: String,
+    /// From the match to the end of the comment line.
+    pub text: String,
+    /// Index of the pattern in the settings' list.
+    pub pattern: u32,
+}
+
+/// The markers of one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoFile {
+    /// Project-relative path (an absolute path for a file outside the project).
+    pub path: String,
+    /// Markers in line order.
+    pub items: Vec<TodoItem>,
+}
+
+/// One page of files with markers, in path order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoPage {
+    /// The scope used.
+    pub scope: TodoScope,
+    /// The files of this page.
+    pub files: Vec<TodoFile>,
+    /// Files with markers in all, and markers in all.
+    pub total_files: u32,
+    /// Markers in all files.
+    pub total_items: u32,
+    /// Where the next page starts; `None` on the last page.
+    pub next_offset: Option<u32>,
+    /// Patterns of the settings that are not valid regular expressions.
+    pub invalid_patterns: Vec<String>,
+    /// The project index is still being built, so a project-wide list is
+    /// incomplete; a `TodoChanged` event follows when it is ready.
+    pub indexing: bool,
+}
+
+/// Markers changed (`todo-changed-event`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoChanged {
+    /// Project-relative files whose markers changed; empty means anything
+    /// may have changed (the index became ready, or the patterns changed).
+    pub paths: Vec<String>,
+}
+
 /// Why a local-history revision was taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
