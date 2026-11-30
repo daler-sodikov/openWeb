@@ -145,10 +145,7 @@ async fn variables_complete_from_the_file_and_the_environments_and_are_accepted(
         .completion_details(list.session, host)
         .await
         .unwrap();
-    assert_eq!(
-        details.detail.as_deref(),
-        Some("environment: dev, prod")
-    );
+    assert_eq!(details.detail.as_deref(), Some("environment: dev, prod"));
 
     // Accepting replaces the typed prefix; the braces after the caret are
     // not doubled, so the name goes in without `}}`.
@@ -207,7 +204,13 @@ async fn methods_and_header_names_complete() {
         .expect("Content-Type matches Con");
     assert_eq!(content_type.kind, "property");
     let edit = session
-        .accept_completion(id, version, headers.session, content_type.index, utf16(&text))
+        .accept_completion(
+            id,
+            version,
+            headers.session,
+            content_type.index,
+            utf16(&text),
+        )
         .await
         .unwrap();
     assert_eq!(edit.edits[0].insert, "Content-Type: ");
@@ -306,7 +309,12 @@ async fn definition_goes_to_the_file_variable_and_to_environment_entries() {
     );
     assert!(
         session
-            .goto_definition(id, version, at(&text, "{{base}}", 3), NavKind::Implementation)
+            .goto_definition(
+                id,
+                version,
+                at(&text, "{{base}}", 3),
+                NavKind::Implementation
+            )
             .await
             .unwrap()
             .is_empty()
@@ -332,7 +340,10 @@ async fn the_active_environment_decides_which_entry_is_the_definition() {
         .goto_definition(host.0, host.1, host.2, NavKind::Definition)
         .await
         .unwrap();
-    assert_eq!(nav_summary(&prod), [("api/http-client.env.json".to_owned(), 3, 13)]);
+    assert_eq!(
+        nav_summary(&prod),
+        [("api/http-client.env.json".to_owned(), 3, 13)]
+    );
     assert_eq!(prod[0].preview, "prod: host");
     let _ = (id, version);
 }
@@ -436,7 +447,10 @@ async fn nothing_the_session_returns_contains_a_secret() {
 
 #[tokio::test]
 async fn a_rest_file_works_like_an_http_file_and_other_files_are_untouched() {
-    let dir = project(&[("api/x.REST", "GET /{{missing}}\n"), ("api/note.txt", "{{x}}\n")]);
+    let dir = project(&[
+        ("api/x.REST", "GET /{{missing}}\n"),
+        ("api/note.txt", "{{x}}\n"),
+    ]);
     let session = session(dir.path()).await;
     let rest = session.open_document("api/x.REST".into()).await.unwrap();
     assert_eq!(rest.language.as_deref(), Some("HTTP"));
@@ -444,5 +458,12 @@ async fn a_rest_file_works_like_an_http_file_and_other_files_are_untouched() {
     assert_eq!(found.items.len(), 1);
     let txt = session.open_document("api/note.txt".into()).await.unwrap();
     assert!(txt.language.is_none());
-    assert!(session.doc_diagnostics(txt.doc_id).await.unwrap().items.is_empty());
+    assert!(
+        session
+            .doc_diagnostics(txt.doc_id)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
 }

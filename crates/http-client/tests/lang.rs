@@ -105,8 +105,7 @@ fn variables_come_from_the_file_the_environment_and_the_dynamic_ones() {
         env_files: &files,
         active_environment: None,
     };
-    let (found, _) =
-        complete_at("@base = x\n\n### A\nGET {{|\n", &context).expect("completion");
+    let (found, _) = complete_at("@base = x\n\n### A\nGET {{|\n", &context).expect("completion");
     assert_eq!(
         labels(&found),
         ["$timestamp", "base", "host", "token", "version"]
@@ -145,13 +144,19 @@ fn only_the_active_environment_and_shared_apply() {
 #[test]
 fn a_variable_defined_after_the_request_is_not_offered() {
     let context = LangContext::default();
-    let (found, _) =
-        complete_at("@a = 1\n### R\nGET {{|\n### Next\n@later = 2\nGET /\n", &context).unwrap();
+    let (found, _) = complete_at(
+        "@a = 1\n### R\nGET {{|\n### Next\n@later = 2\nGET /\n",
+        &context,
+    )
+    .unwrap();
     assert!(labels(&found).contains(&"a"));
     assert!(!labels(&found).contains(&"later"));
     // But the next request sees both.
-    let (next, _) = complete_at("@a = 1\n### R\nGET /\n### Next\n@b = 2\nGET {{|\n", &context)
-        .unwrap();
+    let (next, _) = complete_at(
+        "@a = 1\n### R\nGET /\n### Next\n@b = 2\nGET {{|\n",
+        &context,
+    )
+    .unwrap();
     assert!(labels(&next).contains(&"a"));
     assert!(labels(&next).contains(&"b"));
 }
@@ -176,10 +181,16 @@ fn the_closing_braces_are_added_only_when_missing() {
     let a = closed.items.iter().find(|i| i.label == "a").unwrap();
     assert_eq!(a.insert, "a");
     let (spaced, _) = complete_at("@a = 1\nGET {{| }}", &context).unwrap();
-    assert_eq!(spaced.items.iter().find(|i| i.label == "a").unwrap().insert, "a");
+    assert_eq!(
+        spaced.items.iter().find(|i| i.label == "a").unwrap().insert,
+        "a"
+    );
     // Inside a reference that is already closed.
     let (inside, _) = complete_at("@a = 1\nGET {{|old}}", &context).unwrap();
-    assert_eq!(inside.items.iter().find(|i| i.label == "a").unwrap().insert, "a");
+    assert_eq!(
+        inside.items.iter().find(|i| i.label == "a").unwrap().insert,
+        "a"
+    );
 }
 
 #[test]
@@ -217,7 +228,14 @@ fn nothing_completes_in_comments_titles_or_outside_braces() {
 #[test]
 fn methods_complete_on_an_empty_line_and_the_first_word() {
     let context = LangContext::default();
-    for marked in ["|", "|\n", "\n\n|", "### A\n|\n", "@a = 1\n\nPO|", "### A\n# c\n  GE|"] {
+    for marked in [
+        "|",
+        "|\n",
+        "\n\n|",
+        "### A\n|\n",
+        "@a = 1\n\nPO|",
+        "### A\n# c\n  GE|",
+    ] {
         let (found, text) = complete_at(marked, &context).unwrap_or_else(|| panic!("{marked:?}"));
         assert!(labels(&found).contains(&"GET"), "{marked:?}");
         assert!(labels(&found).contains(&"POST"), "{marked:?}");
@@ -244,7 +262,12 @@ fn methods_are_not_offered_after_the_method_or_in_a_body() {
 #[test]
 fn header_names_complete_after_the_request_line() {
     let context = LangContext::default();
-    for marked in ["GET /\n|", "GET /\nAcc|", "GET /\nAccept: a\nCon|\n", "GET /\n|\n"] {
+    for marked in [
+        "GET /\n|",
+        "GET /\nAcc|",
+        "GET /\nAccept: a\nCon|\n",
+        "GET /\n|\n",
+    ] {
         let (found, text) = complete_at(marked, &context).unwrap_or_else(|| panic!("{marked:?}"));
         assert!(labels(&found).contains(&"Content-Type"), "{marked:?}");
         assert!(
@@ -258,7 +281,11 @@ fn header_names_complete_after_the_request_line() {
     }
     let (found, text) = complete_at("GET /\nAcc|", &context).unwrap();
     assert_eq!(&text[found.from..], "Acc");
-    let content_type = found.items.iter().find(|i| i.label == "Content-Type").unwrap();
+    let content_type = found
+        .items
+        .iter()
+        .find(|i| i.label == "Content-Type")
+        .unwrap();
     assert_eq!(content_type.insert, "Content-Type: ");
 }
 
@@ -302,7 +329,12 @@ fn the_latest_definition_before_the_request_wins_and_later_ones_do_not_count() {
 #[test]
 fn the_braces_and_the_name_both_count_as_the_reference() {
     let context = LangContext::default();
-    for marked in ["@a = 1\nGET |{{a}}", "@a = 1\nGET {{a|}}", "@a = 1\nGET {{a}}|", "@a = 1\nGET /\nX: {{ a |}}"] {
+    for marked in [
+        "@a = 1\nGET |{{a}}",
+        "@a = 1\nGET {{a|}}",
+        "@a = 1\nGET {{a}}|",
+        "@a = 1\nGET /\nX: {{ a |}}",
+    ] {
         let (text, offset) = caret(marked);
         assert_eq!(definition(&text, offset, &context).len(), 1, "{marked:?}");
     }
@@ -406,13 +438,28 @@ fn messages(text: &str, context: &LangContext<'_>) -> Vec<(String, Severity, Str
 #[test]
 fn undefined_variables_are_warnings_on_the_name() {
     let context = LangContext::default();
-    let found = messages("@a = 1\nGET {{a}}/{{b}}\nX: {{ c }}\n\n{\"k\": \"{{d}}\"}\n", &context);
+    let found = messages(
+        "@a = 1\nGET {{a}}/{{b}}\nX: {{ c }}\n\n{\"k\": \"{{d}}\"}\n",
+        &context,
+    );
     assert_eq!(
         found,
         [
-            ("b".into(), Severity::Warning, "Undefined variable 'b'".into()),
-            ("c".into(), Severity::Warning, "Undefined variable 'c'".into()),
-            ("d".into(), Severity::Warning, "Undefined variable 'd'".into()),
+            (
+                "b".into(),
+                Severity::Warning,
+                "Undefined variable 'b'".into()
+            ),
+            (
+                "c".into(),
+                Severity::Warning,
+                "Undefined variable 'c'".into()
+            ),
+            (
+                "d".into(),
+                Severity::Warning,
+                "Undefined variable 'd'".into()
+            ),
         ]
     );
 }
@@ -424,7 +471,10 @@ fn variables_of_the_environment_and_the_dynamic_ones_are_defined() {
         env_files: &files,
         active_environment: None,
     };
-    let found = messages("GET {{host}}/{{version}}\nX: {{$timestamp}} {{token}}\n", &context);
+    let found = messages(
+        "GET {{host}}/{{version}}\nX: {{$timestamp}} {{token}}\n",
+        &context,
+    );
     assert!(found.is_empty(), "{found:?}");
 }
 
@@ -460,7 +510,11 @@ fn empty_and_unsupported_references_are_reported() {
     assert_eq!(found[0].0, "{{}}");
     assert_eq!(found[0].2, "Empty variable reference");
     assert_eq!(found[1].0, "$nope");
-    assert!(found[1].2.starts_with("Unsupported dynamic variable '$nope'"));
+    assert!(
+        found[1]
+            .2
+            .starts_with("Unsupported dynamic variable '$nope'")
+    );
 }
 
 #[test]
@@ -503,7 +557,18 @@ fn the_fixture_reports_exactly_the_undefined_names() {
 #[test]
 fn nothing_panics_on_odd_input() {
     let context = LangContext::default();
-    for text in ["", "\u{feff}", "{{", "}}{{", "{{}}", "\r\n\r\n", "###", "@", "@=", "\u{feff}GET /{{a}}\r\n"] {
+    for text in [
+        "",
+        "\u{feff}",
+        "{{",
+        "}}{{",
+        "{{}}",
+        "\r\n\r\n",
+        "###",
+        "@",
+        "@=",
+        "\u{feff}GET /{{a}}\r\n",
+    ] {
         let _ = diagnose(text, &context);
         for offset in 0..=text.len() {
             let _ = complete(text, offset, &context);

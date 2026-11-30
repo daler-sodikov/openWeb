@@ -306,7 +306,9 @@ fn request_line(scanner: &mut Scanner, at: usize, text: &str, number: u32) {
     let mut words: Vec<(usize, &str)> = Vec::new();
     let mut index = 0;
     for word in text.split_whitespace() {
-        let offset = text[index..].find(word).map_or(index, |found| index + found);
+        let offset = text[index..]
+            .find(word)
+            .map_or(index, |found| index + found);
         words.push((at + offset, word));
         index = offset + word.len();
     }

@@ -147,9 +147,7 @@ impl SyntaxTree {
             return Vec::new();
         }
         if let Some(lexer) = self.language.def.lexer {
-            let spans = self
-                .lexed
-                .get_or_insert_with(|| lexer(&rope.to_string()));
+            let spans = self.lexed.get_or_insert_with(|| lexer(&rope.to_string()));
             return clip(spans, &range);
         }
         self.load_injections(rope, range.clone());

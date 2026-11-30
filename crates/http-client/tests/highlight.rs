@@ -24,14 +24,14 @@ fn golden_highlights() {
             continue;
         }
         let input = fs::read_to_string(&path).unwrap();
-        let actual =
-            render_highlights(ferrule_http_client::language(), &input, None).unwrap();
+        let actual = render_highlights(ferrule_http_client::language(), &input, None).unwrap();
         let golden = path.with_extension("highlight.golden");
         if update {
             fs::write(&golden, &actual).unwrap();
         } else {
-            let expected = fs::read_to_string(&golden)
-                .unwrap_or_else(|_| panic!("missing {}; run with UPDATE_GOLDEN=1", golden.display()));
+            let expected = fs::read_to_string(&golden).unwrap_or_else(|_| {
+                panic!("missing {}; run with UPDATE_GOLDEN=1", golden.display())
+            });
             for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
                 assert_eq!(got, want, "{}, line {}", path.display(), index + 1);
             }
