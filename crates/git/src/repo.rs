@@ -32,7 +32,7 @@ impl Git {
         }
     }
 
-    fn command(&self, dir: &Path, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, dir: &Path, args: &[&str]) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.current_dir(dir)
             .args(["-c", "core.quotepath=off", "-c", "color.ui=false"])
@@ -115,8 +115,8 @@ impl Git {
 /// A repository (its worktree root).
 #[derive(Debug, Clone)]
 pub struct Repo {
-    git: Git,
-    root: PathBuf,
+    pub(crate) git: Git,
+    pub(crate) root: PathBuf,
     prefix: String,
 }
 
@@ -154,11 +154,11 @@ impl Repo {
         }
     }
 
-    fn run(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    pub(crate) fn run(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
         self.run_with(args, None)
     }
 
-    fn text(&self, args: &[&str]) -> Result<String, GitError> {
+    pub(crate) fn text(&self, args: &[&str]) -> Result<String, GitError> {
         Ok(String::from_utf8_lossy(&self.run(args)?).into_owned())
     }
 
