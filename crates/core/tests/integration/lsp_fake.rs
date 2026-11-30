@@ -449,6 +449,23 @@ async fn rename_edits_every_open_document_at_utf16_positions() {
         "{result:?}"
     );
     assert_eq!(result.open_documents.len(), 2);
+    // Local history kept what both files held before the rename.
+    for (path, before) in [("a.ts", a_text), ("b.ts", b_text)] {
+        let revisions = loop {
+            let found = f
+                .session
+                .local_history_list(path.into(), false)
+                .await
+                .unwrap();
+            if !found.is_empty() {
+                break found;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(revisions[0].trigger, ferrule_ipc::HistoryTrigger::Refactor);
+        let content = f.session.local_history_read(revisions[0].id).await.unwrap();
+        assert_eq!(content.text.as_deref(), Some(before));
+    }
     for replace in &result.open_documents {
         f.session
             .apply_changes(

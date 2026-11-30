@@ -309,7 +309,7 @@ impl GitState {
         }
     }
 
-    fn repo(&self) -> Result<(Repo, String), IpcError> {
+    pub(crate) fn repo(&self) -> Result<(Repo, String), IpcError> {
         let inner = lock(&self.inner)?;
         match &inner.repo {
             Some(repo) => Ok((repo.clone(), repo.prefix().to_owned())),
@@ -503,6 +503,7 @@ impl Session {
                 "the document changed; try again",
             ));
         }
+        let history = self.runtime()?.history.clone();
         blocking(move || {
             let (repo, prefix) = git.repo()?;
             let base = git
@@ -514,6 +515,12 @@ impl Session {
                 .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "no change there"))?;
             let (from, to, insert) = ferrule_git::rollback_hunk(&base, &text, &hunk)
                 .ok_or_else(|| IpcError::new(IpcErrorKind::Internal, "hunk out of range"))?;
+            // The text the rollback is about to change.
+            history.record(
+                &path,
+                text.clone().into_bytes(),
+                ferrule_local_history::Trigger::Rollback,
+            );
             Ok(ipc::DocumentReplace {
                 doc_id,
                 version,

@@ -383,6 +383,128 @@ button {
   border-left-color: var(--fr-text);
 }
 
+/* Debug tool window. */
+.debug-window {
+  min-height: 200px;
+}
+.debug-toolbar {
+  display: flex;
+  gap: 2px;
+  margin-left: 8px;
+}
+.debug-status {
+  margin-left: 12px;
+  color: var(--fr-text-muted);
+}
+.debug-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) minmax(220px, 1.5fr);
+  min-height: 0;
+}
+.debug-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--fr-border);
+}
+.debug-pane:first-child {
+  border-left: 0;
+}
+.debug-side {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+  border-left: 1px solid var(--fr-border);
+}
+.debug-side .debug-pane {
+  border-left: 0;
+}
+.debug-side .debug-pane + .debug-pane {
+  border-top: 1px solid var(--fr-border);
+}
+.debug-pane-title {
+  padding: 2px 8px;
+  color: var(--fr-text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.debug-pane > .vlist,
+.debug-variables,
+.debug-watches,
+.debug-console-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.debug-input {
+  margin: 4px 8px;
+}
+.debug-frame,
+.debug-row,
+.debug-watch,
+.debug-console-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.debug-frame {
+  justify-content: space-between;
+}
+.debug-library {
+  color: var(--fr-text-muted);
+  opacity: 0.7;
+}
+.debug-where,
+.debug-muted {
+  color: var(--fr-text-muted);
+  font-size: 11px;
+}
+.debug-expandable {
+  cursor: pointer;
+}
+.debug-row:hover {
+  background: var(--fr-hover-bg);
+}
+.debug-chevron {
+  width: 10px;
+  color: var(--fr-text-muted);
+}
+.debug-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.debug-value {
+  overflow: hidden;
+  color: var(--fr-info);
+  font-family: var(--fr-font-code);
+  text-overflow: ellipsis;
+}
+.debug-error {
+  color: var(--fr-danger);
+}
+.debug-more {
+  padding: 2px 8px;
+  color: var(--fr-link);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.debug-console-line {
+  font-family: var(--fr-font-code);
+}
+.debug-console-input-line {
+  color: var(--fr-text-muted);
+}
+.debug-remove {
+  margin-left: auto;
+}
+
 /* Breakpoint column: dots for plain, diamonds for conditional and log points. */
 .cm-breakpoint-gutter {
   cursor: pointer;

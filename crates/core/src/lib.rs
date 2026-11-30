@@ -10,15 +10,23 @@ mod debug;
 mod edits;
 mod events;
 mod git;
+mod git_remote;
+mod history;
 mod hover_html;
+mod http_lang;
+
+mod http;
 mod intel;
 mod lsp;
+mod package_commands;
+mod packages;
 mod project_runtime;
 mod refactor;
 mod runs;
 mod search;
 mod session;
 mod terminal;
+mod todo;
 mod trace;
 
 #[cfg(feature = "testing")]

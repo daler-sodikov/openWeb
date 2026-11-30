@@ -222,9 +222,16 @@ export class Workbench implements PaneHost, DocHost {
       showPopup: (popup) => {
         this.showPopup(popup);
       },
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
       sessionEnded: (session) => {
         this.runs.debugEnded(session);
       },
+      shortcutFor: (action) => this.shortcutFor(action),
     });
     toolbar.append(this.runs.toolbar);
     main.append(
@@ -232,6 +239,7 @@ export class Workbench implements PaneHost, DocHost {
       this.problems.element,
       this.terminal.element,
       this.runs.window.element,
+      this.debug.window.element,
       this.git.commit.element,
       this.git.log.element,
     );
@@ -1065,6 +1073,7 @@ export class Workbench implements PaneHost, DocHost {
       this.problems.element,
       this.terminal.element,
       this.runs.window.element,
+      this.debug.window.element,
       this.git.commit.element,
       this.git.log.element,
     ]) {

@@ -163,7 +163,7 @@ pub enum ResolvedBodyPart {
 }
 
 /// A request ready to send.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedRequest {
     /// The method.
     pub method: String,
@@ -178,6 +178,19 @@ pub struct ResolvedRequest {
     /// Everything that could not be resolved. A caller that sends the request
     /// must refuse (or ask) when this is not empty.
     pub unresolved: Vec<Unresolved>,
+}
+
+// Headers, the URL and the body may hold secrets from the private environment
+// file: `Debug` shows the method and sizes only.
+impl fmt::Debug for ResolvedRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResolvedRequest")
+            .field("method", &self.method)
+            .field("headers", &self.headers.len())
+            .field("body_parts", &self.body.len())
+            .field("unresolved", &self.unresolved)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Request {

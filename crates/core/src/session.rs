@@ -65,6 +65,14 @@ pub(crate) struct DocState {
 }
 
 impl DocState {
+    pub(crate) fn line_ending(&self) -> LineEnding {
+        self.line_ending
+    }
+
+    pub(crate) fn bom(&self) -> bool {
+        self.bom
+    }
+
     pub(crate) fn indent_unit(&self) -> &str {
         &self.indent_unit
     }
@@ -165,6 +173,8 @@ pub(crate) struct State {
     pub docs: HashMap<DocId, Arc<DocHandle>>,
     by_path: HashMap<PathBuf, DocId>,
     next_id: u32,
+    /// The environment `.http` completion and diagnostics assume.
+    pub http_environment: Option<String>,
 }
 
 /// Where a session keeps its files, and its platform services.
@@ -186,6 +196,9 @@ pub struct SessionConfig {
     /// Attaches to a program started for debugging; Node's inspector by
     /// default. `None`: there is no debugger and `start_debug` says so.
     pub debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
+    /// Folders (a `PATH`-style list) where package managers are looked for;
+    /// `None`: the `PATH` of the process.
+    pub tool_path: Option<std::ffi::OsString>,
 }
 
 impl std::fmt::Debug for SessionConfig {
@@ -198,6 +211,7 @@ impl std::fmt::Debug for SessionConfig {
             .field("terminal_backend", &self.terminal_backend.is_some())
             .field("run_backend", &self.run_backend.is_some())
             .field("debug_connector", &self.debug_connector.is_some())
+            .field("tool_path", &self.tool_path)
             .finish()
     }
 }
@@ -215,6 +229,7 @@ impl SessionConfig {
             terminal_backend: None,
             run_backend: None,
             debug_connector: Some(Arc::new(crate::debug::CdpConnector)),
+            tool_path: None,
         }
     }
 }
@@ -232,6 +247,7 @@ pub struct Session {
     terminal_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     run_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
+    pub(crate) tool_path: Option<std::ffi::OsString>,
     pub(crate) trace: Option<Arc<TypingTrace>>,
     pub(crate) sink: Arc<dyn EventSink>,
     /// Incremented by every Find in Files request; older requests stop.
@@ -261,6 +277,32 @@ pub(crate) async fn blocking<T: Send + 'static>(
     })?
 }
 
+/// What follows every change of a document's text, in one place so that no
+/// editing path can forget a part of it: the syntax tree, the language
+/// server and, when `follow` is given, the document's breakpoints (they
+/// move with the lines). Returns whether a breakpoint moved or went away, so
+/// the caller can give the debugger the file once the document lock is
+/// released.
+///
+/// Only a reload from disk passes `None`: an external change keeps the lines
+/// of breakpoints as they are (`docs/ARCHITECTURE.md`, 4.10.5).
+fn text_changed(
+    follow: Option<&Session>,
+    handle: &Arc<DocHandle>,
+    lsp: Option<&Arc<LanguageService>>,
+    state: &mut DocState,
+    byte_edits: &[ferrule_buffer::ByteEdit],
+    changes: &[ferrule_buffer::LspChange],
+) -> bool {
+    if let Some(syntax) = &mut state.syntax {
+        syntax.edit(byte_edits);
+    }
+    if let Some(lsp) = lsp {
+        lsp.sync(handle, state, changes);
+    }
+    follow.is_some_and(|session| session.breakpoints_follow_edits(&handle.rel_path, changes))
+}
+
 fn languages() -> Result<LanguageRegistry, SyntaxError> {
     let mut registry = LanguageRegistry::default();
     for def in ferrule_lang_js::languages()
@@ -269,6 +311,7 @@ fn languages() -> Result<LanguageRegistry, SyntaxError> {
         .chain(ferrule_lang_html::languages())
         .chain(ferrule_lang_yaml::languages())
         .chain(ferrule_lang_markdown::languages())
+        .chain([ferrule_http_client::language()])
     {
         registry.register(def)?;
     }
@@ -310,6 +353,7 @@ impl Session {
             terminal_backend,
             run_backend,
             debug_connector,
+            tool_path,
         } = config;
         let registry = Arc::new(languages()?);
         Ok(Arc::new_cyclic(move |weak| Self {
@@ -323,6 +367,7 @@ impl Session {
             settings_file,
             run_backend: run_backend.or_else(|| terminal_backend.clone()),
             debug_connector,
+            tool_path,
             terminal_backend,
             trace: typing_trace.map(|path| Arc::new(TypingTrace::new(path))),
             sink,
@@ -761,13 +806,14 @@ impl Session {
                 .doc
                 .apply(base_version, &txs, now)
                 .map_err(buffer_error)?;
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
             if let Some(trace) = &trace {
                 trace.record("rust.apply_changes", started.elapsed());
             }
@@ -820,13 +866,14 @@ impl Session {
             let Some(outcome) = outcome else {
                 return Ok((None, false));
             };
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
             Ok((
                 Some(ipc::RemoteUpdate {
                     updates: outcome
@@ -966,7 +1013,8 @@ impl Session {
         let now = self.now_ms();
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
-        let update = blocking(move || {
+        let session = self.clone();
+        let (update, moved) = blocking(move || {
             let mut state = h.lock()?;
             let before = selection_from_ipc(&selection);
             let (edits, after) =
@@ -980,19 +1028,27 @@ impl Session {
                 selection_after: after.clone(),
             };
             let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            Ok(ipc::RemoteUpdate {
-                updates: vec![edits.iter().map(edit_to_ipc).collect()],
-                selection: selection_to_ipc(&after),
-                status: state.status(),
-            })
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
+            Ok((
+                ipc::RemoteUpdate {
+                    updates: vec![edits.iter().map(edit_to_ipc).collect()],
+                    selection: selection_to_ipc(&after),
+                    status: state.status(),
+                },
+                moved,
+            ))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         self.schedule_autosave(handle);
         Ok(update)
     }
@@ -1010,6 +1066,7 @@ impl Session {
         let recovery = self.recovery.clone();
         let now = self.now_ms();
         let lsp = self.lsp_for(&handle);
+        let history = self.runtime().ok().map(|r| r.history.clone());
         blocking(move || {
             let file = ferrule_vfs::read_text(&handle.path).map_err(vfs_error)?;
             let mut state = handle.lock()?;
@@ -1022,6 +1079,14 @@ impl Session {
             let current = state.doc.text();
             let mut updates = Vec::new();
             if let Some(edit) = minimal_edit(&state.doc, &current, &file.text) {
+                // What the buffer held is about to be replaced.
+                if let Some(history) = &history {
+                    history.record(
+                        &handle.rel_path,
+                        ferrule_vfs::encode(&current, state.line_ending, state.bom),
+                        ferrule_local_history::Trigger::ExternalReload,
+                    );
+                }
                 let tx = Transaction {
                     edits: vec![edit.clone()],
                     kind: EditKind::Other,
@@ -1029,12 +1094,15 @@ impl Session {
                     selection_after: Selection::cursor(edit.from),
                 };
                 let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
-                if let Some(syntax) = &mut state.syntax {
-                    syntax.edit(&outcome.byte_edits);
-                }
-                if let Some(lsp) = &lsp {
-                    lsp.sync(&handle, &mut state, &outcome.lsp_changes);
-                }
+                // An external change: breakpoints keep their lines.
+                text_changed(
+                    None,
+                    &handle,
+                    lsp.as_ref(),
+                    &mut state,
+                    &outcome.byte_edits,
+                    &outcome.lsp_changes,
+                );
                 updates.push(vec![edit_to_ipc(&edit)]);
             }
             state.line_ending = file.line_ending;
@@ -1047,6 +1115,86 @@ impl Session {
             })
         })
         .await
+    }
+
+    /// Puts a revision of the document's file into the buffer as one undo
+    /// step (only the differing middle part is replaced, so carets elsewhere
+    /// stay put). The text it replaces is snapshotted first, so restoring can
+    /// itself be undone from the history. The file on disk is not touched
+    /// until the document is saved.
+    pub async fn local_history_restore(
+        self: &Arc<Self>,
+        doc_id: DocId,
+        revision_id: u32,
+        version: u32,
+    ) -> Result<ipc::DocumentReload, IpcError> {
+        let handle = self.doc(doc_id)?;
+        refuse_read_only(&handle)?;
+        let runtime = self.runtime()?;
+        let Some(store) = runtime.history.store().cloned() else {
+            return Err(IpcError::new(
+                IpcErrorKind::Conflict,
+                "local history is turned off",
+            ));
+        };
+        let now = self.now_ms();
+        let lsp = self.lsp_for(&handle);
+        let h = handle.clone();
+        let reload = blocking(move || {
+            let id = u64::from(revision_id);
+            let revision = store.revision(id).ok_or_else(|| {
+                IpcError::new(IpcErrorKind::NotFound, format!("no revision {revision_id}"))
+            })?;
+            if revision.path != h.rel_path {
+                return Err(IpcError::new(
+                    IpcErrorKind::InvalidArgument,
+                    "that revision belongs to another file",
+                ));
+            }
+            let bytes = store
+                .read(id)
+                .map_err(|e| IpcError::new(IpcErrorKind::Io, e.to_string()))?;
+            let target = ferrule_vfs::decode(&bytes).map_err(vfs_error)?.text;
+            let mut state = h.lock()?;
+            if state.doc.version() != version {
+                return Err(buffer_error(ferrule_buffer::BufferError::VersionMismatch {
+                    expected: version,
+                    actual: state.doc.version(),
+                }));
+            }
+            let current = state.doc.text();
+            let mut updates = Vec::new();
+            if let Some(edit) = minimal_edit(&state.doc, &current, &target) {
+                runtime.history.record(
+                    &h.rel_path,
+                    ferrule_vfs::encode(&current, state.line_ending, state.bom),
+                    ferrule_local_history::Trigger::Rollback,
+                );
+                let tx = Transaction {
+                    edits: vec![edit.clone()],
+                    kind: EditKind::Other,
+                    selection_before: Selection::cursor(edit.from),
+                    selection_after: Selection::cursor(edit.from),
+                };
+                let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
+                if let Some(syntax) = &mut state.syntax {
+                    syntax.edit(&outcome.byte_edits);
+                }
+                if let Some(lsp) = &lsp {
+                    lsp.sync(&h, &mut state, &outcome.lsp_changes);
+                }
+                updates.push(vec![edit_to_ipc(&edit)]);
+            }
+            Ok(ipc::DocumentReload {
+                updates,
+                status: state.status(),
+            })
+        })
+        .await?;
+        if !reload.updates.is_empty() {
+            self.schedule_autosave(handle);
+        }
+        Ok(reload)
     }
 
     /// Whether the file on disk differs from the document's last loaded or
@@ -1074,6 +1222,23 @@ impl Session {
         let recovery = self.recovery.clone();
         let now = self.now_ms();
         let lsp = self.lsp_for(&handle);
+        // Without the session (it has ended) breakpoints cannot follow the
+        // edit, so say so instead of dropping it silently.
+        let session = match self.self_arc() {
+            Ok(session) => Some(session),
+            Err(err) => {
+                tracing::warn!(?err, "breakpoints do not follow the edits of this save");
+                None
+            }
+        };
+        let moved_file = handle.rel_path.clone();
+        // Set as soon as the edit moved breakpoints, so that the debugger is
+        // given the file even when the write below fails: the document and
+        // the stored breakpoints have changed either way.
+        let moved = Arc::new(AtomicBool::new(false));
+        let moved_in = moved.clone();
+
+        let history = self.runtime().ok().map(|r| r.history.clone());
         let result = blocking(move || {
             let mut guard = handle.lock()?;
             let state = &mut *guard;
@@ -1091,12 +1256,15 @@ impl Session {
                     .doc
                     .apply(state.doc.version(), &[tx], now)
                     .map_err(buffer_error)?;
-                if let Some(syntax) = &mut state.syntax {
-                    syntax.edit(&outcome.byte_edits);
-                }
-                if let Some(lsp) = &lsp {
-                    lsp.sync(&handle, state, &outcome.lsp_changes);
-                }
+                let followed = text_changed(
+                    session.as_deref(),
+                    &handle,
+                    lsp.as_ref(),
+                    state,
+                    &outcome.byte_edits,
+                    &outcome.lsp_changes,
+                );
+                moved_in.store(followed, Ordering::Release);
                 updates.push(edits.iter().map(edit_to_ipc).collect());
             }
             match state.editorconfig.end_of_line {
@@ -1117,6 +1285,13 @@ impl Session {
             }
             let bytes = ferrule_vfs::encode(&state.doc.text(), state.line_ending, state.bom);
             ferrule_vfs::write_atomic(&handle.path, &bytes).map_err(|e| io_error(&e))?;
+            if let Some(history) = &history {
+                history.record(
+                    &handle.rel_path,
+                    bytes,
+                    ferrule_local_history::Trigger::Save,
+                );
+            }
             state.mark_saved();
             recovery.remove(&handle.path).map_err(|e| io_error(&e))?;
             if let Some(lsp) = &lsp {
@@ -1129,6 +1304,10 @@ impl Session {
             })
         })
         .await;
+        // On every path, a failed save included.
+        if moved.load(Ordering::Acquire) {
+            self.push_breakpoints(&moved_file).await;
+        }
         if result.is_ok()
             && let Ok(runtime) = self.runtime()
         {

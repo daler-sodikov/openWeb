@@ -32,6 +32,7 @@ ferrule-lsp-client = { path = "crates/lsp-client" }
 ferrule-dap-client = { path = "crates/dap-client" }
 ferrule-cdp-client = { path = "crates/cdp-client" }
 ferrule-git = { path = "crates/git" }
+ferrule-local-history = { path = "crates/local-history" }
 ferrule-http-client = { path = "crates/http-client" }
 # Without default features: only the app enables the native backend
 # (its "native" feature), so every other crate builds without it.
@@ -56,6 +57,9 @@ specta = { version = "=2.0.0-rc.26", features = ["derive"] }
 specta-typescript = "=0.0.13"
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 tempfile = "3"
+# P3R-T07: content hash of local-history blobs (MIT OR Apache-2.0, RustCrypto;
+# already in the tree).
+sha2 = "0.10"
 # M1
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 tree-sitter = "0.27"
@@ -94,6 +98,11 @@ oxc_span = "0.157"
 # M5b: Node debugger. Plain ws:// on loopback, so no TLS feature.
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# P3R-T10: HTTP execution. rustls with the ring provider (no aws-lc: its
+# OpenSSL license is not on the allowlist) and the platform verifier for the
+# system roots.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "http2", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # M4 terminal backend (optional "native" feature of ferrule-terminal)
 portable-pty = "0.9"
 alacritty_terminal = "0.26"

@@ -88,26 +88,70 @@ struct Args {
     fake_debug: bool,
 }
 
-/// The program `--fake-debug` sessions play.
+/// The program `--fake-debug` sessions play: it stops at line 0, 3 and 4 of
+/// `main.js` with three frames (the last two are library frames) and
+/// variables to expand: a local scope with an object, a list and a
+/// 250-element array.
 fn fake_program() -> ferrule_run_debug::fake_debug::FakeDebug {
     use ferrule_run_debug::fake_debug::{FakeDebug, ScriptItem};
-    use ferrule_run_debug::{Frame, Location, PauseInfo, PauseReason};
+    use ferrule_run_debug::{Frame, Location, PauseInfo, PauseReason, Scope, ScopeKind, Variable};
+    let scope = |kind: ScopeKind, name: &str, reference: &str| Scope {
+        kind,
+        name: name.to_owned(),
+        variables_ref: reference.to_owned(),
+    };
+    let frame = |id: String, name: &str, path: &str, line: u32, library: bool, scopes| Frame {
+        id,
+        name: name.to_owned(),
+        location: Location {
+            path_or_script: path.to_owned(),
+            line,
+            column: 0,
+            generated: None,
+        },
+        is_library: library,
+        scopes,
+    };
     let stop = |reason: PauseReason, line: u32| {
         ScriptItem::Stop(PauseInfo::new(
             reason,
-            vec![Frame {
-                id: format!("frame-{line}"),
-                name: "main".to_owned(),
-                location: Location {
-                    path_or_script: "main.js".to_owned(),
+            vec![
+                frame(
+                    format!("frame-{line}"),
+                    "main",
+                    "main.js",
                     line,
-                    column: 0,
-                    generated: None,
-                },
-                is_library: false,
-                scopes: Vec::new(),
-            }],
+                    false,
+                    vec![
+                        scope(ScopeKind::Local, "Local", "local"),
+                        scope(ScopeKind::Global, "Global", "global"),
+                    ],
+                ),
+                frame(
+                    format!("lib-{line}"),
+                    "run",
+                    "node_modules/lib/index.js",
+                    10,
+                    true,
+                    vec![scope(ScopeKind::Global, "Global", "global")],
+                ),
+                frame(
+                    format!("internal-{line}"),
+                    "",
+                    "node:internal/main",
+                    0,
+                    true,
+                    Vec::new(),
+                ),
+            ],
         ))
+    };
+    let var = |name: &str, value: &str, kind: &str, reference: Option<&str>| Variable {
+        name: name.to_owned(),
+        value: value.to_owned(),
+        type_name: kind.to_owned(),
+        variables_ref: reference.map(str::to_owned),
+        evaluate_name: Some(name.to_owned()),
     };
     FakeDebug::new(vec![
         stop(PauseReason::Entry, 0),
@@ -116,6 +160,35 @@ fn fake_program() -> ferrule_run_debug::fake_debug::FakeDebug {
         stop(PauseReason::Step, 4),
         ScriptItem::Exit(Some(0)),
     ])
+    .with_children(
+        "local",
+        vec![
+            var("count", "42", "number", None),
+            var("label", "\"hello\"", "string", None),
+            var("obj", "{a: 1, list: Array(3)}", "Object", Some("obj")),
+            var("big", "Array(250)", "array", Some("big")),
+        ],
+    )
+    .with_children(
+        "obj",
+        vec![
+            var("a", "1", "number", None),
+            var("list", "Array(3)", "array", Some("list")),
+        ],
+    )
+    .with_children(
+        "list",
+        (0..3)
+            .map(|i| var(&i.to_string(), &(i * 10).to_string(), "number", None))
+            .collect(),
+    )
+    .with_children(
+        "big",
+        (0..250)
+            .map(|i| var(&i.to_string(), &i.to_string(), "number", None))
+            .collect(),
+    )
+    .with_children("global", vec![var("process", "process", "Object", None)])
 }
 
 fn parse_args() -> anyhow::Result<Args> {

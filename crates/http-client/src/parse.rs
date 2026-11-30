@@ -7,7 +7,7 @@ use crate::model::{
 };
 
 /// Methods accepted on a request line: HTTP's, and WebDAV's.
-const METHODS: &[&str] = &[
+pub(crate) const METHODS: &[&str] = &[
     "GET",
     "HEAD",
     "POST",
@@ -433,11 +433,11 @@ fn looks_like_url(word: &str) -> bool {
     URL_PREFIXES.iter().any(|prefix| word.starts_with(prefix))
 }
 
-fn is_method(word: &str) -> bool {
+pub(crate) fn is_method(word: &str) -> bool {
     METHODS.contains(&word)
 }
 
-fn is_version(word: &str) -> bool {
+pub(crate) fn is_version(word: &str) -> bool {
     word.strip_prefix("HTTP/").is_some_and(|rest| {
         !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit() || c == '.')
     })

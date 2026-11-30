@@ -1934,6 +1934,9 @@ pub struct RunFinished {
     pub counts: Option<(u32, u32, u32)>,
     /// Why there are no test results for a test run (no or a bad report).
     pub report_error: Option<String>,
+    /// Why a package command (install, add, ...) failed, when the cause is
+    /// known from its output (for example the registry was unreachable).
+    pub failure: Option<String>,
 }
 
 /// Kind of a test block in the editor.
@@ -1969,6 +1972,614 @@ pub struct TestBlocks {
     pub framework: Option<TestFramework>,
     /// Blocks in order.
     pub blocks: Vec<TestBlock>,
+}
+
+/// Where the TODO view looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoScope {
+    /// Every indexed file of the project.
+    Project,
+    /// The open documents, with their unsaved text.
+    OpenFiles,
+    /// One open document.
+    CurrentFile,
+}
+
+/// A page of the TODO list (`todo_list`). Pages are made of whole files, so
+/// a file's markers are never split across pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoQuery {
+    /// Overrides `todo.scope` of the settings.
+    pub scope: Option<TodoScope>,
+    /// The document for [`TodoScope::CurrentFile`].
+    pub doc_id: Option<DocId>,
+    /// Files to skip (from `TodoPage::next_offset`).
+    pub offset: u32,
+    /// Files in the page; `0` means a default of 50.
+    pub limit: u32,
+}
+
+/// A TODO-like marker in a comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    /// Zero-based line.
+    pub line: u32,
+    /// Zero-based UTF-16 column of the match.
+    pub column: u32,
+    /// What the pattern matched (`TODO`).
+    pub tag: String,
+    /// From the match to the end of the comment line.
+    pub text: String,
+    /// Index of the pattern in the settings' list.
+    pub pattern: u32,
+}
+
+/// The markers of one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoFile {
+    /// Project-relative path (an absolute path for a file outside the project).
+    pub path: String,
+    /// Markers in line order.
+    pub items: Vec<TodoItem>,
+}
+
+/// One page of files with markers, in path order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoPage {
+    /// The scope used.
+    pub scope: TodoScope,
+    /// The files of this page.
+    pub files: Vec<TodoFile>,
+    /// Files with markers in all, and markers in all.
+    pub total_files: u32,
+    /// Markers in all files.
+    pub total_items: u32,
+    /// Where the next page starts; `None` on the last page.
+    pub next_offset: Option<u32>,
+    /// Patterns of the settings that are not valid regular expressions.
+    pub invalid_patterns: Vec<String>,
+    /// The project index is still being built, so a project-wide list is
+    /// incomplete; a `TodoChanged` event follows when it is ready.
+    pub indexing: bool,
+}
+
+/// Markers changed (`todo-changed-event`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoChanged {
+    /// Project-relative files whose markers changed; empty means anything
+    /// may have changed (the index became ready, or the patterns changed).
+    pub paths: Vec<String>,
+}
+
+/// Why a local-history revision was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryTrigger {
+    /// The file was saved.
+    Save,
+    /// The buffer was replaced by a newer version from disk.
+    ExternalReload,
+    /// A refactoring or code action rewrote the file.
+    Refactor,
+    /// A change was rolled back, or a revision restored.
+    Rollback,
+    /// The user asked for it.
+    Manual,
+}
+
+/// One saved version of a file in the local history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRevision {
+    /// Id for `local_history_read` and `local_history_restore`.
+    pub id: u32,
+    /// Project-relative path, `/` separators.
+    pub path: String,
+    /// Unix time in milliseconds.
+    pub time_ms: f64,
+    /// Size in bytes.
+    pub size: f64,
+    /// Why it was taken.
+    pub trigger: HistoryTrigger,
+    /// The label of a manual snapshot.
+    pub label: Option<String>,
+}
+
+/// The content of a revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryContent {
+    /// The revision.
+    pub revision: HistoryRevision,
+    /// Its text (line endings as `\n`); `None` if it is not UTF-8 text.
+    pub text: Option<String>,
+}
+
+/// What `local_history_snapshot` did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistorySnapshot {
+    /// A revision was added.
+    Created(HistoryRevision),
+    /// The file is bigger than the size limit in the settings.
+    TooLarge,
+    /// Local history is turned off in the settings.
+    Disabled,
+}
+
+/// How the package manager of a project was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PackageManagerSource {
+    /// The `packageManager` field of the root `package.json`.
+    Field,
+    /// A lock file in the project root (`PackageModel::lockfile`).
+    Lockfile,
+}
+
+/// How the workspace packages are declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceKind {
+    /// No workspaces: one package.
+    None,
+    /// `workspaces` in the root `package.json`.
+    PackageJson,
+    /// `pnpm-workspace.yaml`.
+    Pnpm,
+    /// Both.
+    Both,
+}
+
+/// The section of `package.json` a dependency is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DependencyKind {
+    /// `dependencies`.
+    Dependencies,
+    /// `devDependencies`.
+    Dev,
+    /// `peerDependencies`.
+    Peer,
+    /// `optionalDependencies`.
+    Optional,
+}
+
+/// A declared dependency with its installed version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageDependency {
+    /// Package name.
+    pub name: String,
+    /// Section.
+    pub kind: DependencyKind,
+    /// The declared range.
+    pub range: String,
+    /// The version in `node_modules` (nearest, as Node resolves it), or the
+    /// workspace package's own version; `None` if not installed.
+    pub installed: Option<String>,
+    /// It is one of the project's workspace packages.
+    pub workspace: bool,
+}
+
+/// A script of a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageScript {
+    /// Script name.
+    pub name: String,
+    /// Its command line.
+    pub command: String,
+}
+
+/// One `package.json` of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageInfo {
+    /// Project-relative folder; empty for the root.
+    pub dir: String,
+    /// `name`.
+    pub name: Option<String>,
+    /// `version`.
+    pub version: Option<String>,
+    /// `private`.
+    pub private: bool,
+    /// Scripts, sorted by name.
+    pub scripts: Vec<PackageScript>,
+    /// Dependencies by section, then name.
+    pub dependencies: Vec<PackageDependency>,
+    /// Why the file could not be read.
+    pub error: Option<String>,
+}
+
+/// The package model of the open project (`package_model`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageModel {
+    /// The package manager, if known (the `PackageManager` of run
+    /// configurations).
+    pub manager: Option<PackageManager>,
+    /// How it was found.
+    pub manager_source: Option<PackageManagerSource>,
+    /// The lock file in the root.
+    pub lockfile: Option<String>,
+    /// How workspaces are declared.
+    pub workspace_kind: WorkspaceKind,
+    /// The root package.
+    pub root: PackageInfo,
+    /// The workspace packages, sorted by folder.
+    pub packages: Vec<PackageInfo>,
+}
+
+/// The package model changed (`packages-changed-event`); ask for
+/// `package_model` again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagesChanged {
+    /// Folders (empty string for the root) of packages that changed.
+    pub packages: Vec<String>,
+    /// The package manager or the lock file changed.
+    pub manager_changed: bool,
+}
+
+/// What a package command does (`install`, `add`, `remove`, `update`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum PackageOperation {
+    /// Install what `package.json` and the lock file declare.
+    Install,
+    /// Add packages (`name` or `name@range`).
+    Add {
+        /// The packages.
+        names: Vec<String>,
+        /// The section they go to.
+        kind: DependencyKind,
+    },
+    /// Remove packages.
+    Remove {
+        /// The packages.
+        names: Vec<String>,
+    },
+    /// Update some packages, or all when empty.
+    Update {
+        /// The packages.
+        names: Vec<String>,
+    },
+}
+
+/// A package with a newer version (`package_outdated`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedPackage {
+    /// Package name.
+    pub name: String,
+    /// The installed version.
+    pub current: Option<String>,
+    /// The newest version the declared range allows.
+    pub wanted: Option<String>,
+    /// The newest version.
+    pub latest: Option<String>,
+    /// The section it is declared in, when the manager says.
+    pub kind: Option<DependencyKind>,
+}
+
+/// The result of `package_outdated`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedReport {
+    /// The package manager that was asked.
+    pub manager: PackageManager,
+    /// The package's folder (empty for the root).
+    pub dir: String,
+    /// The packages with a newer version, by name.
+    pub packages: Vec<OutdatedPackage>,
+}
+
+/// The environments an `.http` file can run in (`http_environments`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpEnvironments {
+    /// Names from `http-client.env.json` and `http-client.private.env.json`
+    /// next to the file, sorted. Values are never sent to the frontend.
+    pub names: Vec<String>,
+    /// Why an environment file could not be read, if so.
+    pub error: Option<String>,
+}
+
+/// Sends one request of an open `.http` document. Nothing is ever sent
+/// without this explicit command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunRequest {
+    /// The `.http` document.
+    pub doc_id: DocId,
+    /// One-based line inside the request's block (the request line, a
+    /// header, the body or its `###` title).
+    pub line: u32,
+    /// The environment to take variables from, if any.
+    pub environment: Option<String>,
+    /// Whole-exchange deadline in milliseconds (default 30000).
+    pub timeout_ms: Option<u32>,
+    /// Redirects to follow (default 10; 0 follows none).
+    pub max_redirects: Option<u32>,
+}
+
+/// A request was started; its result arrives as an `HttpRunFinished` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunStarted {
+    /// Id for `http_cancel`, `http_discard` and the finished event.
+    pub id: u32,
+}
+
+/// A header name and value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpHeader {
+    /// Name, lower case.
+    pub name: String,
+    /// Value.
+    pub value: String,
+}
+
+/// What a response body looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpBodyKind {
+    /// JSON.
+    Json,
+    /// Text.
+    Text,
+    /// Anything else.
+    Binary,
+}
+
+/// A redirect that was followed (query strings removed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpHop {
+    /// The URL that redirected.
+    pub from: String,
+    /// Its status code.
+    pub status: u16,
+    /// Where it pointed.
+    pub to: String,
+}
+
+/// How long a request took, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpTimings {
+    /// Start to the headers of the final answer.
+    pub headers_ms: f64,
+    /// Headers to the last body byte.
+    pub body_ms: f64,
+    /// All of it.
+    pub total_ms: f64,
+}
+
+/// An answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpResponseInfo {
+    /// Status code.
+    pub status: u16,
+    /// Reason phrase.
+    pub reason: String,
+    /// Headers in order.
+    pub headers: Vec<HttpHeader>,
+    /// Body size in bytes.
+    pub size: f64,
+    /// What the body looks like.
+    pub kind: HttpBodyKind,
+    /// The body as text, for JSON and text kept in memory.
+    pub body_text: Option<String>,
+    /// File holding a body that was too big for memory. It stays until
+    /// `http_discard` (or the project closes).
+    pub body_file: Option<String>,
+    /// Redirects followed.
+    pub redirects: Vec<HttpHop>,
+    /// The URL that answered (query removed).
+    pub final_url: String,
+    /// Timings.
+    pub timings: HttpTimings,
+}
+
+/// Why a request produced no response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpErrorKind {
+    /// The user cancelled.
+    Cancelled,
+    /// The deadline passed.
+    Timeout,
+    /// More redirects than allowed.
+    TooManyRedirects,
+    /// TLS handshake or certificate failure.
+    Tls,
+    /// Could not connect.
+    Connect,
+    /// The body was larger than the hard limit.
+    TooLarge,
+    /// The request itself is wrong (URL, method, header, body file).
+    InvalidRequest,
+    /// Anything else.
+    Other,
+}
+
+/// A failed request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunError {
+    /// Category.
+    pub kind: HttpErrorKind,
+    /// A sentence; never holds a variable's value or a query string.
+    pub message: String,
+    /// Redirects followed before a `TooManyRedirects`.
+    pub redirects: Vec<HttpHop>,
+}
+
+/// A request ended (`http-finished-event`): exactly one of `response` and
+/// `error` is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRunFinished {
+    /// The id `http_run` returned.
+    pub id: u32,
+    /// The answer.
+    pub response: Option<HttpResponseInfo>,
+    /// Why there is none.
+    pub error: Option<HttpRunError>,
+}
+
+/// Which remote operation a Git event is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitRemoteOperation {
+    /// `git fetch`.
+    Fetch,
+    /// `git pull`.
+    Pull,
+    /// `git push`.
+    Push,
+}
+
+/// Fetches from a remote. Nothing is ever fetched without this explicit
+/// command: not on a timer, not at startup, not after a save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFetchRequest {
+    /// The remote; `None` is the current branch's upstream remote, else
+    /// `origin`, else the only remote, else all of them.
+    pub remote: Option<String>,
+    /// Delete remote-tracking branches that no longer exist on the remote.
+    pub prune: bool,
+}
+
+/// How a pull combines the remote branch with the local one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitPullMode {
+    /// Merge (a merge commit when the histories diverged).
+    Merge,
+    /// Replay the local commits on top of the remote ones.
+    Rebase,
+    /// Only fast-forward; refuse when the histories diverged.
+    FastForwardOnly,
+}
+
+/// Fetches and integrates the upstream of the current branch. Explicit
+/// command only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPullRequest {
+    /// How to integrate.
+    pub mode: GitPullMode,
+}
+
+/// Pushes the current branch. Never forces. Explicit command only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPushRequest {
+    /// The remote for a first push (`None`: `origin`, else the only one).
+    /// Ignored when the branch has an upstream.
+    pub remote: Option<String>,
+    /// Make the branch track what it is pushed to. Set it only after the
+    /// user confirmed: a branch without upstream is refused without it, with
+    /// a `noUpstream` error that names the remote and branch to confirm.
+    pub set_upstream: bool,
+}
+
+/// A remote operation was started; progress and the end arrive as events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteStarted {
+    /// Id for `git_remote_cancel` and the events.
+    pub id: u32,
+}
+
+/// A line of progress of a running remote operation
+/// (`git-remote-progress-event`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteProgress {
+    /// The id `git_fetch`, `git_pull` or `git_push` returned.
+    pub id: u32,
+    /// What runs.
+    pub operation: GitRemoteOperation,
+    /// What git is doing (`Receiving objects`), when it said.
+    pub phase: Option<String>,
+    /// How far, 0 to 100, when it said.
+    pub percent: Option<u32>,
+    /// The line git printed; URL credentials are removed.
+    pub message: String,
+}
+
+/// Why a remote operation did not complete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitRemoteErrorKind {
+    /// The user cancelled.
+    Cancelled,
+    /// The remote refused the credentials, or none were available (Ferrule
+    /// never asks for any: the credential helper and the ssh agent decide).
+    AuthFailed,
+    /// The remote could not be reached.
+    Network,
+    /// A push was rejected: the remote has commits the branch lacks.
+    NonFastForward,
+    /// The branch has no upstream. For a push, `remote` and `branch` say
+    /// what to confirm before calling again with `setUpstream`.
+    NoUpstream,
+    /// No such remote, or none configured.
+    NoRemote,
+    /// HEAD is not on a branch.
+    DetachedHead,
+    /// A pull stopped on conflicts, left in the working tree.
+    Conflicts,
+    /// A pull would overwrite local changes.
+    LocalChanges,
+    /// A fast-forward-only pull found diverged histories.
+    NotFastForward,
+    /// `git` could not be started.
+    GitMissing,
+    /// Anything else; the message has what git said.
+    Other,
+}
+
+/// A failed remote operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteError {
+    /// Category.
+    pub kind: GitRemoteErrorKind,
+    /// A sentence, or what git said; URL credentials are removed.
+    pub message: String,
+    /// The remote involved, when known.
+    pub remote: Option<String>,
+    /// The branch involved, when known.
+    pub branch: Option<String>,
+}
+
+/// A remote operation ended (`git-remote-finished-event`): exactly one of
+/// `summary` and `error` is set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteFinished {
+    /// The id the start call returned.
+    pub id: u32,
+    /// What ran.
+    pub operation: GitRemoteOperation,
+    /// What git reported (empty when it had nothing to say).
+    pub summary: Option<String>,
+    /// Why it did not complete.
+    pub error: Option<GitRemoteError>,
 }
 
 #[cfg(test)]

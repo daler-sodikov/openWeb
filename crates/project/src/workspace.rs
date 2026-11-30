@@ -9,11 +9,12 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use crate::Project;
 
 /// Directories never searched for configs or packages.
-const SKIPPED_DIRS: &[&str] = &["node_modules", ".git", "dist", "build", "out", "coverage"];
+pub(crate) const SKIPPED_DIRS: &[&str] =
+    &["node_modules", ".git", "dist", "build", "out", "coverage"];
 /// How deep the search goes below the root.
-const MAX_DEPTH: usize = 6;
+pub(crate) const MAX_DEPTH: usize = 6;
 /// At most this many config files and packages are reported.
-const MAX_RESULTS: usize = 500;
+pub(crate) const MAX_RESULTS: usize = 500;
 
 /// Package manager of a project, from its lock file or `packageManager`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,16 @@ impl PackageManager {
             Self::Yarn => "Yarn",
             Self::Pnpm => "pnpm",
             Self::Bun => "Bun",
+        }
+    }
+
+    /// The program that runs it, as it is found on `PATH`.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Npm => "npm",
+            Self::Yarn => "yarn",
+            Self::Pnpm => "pnpm",
+            Self::Bun => "bun",
         }
     }
 }
@@ -118,7 +129,7 @@ fn is_config_file(name: &str) -> bool {
 }
 
 /// `workspaces` as an array, or as `{ "packages": [...] }` (Yarn classic).
-fn package_json_workspaces(package: &serde_json::Value) -> Vec<String> {
+pub(crate) fn package_json_workspaces(package: &serde_json::Value) -> Vec<String> {
     let list = match package.get("workspaces") {
         Some(serde_json::Value::Array(items)) => items.clone(),
         Some(serde_json::Value::Object(obj)) => obj
@@ -135,7 +146,7 @@ fn package_json_workspaces(package: &serde_json::Value) -> Vec<String> {
 
 /// The `packages:` list of `pnpm-workspace.yaml`. Only the block-list form
 /// (`- 'glob'` lines) is read; flow lists and anchors are not supported.
-fn pnpm_workspace_packages(text: &str) -> Vec<String> {
+pub(crate) fn pnpm_workspace_packages(text: &str) -> Vec<String> {
     let mut in_packages = false;
     let mut result = Vec::new();
     for line in text.lines() {
@@ -158,36 +169,76 @@ fn pnpm_workspace_packages(text: &str) -> Vec<String> {
     result
 }
 
+/// Lock files in the order they are tried when `packageManager` says nothing
+/// and the project has more than one.
+pub(crate) const LOCKFILES: &[(&str, PackageManager)] = &[
+    ("bun.lock", PackageManager::Bun),
+    ("bun.lockb", PackageManager::Bun),
+    ("pnpm-lock.yaml", PackageManager::Pnpm),
+    ("yarn.lock", PackageManager::Yarn),
+    ("package-lock.json", PackageManager::Npm),
+    ("npm-shrinkwrap.json", PackageManager::Npm),
+];
+
+/// How the package manager was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Detection {
+    /// The `packageManager` field of the root `package.json`.
+    PackageManagerField,
+    /// A lock file in the project root (its name).
+    Lockfile(String),
+}
+
+/// A detected package manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detected {
+    /// Which one.
+    pub manager: PackageManager,
+    /// Why.
+    pub by: Detection,
+}
+
+/// The package manager of the project in `root`: the `packageManager` field
+/// of its `package.json` (Corepack's `name@version`) first, then a lock file.
+pub(crate) fn detect_manager(root: &Path, package: Option<&serde_json::Value>) -> Option<Detected> {
+    let declared = package
+        .and_then(|p| p.get("packageManager"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|field| field.split('@').next())
+        .and_then(|name| match name.trim() {
+            "npm" => Some(PackageManager::Npm),
+            "yarn" => Some(PackageManager::Yarn),
+            "pnpm" => Some(PackageManager::Pnpm),
+            "bun" => Some(PackageManager::Bun),
+            _ => None,
+        });
+    if let Some(manager) = declared {
+        return Some(Detected {
+            manager,
+            by: Detection::PackageManagerField,
+        });
+    }
+    LOCKFILES
+        .iter()
+        .find(|(file, _)| root.join(file).is_file())
+        .map(|(file, manager)| Detected {
+            manager: *manager,
+            by: Detection::Lockfile((*file).to_owned()),
+        })
+}
+
 fn package_manager(root: &Path, package: Option<&serde_json::Value>) -> Option<PackageManager> {
-    let by_lock = [
-        ("bun.lock", PackageManager::Bun),
-        ("bun.lockb", PackageManager::Bun),
-        ("pnpm-lock.yaml", PackageManager::Pnpm),
-        ("yarn.lock", PackageManager::Yarn),
-        ("package-lock.json", PackageManager::Npm),
-    ];
-    if let Some((_, manager)) = by_lock.iter().find(|(file, _)| root.join(file).is_file()) {
-        return Some(*manager);
-    }
-    let declared = package?.get("packageManager")?.as_str()?;
-    let name = declared.split('@').next()?;
-    match name {
-        "npm" => Some(PackageManager::Npm),
-        "yarn" => Some(PackageManager::Yarn),
-        "pnpm" => Some(PackageManager::Pnpm),
-        "bun" => Some(PackageManager::Bun),
-        _ => None,
-    }
+    detect_manager(root, package).map(|d| d.manager)
 }
 
 /// Include and exclude (`!pattern`) globs over package directories.
-struct PackagePatterns {
+pub(crate) struct PackagePatterns {
     include: Option<GlobSet>,
     exclude: Option<GlobSet>,
 }
 
 impl PackagePatterns {
-    fn new(patterns: &[String]) -> Self {
+    pub(crate) fn new(patterns: &[String]) -> Self {
         let mut include = GlobSetBuilder::new();
         let mut exclude = GlobSetBuilder::new();
         let (mut any_include, mut any_exclude) = (false, false);
@@ -215,7 +266,7 @@ impl PackagePatterns {
         }
     }
 
-    fn matches(&self, dir: &str) -> bool {
+    pub(crate) fn matches(&self, dir: &str) -> bool {
         self.include.as_ref().is_some_and(|set| set.is_match(dir))
             && !self.exclude.as_ref().is_some_and(|set| set.is_match(dir))
     }
