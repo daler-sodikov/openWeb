@@ -10,6 +10,7 @@ mod debug;
 mod edits;
 mod events;
 mod git;
+mod git_remote;
 mod history;
 mod hover_html;
 mod http_lang;

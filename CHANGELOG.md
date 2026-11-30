@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T04: fetch, pull and push in core)
+
+- `ferrule_git::Repo::run_remote` runs `git fetch`, `git pull` (merge, rebase or
+  fast-forward only) and `git push` through the `git` executable, in its own
+  process group (`ferrule-process`), so cancelling ends git and the hooks, `ssh`
+  and transport helpers it started. Git's progress lines are parsed (phase,
+  percent) and passed on as they arrive.
+- Only on an explicit command. Session API `git_fetch`, `git_pull`, `git_push`
+  (return at once with an id) and `git_remote_cancel`; results arrive as
+  `git-remote-progress-event` and `git-remote-finished-event`. There is no
+  timer, no fetch at start-up and none after a save, a checkout or a commit.
+  One operation runs at a time; closing the project cancels it.
+- Credentials are the user's: prompts are off (`GIT_TERMINAL_PROMPT=0`, no
+  askpass program, `ssh -o BatchMode=yes` unless the user set `GIT_SSH_COMMAND`
+  or `GIT_SSH`, no Git Credential Manager window), so the credential helper or
+  ssh agent answers or the operation fails with `authFailed`. Nothing is
+  stored, and the user and password of any URL are removed from every message
+  and progress line.
+- Typed failures: `cancelled`, `authFailed`, `network`, `nonFastForward`,
+  `noUpstream`, `noRemote`, `detachedHead`, `conflicts`, `localChanges`,
+  `notFastForward`, `gitMissing`, `other`. A push is never forced. A branch
+  without upstream is refused before anything is sent, with the remote and
+  branch to confirm; the caller pushes again with `setUpstream` after the user
+  confirmed. A named remote is checked against the repository's remotes, so a
+  name can never be taken for an option.
+- Tests against a local bare repository (`crates/git/tests/remote.rs`,
+  `crates/core/tests/integration/git_remote.rs`): fetch, fast-forward pull,
+  rebase pull, merge pull, conflicts, a pull over local changes, push, a
+  rejected non-fast-forward push, the no-upstream cases, cancel mid-run (a slow
+  `pre-push` hook must die with git), closing the project, and a test that opens
+  a project with a remote ahead and a clone ahead and shows nothing moves until
+  a command is called.
+- Not done: Tauri command registration and any UI (P3R-T16), the events are not
+  in the generated bindings yet, a force push (`--force-with-lease`), stash on
+  pull (`--autostash`) and tags.
+
 ### Fixed (B-T17: breakpoints follow every edit)
 
 - Pressing Enter above a breakpoint moved the text but not the breakpoint. All
