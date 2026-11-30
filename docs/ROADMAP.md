@@ -1004,6 +1004,15 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- npm dependency model: package manager detection, workspaces, per-package
+  scripts and dependencies with installed versions, refresh and
+  `packages-changed-event` are done (`crates/project`, `core`, P3R-T02).
+  `package_model` is not a Tauri command yet and there is no panel, so the
+  types are not in the generated bindings; both belong to the UI task. Known
+  gaps: lock files are not parsed (the installed version comes from
+  `node_modules`, so a project that is not installed shows none); the model is
+  rebuilt only from watcher batches, which skip git-ignored files; `catalog:`
+  and `overrides` are not resolved; nothing is ever installed or updated.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
   sending requests and the editor UI are not started), npm dependency panel, local history, TODO,
   bookmarks, problems view

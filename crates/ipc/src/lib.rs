@@ -1971,6 +1971,121 @@ pub struct TestBlocks {
     pub blocks: Vec<TestBlock>,
 }
 
+/// How the package manager of a project was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PackageManagerSource {
+    /// The `packageManager` field of the root `package.json`.
+    Field,
+    /// A lock file in the project root (`PackageModel::lockfile`).
+    Lockfile,
+}
+
+/// How the workspace packages are declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceKind {
+    /// No workspaces: one package.
+    None,
+    /// `workspaces` in the root `package.json`.
+    PackageJson,
+    /// `pnpm-workspace.yaml`.
+    Pnpm,
+    /// Both.
+    Both,
+}
+
+/// The section of `package.json` a dependency is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DependencyKind {
+    /// `dependencies`.
+    Dependencies,
+    /// `devDependencies`.
+    Dev,
+    /// `peerDependencies`.
+    Peer,
+    /// `optionalDependencies`.
+    Optional,
+}
+
+/// A declared dependency with its installed version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageDependency {
+    /// Package name.
+    pub name: String,
+    /// Section.
+    pub kind: DependencyKind,
+    /// The declared range.
+    pub range: String,
+    /// The version in `node_modules` (nearest, as Node resolves it), or the
+    /// workspace package's own version; `None` if not installed.
+    pub installed: Option<String>,
+    /// It is one of the project's workspace packages.
+    pub workspace: bool,
+}
+
+/// A script of a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageScript {
+    /// Script name.
+    pub name: String,
+    /// Its command line.
+    pub command: String,
+}
+
+/// One `package.json` of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageInfo {
+    /// Project-relative folder; empty for the root.
+    pub dir: String,
+    /// `name`.
+    pub name: Option<String>,
+    /// `version`.
+    pub version: Option<String>,
+    /// `private`.
+    pub private: bool,
+    /// Scripts, sorted by name.
+    pub scripts: Vec<PackageScript>,
+    /// Dependencies by section, then name.
+    pub dependencies: Vec<PackageDependency>,
+    /// Why the file could not be read.
+    pub error: Option<String>,
+}
+
+/// The package model of the open project (`package_model`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageModel {
+    /// The package manager, if known (the `PackageManager` of run
+    /// configurations).
+    pub manager: Option<PackageManager>,
+    /// How it was found.
+    pub manager_source: Option<PackageManagerSource>,
+    /// The lock file in the root.
+    pub lockfile: Option<String>,
+    /// How workspaces are declared.
+    pub workspace_kind: WorkspaceKind,
+    /// The root package.
+    pub root: PackageInfo,
+    /// The workspace packages, sorted by folder.
+    pub packages: Vec<PackageInfo>,
+}
+
+/// The package model changed (`packages-changed-event`); ask for
+/// `package_model` again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagesChanged {
+    /// Folders (empty string for the root) of packages that changed.
+    pub packages: Vec<String>,
+    /// The package manager or the lock file changed.
+    pub manager_changed: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
