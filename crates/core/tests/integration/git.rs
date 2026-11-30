@@ -475,10 +475,14 @@ async fn switching_projects_always_ends_with_the_new_git_state() {
         if round % 2 == 0 {
             wait_status(&s, "of A", |st| st.branch.as_deref() == Some("other")).await;
         }
-        let before = events.0.lock().unwrap().len();
         s.open_project(b.to_string_lossy().into_owned())
             .await
             .unwrap();
+        // `open_project` retires the old project's Git state before it
+        // returns, so only events after this point must be the new project's.
+        // An event of A emitted while the switch was still running is valid
+        // and must not count (marking earlier made this test flaky).
+        let before = events.0.lock().unwrap().len();
         let answer = s.git_status().await.unwrap();
         assert_eq!(
             answer.branch.as_deref(),
