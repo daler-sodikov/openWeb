@@ -1,0 +1,22 @@
+variable @host = https://api.example.com [line 2]
+variable @version = v1 [line 3]
+request 1 [lines 5-11]
+  name: listUsers
+  title: List users
+  request: GET {{host}}/{{version}}/users?page=1&per_page=20 [line 7]
+  header: Accept: application/json [line 10]
+  header: Authorization: Bearer {{token}} [line 11]
+request 2 [lines 13-23]
+  name: createUser
+  title: Create a user
+  directive: @no-redirect [line 15]
+  request: POST {{host}}/{{version}}/users HTTP/1.1 [line 16]
+  header: Content-Type: application/json [line 17]
+  body text [line 19]: "{\n  \"name\": \"Ada\",\n\n  \"role\": \"admin\"\n}"
+request 3 [lines 25-29]
+  title: Upload
+  request: POST {{host}}/upload [line 26]
+  header: Content-Type: text/plain [line 27]
+  body file [line 29]: ./payload.txt substitute=false
+request 4 [lines 31-32]
+  request: GET https://api.example.com/health [line 32]
