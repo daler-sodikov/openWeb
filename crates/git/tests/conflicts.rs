@@ -215,7 +215,10 @@ fn delete_modify_is_resolve_manually_on_either_side() {
     assert_eq!(file.manual, Some(ManualReason::DeleteModify));
     assert!(file.stages.ours.is_none() && file.stages.theirs.is_some());
 
-    // The user decides by hand (here: delete it) and stages: clean status.
+    // Git leaves their modified file in the working tree. The user decides by
+    // hand (here: delete it) and stages: clean status.
+    assert!(dir.path().join("a.txt").exists());
+    fs::remove_file(dir.path().join("a.txt")).unwrap();
     repo.stage(&["a.txt"]).unwrap();
     assert!(conflicted_kinds(&repo).is_empty());
     assert!(!dir.path().join("a.txt").exists());
