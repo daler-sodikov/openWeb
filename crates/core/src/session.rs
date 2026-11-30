@@ -173,6 +173,8 @@ pub(crate) struct State {
     pub docs: HashMap<DocId, Arc<DocHandle>>,
     by_path: HashMap<PathBuf, DocId>,
     next_id: u32,
+    /// The environment `.http` completion and diagnostics assume.
+    pub http_environment: Option<String>,
 }
 
 /// Where a session keeps its files, and its platform services.
@@ -283,6 +285,7 @@ fn languages() -> Result<LanguageRegistry, SyntaxError> {
         .chain(ferrule_lang_html::languages())
         .chain(ferrule_lang_yaml::languages())
         .chain(ferrule_lang_markdown::languages())
+        .chain([ferrule_http_client::language()])
     {
         registry.register(def)?;
     }

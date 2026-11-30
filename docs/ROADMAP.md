@@ -1034,8 +1034,9 @@ the spec and gets its own done-when when it starts.
   the index write lock, so searches wait for it; settings are read on each
   `todo_list` call, not watched. Open: macOS/Windows runs, a TODO filter by
   pattern.
-- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
-  sending requests and the editor UI are not started), npm dependency panel, local history,
+- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01; highlighting, variable
+  completion, go to definition and diagnostics done, P3R-T11;
+  sending requests and the request UI are not started), npm dependency panel, local history,
 - Local history: store, snapshots on save/reload/refactor/rollback/manual,
   retention and restore as one undo step are done (`crates/local-history`,
   `core`, P3R-T07). The session methods `local_history_*` are not registered
@@ -1051,8 +1052,9 @@ the spec and gets its own done-when when it starts.
   `node_modules`, so a project that is not installed shows none); the model is
   rebuilt only from watcher batches, which skip git-ignored files; `catalog:`
   and `overrides` are not resolved; nothing is ever installed or updated.
-- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
-  sending requests and the editor UI are not started), npm dependency panel, TODO,
+- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01; highlighting, variable
+  completion, go to definition and diagnostics done, P3R-T11;
+  sending requests and the request UI are not started), npm dependency panel, TODO,
   and `overrides` are not resolved.
 - npm commands: install, add, remove, update and outdated through the detected
   manager are done in `core` (`Session::package_command`, `package_outdated`,

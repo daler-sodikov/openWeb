@@ -176,6 +176,13 @@ impl Session {
         offset: u32,
         kind: ipc::NavKind,
     ) -> Result<Vec<ipc::NavTarget>, IpcError> {
+        let handle = self.doc(doc_id)?;
+        if crate::http_lang::is_http(&handle) {
+            return match kind {
+                ipc::NavKind::Definition => self.http_definition(handle, version, offset).await,
+                ipc::NavKind::TypeDefinition | ipc::NavKind::Implementation => Ok(Vec::new()),
+            };
+        }
         let (handle, service) = self.insight(doc_id)?;
         let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
             return Ok(Vec::new());
@@ -252,6 +259,10 @@ impl Session {
 
     /// Diagnostics of an open document as offsets in its current text.
     pub async fn doc_diagnostics(&self, doc_id: DocId) -> Result<ipc::DocDiagnostics, IpcError> {
+        let handle = self.doc(doc_id)?;
+        if crate::http_lang::is_http(&handle) {
+            return self.http_diagnostics(handle).await;
+        }
         let (handle, service) = self.insight(doc_id)?;
         blocking(move || {
             let diagnostics = service.diagnostics_for(&handle.rel_path);

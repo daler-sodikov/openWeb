@@ -26,7 +26,10 @@ impl HighlightLanguage {
             return Vec::new();
         };
         let mut parser = Parser::new();
-        if parser.set_language(&self.def.language).is_err() {
+        let Some(grammar) = &self.def.language else {
+            return Vec::new();
+        };
+        if parser.set_language(grammar).is_err() {
             return Vec::new();
         }
         let Some(tree) = parser.parse(text, None) else {

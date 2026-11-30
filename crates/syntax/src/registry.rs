@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tree_sitter::{Language, Query};
 
-use crate::highlight::{TokenClass, class_for_capture};
+use crate::highlight::{HighlightSpan, TokenClass, class_for_capture};
 
 /// Errors from building languages.
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +40,10 @@ pub enum Precedence {
     LastWins,
 }
 
+/// Highlights a whole text without a grammar (line formats such as `.http`):
+/// sorted, non-overlapping byte spans.
+pub type Lexer = fn(&str) -> Vec<HighlightSpan>;
+
 /// Bracket and quote pairs closed automatically when typing the opener.
 pub const DEFAULT_AUTO_CLOSE: &[&str] = &["()", "[]", "{}", "''", "\"\""];
 
@@ -53,8 +57,11 @@ pub struct LanguageDef {
     pub extensions: &'static [&'static str],
     /// Other names used by injections (`ts`, `js`, `yml`, ...).
     pub aliases: &'static [&'static str],
-    /// The tree-sitter grammar.
-    pub language: Language,
+    /// The tree-sitter grammar; `None` for a language highlighted by a
+    /// [`Lexer`].
+    pub language: Option<Language>,
+    /// Highlights the text without a grammar; replaces the queries.
+    pub lexer: Option<Lexer>,
     /// Highlight queries, concatenated in order.
     pub highlight_queries: Vec<&'static str>,
     /// Pattern precedence for overlapping captures of the same node.
@@ -90,9 +97,35 @@ impl LanguageDef {
             name,
             extensions,
             aliases: &[],
-            language,
+            language: Some(language),
+            lexer: None,
             highlight_queries,
             precedence,
+            tags_queries: Vec::new(),
+            injection_queries: Vec::new(),
+            markup_indent: false,
+            colored_variables: false,
+            auto_close: DEFAULT_AUTO_CLOSE,
+        }
+    }
+
+    /// A language highlighted by `lexer` instead of a tree-sitter grammar:
+    /// no folding, brackets, symbols or injections, only token classes.
+    pub fn lexed(
+        id: &'static str,
+        name: &'static str,
+        extensions: &'static [&'static str],
+        lexer: Lexer,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            extensions,
+            aliases: &[],
+            language: None,
+            lexer: Some(lexer),
+            highlight_queries: Vec::new(),
+            precedence: Precedence::FirstWins,
             tags_queries: Vec::new(),
             injection_queries: Vec::new(),
             markup_indent: false,
@@ -141,7 +174,7 @@ impl LanguageDef {
 /// A language with its compiled queries.
 pub struct HighlightLanguage {
     pub(crate) def: LanguageDef,
-    pub(crate) query: Query,
+    pub(crate) query: Option<Query>,
     pub(crate) classes: Vec<Option<TokenClass>>,
     pub(crate) tags: Option<Query>,
     pub(crate) injections: Option<Query>,
@@ -156,10 +189,13 @@ impl std::fmt::Debug for HighlightLanguage {
 }
 
 fn compile(def: &LanguageDef, sources: &[&str], what: &str) -> Result<Option<Query>, SyntaxError> {
+    let Some(language) = &def.language else {
+        return Ok(None);
+    };
     if sources.is_empty() {
         return Ok(None);
     }
-    Query::new(&def.language, &sources.join("\n"))
+    Query::new(language, &sources.join("\n"))
         .map(Some)
         .map_err(|err| SyntaxError::Query {
             language: def.id,
@@ -170,15 +206,16 @@ fn compile(def: &LanguageDef, sources: &[&str], what: &str) -> Result<Option<Que
 impl HighlightLanguage {
     /// Compiles the queries of `def`.
     pub fn new(def: LanguageDef) -> Result<Self, SyntaxError> {
-        let query = compile(&def, &def.highlight_queries, "highlights")?.ok_or_else(|| {
-            SyntaxError::Query {
+        let query = compile(&def, &def.highlight_queries, "highlights")?;
+        if query.is_none() && def.lexer.is_none() {
+            return Err(SyntaxError::Query {
                 language: def.id,
                 message: "no highlight query".into(),
-            }
-        })?;
+            });
+        }
         let classes = query
-            .capture_names()
             .iter()
+            .flat_map(|q| q.capture_names())
             .map(|n| class_for_capture(n, def.colored_variables))
             .collect();
         let tags = compile(&def, &def.tags_queries, "tags")?;

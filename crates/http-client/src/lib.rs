@@ -52,6 +52,9 @@
 
 mod dump;
 mod env;
+mod lang;
+mod lex;
+
 mod exec;
 mod model;
 mod parse;
@@ -62,6 +65,12 @@ pub use env::{
     ENV_FILE, EnvError, EnvFile, Environment, Environments, PRIVATE_ENV_FILE, SHARED_ENVIRONMENT,
     is_private_env_file, parse_env_file,
 };
+pub use lang::{
+    CompletionEntry, CompletionKind, Completions, DYNAMIC_VARIABLES, Definition, EnvFileKind,
+    EnvKey, EnvText, LangContext, LangDiagnostic, complete, definition, diagnose, env_keys,
+};
+pub use lex::language;
+
 pub use exec::{BodyKind, ExecError, ExecOptions, Hop, Response, ResponseBody, Timings, execute};
 pub use model::{BodyPart, Diagnostic, Directive, Header, HttpFile, Request, Severity, Variable};
 pub use parse::parse;

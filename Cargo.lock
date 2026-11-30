@@ -1086,6 +1086,8 @@ dependencies = [
 name = "ferrule-http-client"
 version = "0.1.0"
 dependencies = [
+ "ferrule-buffer",
+ "ferrule-syntax",
  "futures-util",
  "rcgen",
  "reqwest",

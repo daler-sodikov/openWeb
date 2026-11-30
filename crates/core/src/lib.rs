@@ -12,6 +12,8 @@ mod events;
 mod git;
 mod history;
 mod hover_html;
+mod http_lang;
+
 mod http;
 mod intel;
 mod lsp;
