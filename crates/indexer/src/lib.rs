@@ -3,6 +3,9 @@
 //! - The walk honours `.gitignore`/`.ignore` files (also outside Git
 //!   repositories) and always skips `.git` and `node_modules`.
 //! - Symbols come from the languages' tags queries (TS/JS in M2).
+//! - TODO/FIXME markers (and user patterns) come from the comments of every
+//!   supported language ([`find_todos`]); they are cached with the index and
+//!   recomputed for all files when the patterns change.
 //! - The index is cached on disk as JSON; files whose modification time and
 //!   size are unchanged are not re-parsed.
 //! - [`Index::update`] refreshes individual paths reported by the watcher.
@@ -11,6 +14,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use ferrule_syntax::LanguageRegistry;
@@ -18,13 +22,17 @@ use ignore::WalkBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::{Deserialize, Serialize};
 
+mod todo;
+
+pub use todo::{TodoConfig, TodoItem, TodoMatcher, find_todos};
+
 /// Directory names that are never indexed or watched.
 pub const EXCLUDED_DIRS: &[&str] = &[".git", "node_modules"];
 
 /// Files larger than this are listed but not parsed for symbols.
 const MAX_SYMBOL_FILE_SIZE: u64 = 1024 * 1024;
 
-const CACHE_FORMAT: u32 = 1;
+const CACHE_FORMAT: u32 = 2;
 
 /// A symbol definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +60,9 @@ pub struct IndexedFile {
     pub size: u64,
     /// Symbols defined in the file.
     pub symbols: Vec<Symbol>,
+    /// TODO-like markers in the file's comments.
+    #[serde(default)]
+    pub todos: Vec<TodoItem>,
 }
 
 /// What a build did.
@@ -70,6 +81,8 @@ pub struct BuildStats {
 struct CacheFile {
     format: u32,
     root: PathBuf,
+    /// [`TodoMatcher::key`] the `todos` were found with.
+    todo_key: u64,
     files: Vec<IndexedFile>,
 }
 
@@ -80,6 +93,20 @@ pub struct Index {
     files: BTreeMap<String, IndexedFile>,
     dirs: Vec<PathBuf>,
     ignore: Gitignore,
+    todo: Arc<TodoMatcher>,
+    /// Key of the matcher the cached `todos` were found with (a cache loaded
+    /// from disk); `None` once they are known to match `todo`.
+    cached_todo_key: Option<u64>,
+}
+
+/// What [`Index::update_files`] changed.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UpdateReport {
+    /// Directories that are new and should be watched.
+    pub new_dirs: Vec<PathBuf>,
+    /// Project-relative paths whose TODO markers changed (a file that was
+    /// edited, created or removed, or all files under a directory that was).
+    pub todo_paths: Vec<String>,
 }
 
 fn is_excluded_name(name: &str) -> bool {
@@ -118,26 +145,37 @@ fn root_ignore(root: &Path) -> Gitignore {
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
-fn parse_symbols(registry: &LanguageRegistry, path: &Path, size: u64) -> Vec<Symbol> {
+/// Reads a file once and finds its symbols and TODO markers.
+fn analyze(
+    registry: &Arc<LanguageRegistry>,
+    matcher: &TodoMatcher,
+    path: &Path,
+    size: u64,
+) -> (Vec<Symbol>, Vec<TodoItem>) {
     if size > MAX_SYMBOL_FILE_SIZE {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    let Some(language) = registry.for_path(path).filter(|l| l.has_symbols()) else {
-        return Vec::new();
+    let Some(language) = registry.for_path(path) else {
+        return (Vec::new(), Vec::new());
     };
     let Ok(file) = ferrule_vfs::read_text(path) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    language
-        .symbols(&file.text)
-        .into_iter()
-        .map(|s| Symbol {
-            name: s.name,
-            kind: s.kind,
-            line: s.line,
-            column: s.column,
-        })
-        .collect()
+    let symbols = if language.has_symbols() {
+        language
+            .symbols(&file.text)
+            .into_iter()
+            .map(|s| Symbol {
+                name: s.name,
+                kind: s.kind,
+                line: s.line,
+                column: s.column,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (symbols, find_todos(registry, path, &file.text, matcher))
 }
 
 impl Index {
@@ -145,10 +183,31 @@ impl Index {
     /// mtime and size match. Returns `None` if `cancelled` returns true.
     pub fn build(
         root: &Path,
-        registry: &LanguageRegistry,
+        registry: &Arc<LanguageRegistry>,
         cache: Option<Index>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<(Self, BuildStats)> {
+        Self::build_with(
+            root,
+            registry,
+            Arc::new(TodoMatcher::default()),
+            cache,
+            cancelled,
+        )
+    }
+
+    /// Like [`Index::build`], finding TODO markers with `todo`. Cached files
+    /// are reused only if their markers were found with the same patterns.
+    pub fn build_with(
+        root: &Path,
+        registry: &Arc<LanguageRegistry>,
+        todo: Arc<TodoMatcher>,
+        cache: Option<Index>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<(Self, BuildStats)> {
+        let todos_current = cache
+            .as_ref()
+            .is_some_and(|c| c.cached_todo_key == Some(todo.key()));
         let mut cached = cache.map(|c| c.files).unwrap_or_default();
         let mut files = BTreeMap::new();
         let mut dirs = vec![root.to_path_buf()];
@@ -185,7 +244,7 @@ impl Index {
             let Ok(meta) = entry.metadata() else { continue };
             let (mtime, size) = stat(&meta);
             match cached.remove(&rel) {
-                Some(old) if old.mtime_ms == mtime && old.size == size => {
+                Some(old) if todos_current && old.mtime_ms == mtime && old.size == size => {
                     stats.reused += 1;
                     files.insert(rel, old);
                 }
@@ -198,6 +257,7 @@ impl Index {
             .map_or(4, |n| n.get())
             .min(8);
         let chunk = to_parse.len().div_ceil(threads).max(1);
+        let todo_ref: &TodoMatcher = &todo;
         let parsed: Vec<IndexedFile> = std::thread::scope(|scope| {
             let handles: Vec<_> = to_parse
                 .chunks(chunk)
@@ -208,11 +268,13 @@ impl Index {
                             if cancelled() {
                                 break;
                             }
+                            let (symbols, todos) = analyze(registry, todo_ref, abs, *size);
                             out.push(IndexedFile {
                                 path: rel.clone(),
                                 mtime_ms: *mtime,
                                 size: *size,
-                                symbols: parse_symbols(registry, abs, *size),
+                                symbols,
+                                todos,
                             });
                         }
                         out
@@ -238,6 +300,8 @@ impl Index {
                 files,
                 dirs,
                 ignore: root_ignore(root),
+                todo,
+                cached_todo_key: None,
             },
             stats,
         ))
@@ -268,6 +332,83 @@ impl Index {
         &self.dirs
     }
 
+    /// The TODO matcher the markers were found with.
+    pub fn todo_matcher(&self) -> &Arc<TodoMatcher> {
+        &self.todo
+    }
+
+    /// Files with TODO markers, sorted by path, with their markers.
+    pub fn todos(&self) -> impl Iterator<Item = (&str, &[TodoItem])> {
+        self.files
+            .values()
+            .filter(|f| !f.todos.is_empty())
+            .map(|f| (f.path.as_str(), f.todos.as_slice()))
+    }
+
+    /// Switches to other patterns and finds the markers again in every
+    /// file. Returns the number of files read, or `None` if cancelled (the
+    /// index is then unchanged).
+    pub fn set_todo_matcher(
+        &mut self,
+        registry: &Arc<LanguageRegistry>,
+        matcher: Arc<TodoMatcher>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<usize> {
+        if self.todo.key() == matcher.key() && self.cached_todo_key.is_none() {
+            return Some(0);
+        }
+        let paths: Vec<(String, PathBuf)> = self
+            .files
+            .keys()
+            .map(|rel| (rel.clone(), self.root.join(rel)))
+            .collect();
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .min(8);
+        let chunk = paths.len().div_ceil(threads).max(1);
+        let sizes: BTreeMap<&str, u64> = self
+            .files
+            .iter()
+            .map(|(k, f)| (k.as_str(), f.size))
+            .collect();
+        let matcher_ref: &TodoMatcher = &matcher;
+        let found: Vec<(String, Vec<TodoItem>)> = std::thread::scope(|scope| {
+            let sizes = &sizes;
+            let handles: Vec<_> = paths
+                .chunks(chunk)
+                .map(|items| {
+                    scope.spawn(move || {
+                        let mut out = Vec::with_capacity(items.len());
+                        for (rel, abs) in items {
+                            if cancelled() {
+                                break;
+                            }
+                            let size = sizes.get(rel.as_str()).copied().unwrap_or(0);
+                            out.push((rel.clone(), analyze(registry, matcher_ref, abs, size).1));
+                        }
+                        out
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
+        if cancelled() {
+            return None;
+        }
+        let count = found.len();
+        for (rel, todos) in found {
+            if let Some(file) = self.files.get_mut(&rel) {
+                file.todos = todos;
+            }
+        }
+        self.todo = matcher;
+        self.cached_todo_key = None;
+        Some(count)
+    }
+
     /// Whether `path` (absolute) is excluded from the index.
     pub fn is_excluded(&self, path: &Path) -> bool {
         let Ok(rel) = path.strip_prefix(&self.root) else {
@@ -287,8 +428,19 @@ impl Index {
 
     /// Refreshes the given absolute paths (files or directories, existing or
     /// removed). Returns directories that are new and should be watched.
-    pub fn update(&mut self, registry: &LanguageRegistry, paths: &[PathBuf]) -> Vec<PathBuf> {
+    pub fn update(&mut self, registry: &Arc<LanguageRegistry>, paths: &[PathBuf]) -> Vec<PathBuf> {
+        self.update_files(registry, paths).new_dirs
+    }
+
+    /// Like [`Index::update`], also reporting which files' TODO markers
+    /// changed.
+    pub fn update_files(
+        &mut self,
+        registry: &Arc<LanguageRegistry>,
+        paths: &[PathBuf],
+    ) -> UpdateReport {
         let mut new_dirs = Vec::new();
+        let mut todo_paths: Vec<String> = Vec::new();
         for path in paths {
             if self.is_excluded(path) {
                 continue;
@@ -300,7 +452,9 @@ impl Index {
                 Ok(meta) if meta.is_dir() => {
                     if !self.dirs.contains(path) {
                         // A new (or moved-in) directory: index its contents.
-                        if let Some((sub, _)) = Index::build(path, registry, None, &|| false) {
+                        if let Some((sub, _)) =
+                            Index::build_with(path, registry, self.todo.clone(), None, &|| false)
+                        {
                             for dir in sub.dirs {
                                 if !self.dirs.contains(&dir) {
                                     self.dirs.push(dir.clone());
@@ -309,6 +463,9 @@ impl Index {
                             }
                             for (sub_rel, mut file) in sub.files {
                                 file.path = format!("{rel}/{sub_rel}");
+                                if !file.todos.is_empty() {
+                                    todo_paths.push(file.path.clone());
+                                }
                                 self.files.insert(file.path.clone(), file);
                             }
                         }
@@ -321,7 +478,11 @@ impl Index {
                         .get(&rel)
                         .is_some_and(|f| f.mtime_ms == mtime && f.size == size);
                     if !unchanged {
-                        let symbols = parse_symbols(registry, path, size);
+                        let (symbols, todos) = analyze(registry, &self.todo, path, size);
+                        let before = self.files.get(&rel).map(|f| f.todos.clone());
+                        if before.as_deref().unwrap_or(&[]) != todos.as_slice() {
+                            todo_paths.push(rel.clone());
+                        }
                         self.files.insert(
                             rel.clone(),
                             IndexedFile {
@@ -329,6 +490,7 @@ impl Index {
                                 mtime_ms: mtime,
                                 size,
                                 symbols,
+                                todos,
                             },
                         );
                     }
@@ -336,13 +498,23 @@ impl Index {
                 Err(_) => {
                     // Removed: drop the file, or everything under the directory.
                     let prefix = format!("{rel}/");
-                    self.files
-                        .retain(|p, _| p != &rel && !p.starts_with(&prefix));
+                    self.files.retain(|p, f| {
+                        let gone = p == &rel || p.starts_with(&prefix);
+                        if gone && !f.todos.is_empty() {
+                            todo_paths.push(p.clone());
+                        }
+                        !gone
+                    });
                     self.dirs.retain(|d| !d.starts_with(path));
                 }
             }
         }
-        new_dirs
+        todo_paths.sort();
+        todo_paths.dedup();
+        UpdateReport {
+            new_dirs,
+            todo_paths,
+        }
     }
 
     /// Loads a cached index for `root` from `file`, if valid.
@@ -361,6 +533,8 @@ impl Index {
                 .collect(),
             dirs: Vec::new(),
             ignore: Gitignore::empty(),
+            todo: Arc::new(TodoMatcher::default()),
+            cached_todo_key: Some(cache.todo_key),
         })
     }
 
@@ -372,6 +546,7 @@ impl Index {
         let cache = CacheFile {
             format: CACHE_FORMAT,
             root: self.root.clone(),
+            todo_key: self.todo.key(),
             files: self.files.values().cloned().collect(),
         };
         let json = serde_json::to_vec(&cache).map_err(io::Error::other)?;
@@ -383,12 +558,12 @@ impl Index {
 mod tests {
     use super::*;
 
-    fn registry() -> LanguageRegistry {
+    fn registry() -> Arc<LanguageRegistry> {
         let mut r = LanguageRegistry::default();
         for def in ferrule_lang_js::languages() {
             r.register(def).unwrap();
         }
-        r
+        Arc::new(r)
     }
 
     fn project() -> tempfile::TempDir {

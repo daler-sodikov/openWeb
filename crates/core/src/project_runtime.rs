@@ -55,6 +55,8 @@ pub(crate) struct ProjectRuntime {
     pub runs: Arc<crate::runs::Runs>,
     /// Debug sessions (each one is also a run).
     pub debug: Arc<crate::debug::Debugs>,
+    /// The user settings file (the TODO patterns are read from it).
+    pub settings_file: PathBuf,
     /// Snapshots of the project's files (local history).
     pub history: Arc<crate::history::LocalHistory>,
     /// The package model (`package.json` files, lock files).
@@ -160,6 +162,7 @@ impl ProjectRuntime {
             // The worker's own shutdown cancels this one if it takes too long.
             CancellationToken::new(),
         ));
+        let todo_settings_file = settings_file.clone();
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
@@ -181,6 +184,7 @@ impl ProjectRuntime {
             git,
             runs,
             debug,
+            settings_file: todo_settings_file,
             history,
             packages: crate::packages::Packages::default(),
             trusted: AtomicBool::new(stored.trusted),
@@ -333,7 +337,7 @@ impl ProjectRuntime {
         }
     }
 
-    fn save_cache(&self, index: &Index) {
+    pub(crate) fn save_cache(&self, index: &Index) {
         if let Err(err) = index.save_cache(&self.cache_file) {
             tracing::warn!(%err, "saving the index cache failed");
         }
@@ -351,7 +355,9 @@ pub(crate) fn index_project(
     let cached = Index::load_cache(&runtime.cache_file, &root);
     let cancel = runtime.cancel.clone();
     let started = std::time::Instant::now();
-    let Some((index, stats)) = Index::build(&root, registry, cached, &|| cancel.is_cancelled())
+    let matcher = crate::todo::matcher_from_settings(&runtime.settings_file).0;
+    let Some((index, stats)) =
+        Index::build_with(&root, registry, matcher, cached, &|| cancel.is_cancelled())
     else {
         return;
     };
@@ -397,13 +403,17 @@ pub(crate) fn index_project(
     *slot = Some(index);
     drop(slot);
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    // The project-wide TODO list is complete now.
+    sink.emit(SessionEvent::TodoChanged(ferrule_ipc::TodoChanged {
+        paths: Vec::new(),
+    }));
 }
 
 /// Updates the index and the watched directories for a batch of changed
 /// paths, then tells the frontend.
 fn on_fs_change(
     runtime: &ProjectRuntime,
-    registry: &LanguageRegistry,
+    registry: &Arc<LanguageRegistry>,
     sink: &dyn EventSink,
     paths: Vec<PathBuf>,
 ) {
@@ -417,6 +427,7 @@ fn on_fs_change(
         })
         .collect();
     let mut changes = Vec::new();
+    let todo_paths: Vec<String>;
     let package_paths: Vec<PathBuf>;
     {
         // Lock order: index, then watcher (the only place holding both).
@@ -434,7 +445,9 @@ fn on_fs_change(
             return;
         }
         package_paths = relevant.clone();
-        let new_dirs = index.update(registry, &relevant);
+        let report = index.update_files(registry, &relevant);
+        let new_dirs = report.new_dirs;
+        todo_paths = report.todo_paths;
         if let Ok(mut slot) = runtime.watcher.lock()
             && let Some(watcher) = slot.as_mut()
         {
@@ -466,6 +479,11 @@ fn on_fs_change(
     }
     sink.emit(SessionEvent::FsChanged(FsChangeBatch { changes }));
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    if !todo_paths.is_empty() {
+        sink.emit(SessionEvent::TodoChanged(ferrule_ipc::TodoChanged {
+            paths: todo_paths,
+        }));
+    }
     if let Some(report) = runtime.packages.refresh(project, &package_paths) {
         sink.emit(SessionEvent::PackagesChanged(
             ferrule_ipc::PackagesChanged {
