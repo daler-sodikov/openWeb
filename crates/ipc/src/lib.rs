@@ -1934,6 +1934,9 @@ pub struct RunFinished {
     pub counts: Option<(u32, u32, u32)>,
     /// Why there are no test results for a test run (no or a bad report).
     pub report_error: Option<String>,
+    /// Why a package command (install, add, ...) failed, when the cause is
+    /// known from its output (for example the registry was unreachable).
+    pub failure: Option<String>,
 }
 
 /// Kind of a test block in the editor.
@@ -1969,6 +1972,313 @@ pub struct TestBlocks {
     pub framework: Option<TestFramework>,
     /// Blocks in order.
     pub blocks: Vec<TestBlock>,
+}
+
+/// Where the TODO view looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoScope {
+    /// Every indexed file of the project.
+    Project,
+    /// The open documents, with their unsaved text.
+    OpenFiles,
+    /// One open document.
+    CurrentFile,
+}
+
+/// A page of the TODO list (`todo_list`). Pages are made of whole files, so
+/// a file's markers are never split across pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoQuery {
+    /// Overrides `todo.scope` of the settings.
+    pub scope: Option<TodoScope>,
+    /// The document for [`TodoScope::CurrentFile`].
+    pub doc_id: Option<DocId>,
+    /// Files to skip (from `TodoPage::next_offset`).
+    pub offset: u32,
+    /// Files in the page; `0` means a default of 50.
+    pub limit: u32,
+}
+
+/// A TODO-like marker in a comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    /// Zero-based line.
+    pub line: u32,
+    /// Zero-based UTF-16 column of the match.
+    pub column: u32,
+    /// What the pattern matched (`TODO`).
+    pub tag: String,
+    /// From the match to the end of the comment line.
+    pub text: String,
+    /// Index of the pattern in the settings' list.
+    pub pattern: u32,
+}
+
+/// The markers of one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoFile {
+    /// Project-relative path (an absolute path for a file outside the project).
+    pub path: String,
+    /// Markers in line order.
+    pub items: Vec<TodoItem>,
+}
+
+/// One page of files with markers, in path order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoPage {
+    /// The scope used.
+    pub scope: TodoScope,
+    /// The files of this page.
+    pub files: Vec<TodoFile>,
+    /// Files with markers in all, and markers in all.
+    pub total_files: u32,
+    /// Markers in all files.
+    pub total_items: u32,
+    /// Where the next page starts; `None` on the last page.
+    pub next_offset: Option<u32>,
+    /// Patterns of the settings that are not valid regular expressions.
+    pub invalid_patterns: Vec<String>,
+    /// The project index is still being built, so a project-wide list is
+    /// incomplete; a `TodoChanged` event follows when it is ready.
+    pub indexing: bool,
+}
+
+/// Markers changed (`todo-changed-event`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoChanged {
+    /// Project-relative files whose markers changed; empty means anything
+    /// may have changed (the index became ready, or the patterns changed).
+    pub paths: Vec<String>,
+}
+
+/// Why a local-history revision was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryTrigger {
+    /// The file was saved.
+    Save,
+    /// The buffer was replaced by a newer version from disk.
+    ExternalReload,
+    /// A refactoring or code action rewrote the file.
+    Refactor,
+    /// A change was rolled back, or a revision restored.
+    Rollback,
+    /// The user asked for it.
+    Manual,
+}
+
+/// One saved version of a file in the local history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRevision {
+    /// Id for `local_history_read` and `local_history_restore`.
+    pub id: u32,
+    /// Project-relative path, `/` separators.
+    pub path: String,
+    /// Unix time in milliseconds.
+    pub time_ms: f64,
+    /// Size in bytes.
+    pub size: f64,
+    /// Why it was taken.
+    pub trigger: HistoryTrigger,
+    /// The label of a manual snapshot.
+    pub label: Option<String>,
+}
+
+/// The content of a revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryContent {
+    /// The revision.
+    pub revision: HistoryRevision,
+    /// Its text (line endings as `\n`); `None` if it is not UTF-8 text.
+    pub text: Option<String>,
+}
+
+/// What `local_history_snapshot` did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistorySnapshot {
+    /// A revision was added.
+    Created(HistoryRevision),
+    /// The file is bigger than the size limit in the settings.
+    TooLarge,
+    /// Local history is turned off in the settings.
+    Disabled,
+}
+
+/// How the package manager of a project was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PackageManagerSource {
+    /// The `packageManager` field of the root `package.json`.
+    Field,
+    /// A lock file in the project root (`PackageModel::lockfile`).
+    Lockfile,
+}
+
+/// How the workspace packages are declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceKind {
+    /// No workspaces: one package.
+    None,
+    /// `workspaces` in the root `package.json`.
+    PackageJson,
+    /// `pnpm-workspace.yaml`.
+    Pnpm,
+    /// Both.
+    Both,
+}
+
+/// The section of `package.json` a dependency is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DependencyKind {
+    /// `dependencies`.
+    Dependencies,
+    /// `devDependencies`.
+    Dev,
+    /// `peerDependencies`.
+    Peer,
+    /// `optionalDependencies`.
+    Optional,
+}
+
+/// A declared dependency with its installed version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageDependency {
+    /// Package name.
+    pub name: String,
+    /// Section.
+    pub kind: DependencyKind,
+    /// The declared range.
+    pub range: String,
+    /// The version in `node_modules` (nearest, as Node resolves it), or the
+    /// workspace package's own version; `None` if not installed.
+    pub installed: Option<String>,
+    /// It is one of the project's workspace packages.
+    pub workspace: bool,
+}
+
+/// A script of a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageScript {
+    /// Script name.
+    pub name: String,
+    /// Its command line.
+    pub command: String,
+}
+
+/// One `package.json` of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageInfo {
+    /// Project-relative folder; empty for the root.
+    pub dir: String,
+    /// `name`.
+    pub name: Option<String>,
+    /// `version`.
+    pub version: Option<String>,
+    /// `private`.
+    pub private: bool,
+    /// Scripts, sorted by name.
+    pub scripts: Vec<PackageScript>,
+    /// Dependencies by section, then name.
+    pub dependencies: Vec<PackageDependency>,
+    /// Why the file could not be read.
+    pub error: Option<String>,
+}
+
+/// The package model of the open project (`package_model`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageModel {
+    /// The package manager, if known (the `PackageManager` of run
+    /// configurations).
+    pub manager: Option<PackageManager>,
+    /// How it was found.
+    pub manager_source: Option<PackageManagerSource>,
+    /// The lock file in the root.
+    pub lockfile: Option<String>,
+    /// How workspaces are declared.
+    pub workspace_kind: WorkspaceKind,
+    /// The root package.
+    pub root: PackageInfo,
+    /// The workspace packages, sorted by folder.
+    pub packages: Vec<PackageInfo>,
+}
+
+/// The package model changed (`packages-changed-event`); ask for
+/// `package_model` again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagesChanged {
+    /// Folders (empty string for the root) of packages that changed.
+    pub packages: Vec<String>,
+    /// The package manager or the lock file changed.
+    pub manager_changed: bool,
+}
+
+/// What a package command does (`install`, `add`, `remove`, `update`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum PackageOperation {
+    /// Install what `package.json` and the lock file declare.
+    Install,
+    /// Add packages (`name` or `name@range`).
+    Add {
+        /// The packages.
+        names: Vec<String>,
+        /// The section they go to.
+        kind: DependencyKind,
+    },
+    /// Remove packages.
+    Remove {
+        /// The packages.
+        names: Vec<String>,
+    },
+    /// Update some packages, or all when empty.
+    Update {
+        /// The packages.
+        names: Vec<String>,
+    },
+}
+
+/// A package with a newer version (`package_outdated`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedPackage {
+    /// Package name.
+    pub name: String,
+    /// The installed version.
+    pub current: Option<String>,
+    /// The newest version the declared range allows.
+    pub wanted: Option<String>,
+    /// The newest version.
+    pub latest: Option<String>,
+    /// The section it is declared in, when the manager says.
+    pub kind: Option<DependencyKind>,
+}
+
+/// The result of `package_outdated`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedReport {
+    /// The package manager that was asked.
+    pub manager: PackageManager,
+    /// The package's folder (empty for the root).
+    pub dir: String,
+    /// The packages with a newer version, by name.
+    pub packages: Vec<OutdatedPackage>,
 }
 
 #[cfg(test)]
