@@ -50,6 +50,8 @@ testing = ["ferrule-run-debug/testing"]
 [dev-dependencies]
 # Itself, to turn `testing` on for this crate's own tests.
 ferrule-core = { workspace = true, features = ["testing"] }
+# The scripted inspector, to feed the real debugger a malformed event.
+ferrule-cdp-client = { workspace = true, features = ["testing"] }
 ferrule-terminal = { workspace = true, features = ["testing", "native"] }
 ferrule-run-debug = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
