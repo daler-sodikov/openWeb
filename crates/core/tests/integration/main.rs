@@ -10,6 +10,7 @@ mod git;
 mod http_lang;
 
 mod history;
+mod http;
 mod lsp_fake;
 mod m2;
 mod m2b;

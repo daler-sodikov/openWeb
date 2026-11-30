@@ -2,8 +2,8 @@
 
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, PackagesChanged, RunFinished,
-    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
+    DebugEvent, FileProblems, FsChangeBatch, GitStatus, HttpRunFinished, IndexState,
+    PackagesChanged, RunFinished, ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -55,6 +55,10 @@ pub struct TodoChangedEvent(pub TodoChanged);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct PackagesChangedEvent(pub PackagesChanged);
 
+/// An HTTP request of an `.http` file ended (`http-finished-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct HttpFinishedEvent(pub HttpRunFinished);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -82,6 +86,7 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
         SessionEvent::PackagesChanged(changed) => {
             (PackagesChangedEvent::NAME, serde_json::to_value(changed))
         }
+        SessionEvent::HttpFinished(done) => (HttpFinishedEvent::NAME, serde_json::to_value(done)),
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -103,6 +108,7 @@ impl<R: Runtime> EventSink for TauriSink<R> {
             SessionEvent::Debug(event) => DebugEventMessage(event).emit(&self.0),
             SessionEvent::TodoChanged(changed) => TodoChangedEvent(changed).emit(&self.0),
             SessionEvent::PackagesChanged(changed) => PackagesChangedEvent(changed).emit(&self.0),
+            SessionEvent::HttpFinished(done) => HttpFinishedEvent(done).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");

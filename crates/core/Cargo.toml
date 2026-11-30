@@ -57,7 +57,7 @@ ferrule-cdp-client = { workspace = true, features = ["testing"] }
 ferrule-terminal = { workspace = true, features = ["testing", "native"] }
 ferrule-run-debug = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 
 [lints]
 workspace = true
