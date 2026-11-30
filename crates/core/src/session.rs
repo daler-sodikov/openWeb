@@ -277,6 +277,32 @@ pub(crate) async fn blocking<T: Send + 'static>(
     })?
 }
 
+/// What follows every change of a document's text, in one place so that no
+/// editing path can forget a part of it: the syntax tree, the language
+/// server and, when `follow` is given, the document's breakpoints (they
+/// move with the lines). Returns whether a breakpoint moved or went away, so
+/// the caller can give the debugger the file once the document lock is
+/// released.
+///
+/// Only a reload from disk passes `None`: an external change keeps the lines
+/// of breakpoints as they are (`docs/ARCHITECTURE.md`, 4.10.5).
+fn text_changed(
+    follow: Option<&Session>,
+    handle: &Arc<DocHandle>,
+    lsp: Option<&Arc<LanguageService>>,
+    state: &mut DocState,
+    byte_edits: &[ferrule_buffer::ByteEdit],
+    changes: &[ferrule_buffer::LspChange],
+) -> bool {
+    if let Some(syntax) = &mut state.syntax {
+        syntax.edit(byte_edits);
+    }
+    if let Some(lsp) = lsp {
+        lsp.sync(handle, state, changes);
+    }
+    follow.is_some_and(|session| session.breakpoints_follow_edits(&handle.rel_path, changes))
+}
+
 fn languages() -> Result<LanguageRegistry, SyntaxError> {
     let mut registry = LanguageRegistry::default();
     for def in ferrule_lang_js::languages()
@@ -780,13 +806,14 @@ impl Session {
                 .doc
                 .apply(base_version, &txs, now)
                 .map_err(buffer_error)?;
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
             if let Some(trace) = &trace {
                 trace.record("rust.apply_changes", started.elapsed());
             }
@@ -839,13 +866,14 @@ impl Session {
             let Some(outcome) = outcome else {
                 return Ok((None, false));
             };
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            let moved = session.breakpoints_follow_edits(&h.rel_path, &outcome.lsp_changes);
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
             Ok((
                 Some(ipc::RemoteUpdate {
                     updates: outcome
@@ -985,7 +1013,8 @@ impl Session {
         let now = self.now_ms();
         let h = handle.clone();
         let lsp = self.lsp_for(&handle);
-        let update = blocking(move || {
+        let session = self.clone();
+        let (update, moved) = blocking(move || {
             let mut state = h.lock()?;
             let before = selection_from_ipc(&selection);
             let (edits, after) =
@@ -999,19 +1028,27 @@ impl Session {
                 selection_after: after.clone(),
             };
             let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
-            if let Some(syntax) = &mut state.syntax {
-                syntax.edit(&outcome.byte_edits);
-            }
-            if let Some(lsp) = &lsp {
-                lsp.sync(&h, &mut state, &outcome.lsp_changes);
-            }
-            Ok(ipc::RemoteUpdate {
-                updates: vec![edits.iter().map(edit_to_ipc).collect()],
-                selection: selection_to_ipc(&after),
-                status: state.status(),
-            })
+            let moved = text_changed(
+                Some(&session),
+                &h,
+                lsp.as_ref(),
+                &mut state,
+                &outcome.byte_edits,
+                &outcome.lsp_changes,
+            );
+            Ok((
+                ipc::RemoteUpdate {
+                    updates: vec![edits.iter().map(edit_to_ipc).collect()],
+                    selection: selection_to_ipc(&after),
+                    status: state.status(),
+                },
+                moved,
+            ))
         })
         .await?;
+        if moved {
+            self.push_breakpoints(&handle.rel_path).await;
+        }
         self.schedule_autosave(handle);
         Ok(update)
     }
@@ -1057,12 +1094,15 @@ impl Session {
                     selection_after: Selection::cursor(edit.from),
                 };
                 let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
-                if let Some(syntax) = &mut state.syntax {
-                    syntax.edit(&outcome.byte_edits);
-                }
-                if let Some(lsp) = &lsp {
-                    lsp.sync(&handle, &mut state, &outcome.lsp_changes);
-                }
+                // An external change: breakpoints keep their lines.
+                text_changed(
+                    None,
+                    &handle,
+                    lsp.as_ref(),
+                    &mut state,
+                    &outcome.byte_edits,
+                    &outcome.lsp_changes,
+                );
                 updates.push(vec![edit_to_ipc(&edit)]);
             }
             state.line_ending = file.line_ending;
@@ -1182,6 +1222,22 @@ impl Session {
         let recovery = self.recovery.clone();
         let now = self.now_ms();
         let lsp = self.lsp_for(&handle);
+        // Without the session (it has ended) breakpoints cannot follow the
+        // edit, so say so instead of dropping it silently.
+        let session = match self.self_arc() {
+            Ok(session) => Some(session),
+            Err(err) => {
+                tracing::warn!(?err, "breakpoints do not follow the edits of this save");
+                None
+            }
+        };
+        let moved_file = handle.rel_path.clone();
+        // Set as soon as the edit moved breakpoints, so that the debugger is
+        // given the file even when the write below fails: the document and
+        // the stored breakpoints have changed either way.
+        let moved = Arc::new(AtomicBool::new(false));
+        let moved_in = moved.clone();
+
         let history = self.runtime().ok().map(|r| r.history.clone());
         let result = blocking(move || {
             let mut guard = handle.lock()?;
@@ -1200,12 +1256,15 @@ impl Session {
                     .doc
                     .apply(state.doc.version(), &[tx], now)
                     .map_err(buffer_error)?;
-                if let Some(syntax) = &mut state.syntax {
-                    syntax.edit(&outcome.byte_edits);
-                }
-                if let Some(lsp) = &lsp {
-                    lsp.sync(&handle, state, &outcome.lsp_changes);
-                }
+                let followed = text_changed(
+                    session.as_deref(),
+                    &handle,
+                    lsp.as_ref(),
+                    state,
+                    &outcome.byte_edits,
+                    &outcome.lsp_changes,
+                );
+                moved_in.store(followed, Ordering::Release);
                 updates.push(edits.iter().map(edit_to_ipc).collect());
             }
             match state.editorconfig.end_of_line {
@@ -1245,6 +1304,10 @@ impl Session {
             })
         })
         .await;
+        // On every path, a failed save included.
+        if moved.load(Ordering::Acquire) {
+            self.push_breakpoints(&moved_file).await;
+        }
         if result.is_ok()
             && let Ok(runtime) = self.runtime()
         {

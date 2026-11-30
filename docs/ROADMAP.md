@@ -711,6 +711,15 @@ tests skip there; and the debug gate for Vitest < 5 (B-T12) is unchanged.
 
 Follow-ups, not M5: browser (Chrome) debugging, DAP for other languages.
 
+**Open item (found in B-T17): recovery restore and breakpoints are untested.**
+When a document opens and a recovery file's text replaces the saved text
+(`open_document`), the stored breakpoints are left where they are, on the
+assumption that they were stored for the edited text. That is plausible and not
+tested; if a recovery file differs in line count from the file on disk the
+breakpoints may sit on the wrong lines. Needs an integration test that opens a
+recovery file with breakpoints stored, and a decision on which text the stored
+lines belong to.
+
 **Open item (found in M5b-10): Playwright tests cannot be debugged.**
 Playwright runs every test in a worker process. Started under Node's
 `--inspect-brk`, the worker inherits the flag and fails with "address already

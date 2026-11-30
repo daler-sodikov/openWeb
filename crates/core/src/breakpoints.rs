@@ -308,6 +308,32 @@ fn line_change(change: &LspChange) -> (u32, u32, u32) {
     }
 }
 
+/// The changes `edits` make to `text`, as positions: `(from, to, insert)` in
+/// UTF-16 offsets of the original text, sorted and not overlapping. They come
+/// bottom-up, so each position is still valid when the changes before it
+/// have been applied (what [`Breakpoints::on_edits`] expects).
+pub(crate) fn changes_for_offset_edits(
+    text: &str,
+    edits: &[(usize, usize, &str)],
+) -> Vec<LspChange> {
+    let rope = ferrule_buffer::Rope::from_str(text);
+    let position = |offset: usize| {
+        let at = rope.utf16_cu_to_char(offset.min(rope.len_utf16_cu()));
+        let line = rope.char_to_line(at);
+        let start = rope.char_to_utf16_cu(rope.line_to_char(line));
+        ferrule_buffer::LinePos::new(line, rope.char_to_utf16_cu(at) - start)
+    };
+    edits
+        .iter()
+        .rev()
+        .map(|(from, to, insert)| LspChange {
+            start: position(*from),
+            end: position(*to),
+            text: (*insert).to_owned(),
+        })
+        .collect()
+}
+
 /// The condition the debugger gets: the user's condition, the log point's
 /// printing (which is never true), or both (print only when the condition
 /// holds).
@@ -992,6 +1018,76 @@ mod tests {
         let only_log = condition_for(&bp).unwrap();
         assert!(only_log.contains("console.log"), "{only_log}");
         assert!(only_log.ends_with("return false})()"), "{only_log}");
+    }
+
+    #[test]
+    fn offset_edits_become_bottom_up_changes() {
+        let text = "a\nbb\nccc\n";
+        let changes = changes_for_offset_edits(text, &[(0, 0, "x\ny\n"), (5, 7, "")]);
+        assert_eq!(changes.len(), 2);
+        // The later edit first: `cc` at line 2, columns 0..2.
+        assert_eq!(
+            (
+                changes[0].start.line,
+                changes[0].start.character,
+                changes[0].end.character
+            ),
+            (2, 0, 2)
+        );
+        assert_eq!(
+            (changes[1].start.line, changes[1].text.as_str()),
+            (0, "x\ny\n")
+        );
+    }
+
+    /// `(line, character)` of the start and the end of each change.
+    fn spans(changes: &[LspChange]) -> Vec<((usize, usize), (usize, usize))> {
+        changes
+            .iter()
+            .map(|c| {
+                (
+                    (c.start.line, c.start.character),
+                    (c.end.line, c.end.character),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn columns_count_utf16_units_after_an_astral_character() {
+        // The emoji is two UTF-16 units (offsets 0 and 1); `a` is at 2.
+        let text = "\u{1F600}a\nb\nc\n";
+        let changes = changes_for_offset_edits(text, &[(2, 3, "zz"), (6, 7, "X\nY")]);
+        assert_eq!(
+            spans(&changes),
+            [((2, 0), (2, 1)), ((0, 2), (0, 3))],
+            "the later edit first; `a` is at column 2 of line 0, not 1"
+        );
+        assert_eq!(changes[0].text, "X\nY");
+    }
+
+    #[test]
+    fn an_edit_at_the_end_of_the_text_stays_on_the_last_line() {
+        // No final newline: offset 3 is the end of the text.
+        let changes = changes_for_offset_edits("a\nb", &[(3, 3, "\nc")]);
+        assert_eq!(spans(&changes), [((1, 1), (1, 1))]);
+        // An offset past the end is clamped, never a panic.
+        let changes = changes_for_offset_edits("a\nb", &[(99, 99, "!")]);
+        assert_eq!(spans(&changes), [((1, 1), (1, 1))]);
+        // An empty text.
+        let changes = changes_for_offset_edits("", &[(0, 0, "x\n")]);
+        assert_eq!(spans(&changes), [((0, 0), (0, 0))]);
+    }
+
+    #[test]
+    fn an_edit_that_spans_lines_has_its_start_and_end_on_different_lines() {
+        // a0 \n1 b2 \n3 c4 \n5 d6 \n7: from the start of `b` to just after `c`.
+        let changes = changes_for_offset_edits("a\nb\nc\nd\n", &[(2, 5, "")]);
+        assert_eq!(spans(&changes), [((1, 0), (2, 1))]);
+        // Two edits on one line come back last first, so that applying them
+        // in order leaves each position valid.
+        let changes = changes_for_offset_edits("abcdef\n", &[(0, 1, "X"), (4, 5, "Y")]);
+        assert_eq!(spans(&changes), [((0, 4), (0, 5)), ((0, 0), (0, 1))]);
     }
 
     #[test]
