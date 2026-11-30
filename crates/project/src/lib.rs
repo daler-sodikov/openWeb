@@ -11,9 +11,11 @@
 //! [`Project::detect_workspace`] finds `tsconfig`/`jsconfig` files and
 //! npm/yarn/pnpm/Bun workspace packages.
 
+mod packages;
 mod workspace;
 
-pub use workspace::{PackageManager, Workspace};
+pub use packages::{Dependency, DependencyKind, PackageInfo, PackageModel, Refresh, WorkspaceKind};
+pub use workspace::{Detected, Detection, PackageManager, Workspace};
 
 use std::cmp::Ordering;
 use std::fs;

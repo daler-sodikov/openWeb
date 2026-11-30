@@ -2,11 +2,13 @@
 // of the test backend (`--fake-debug`): the program stops at lines 1, 4 and
 // 5 of `main.js` (zero-based 0, 3, 4) and then ends. No Node inspector is
 // involved; the real debugger is covered by the core tests.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import type { Page } from "@playwright/test";
 
+import { repoRoot } from "../paths";
 import { activeTab, backend, expect, isMac, openApp, openFile, test } from "./harness";
 
 const keys = {
@@ -30,7 +32,18 @@ const SCRIPT = [
   "",
 ].join("\n");
 
-test.skip(process.env.FERRULE_E2E_REAL_RUNS === "1", "the scripted debugger needs fake runs");
+const real = process.env.FERRULE_E2E_REAL_RUNS === "1";
+const REAL_PREFIX = "real Vitest:";
+
+// The scripted debugger needs fake runs; the tests titled "real Vitest: ..."
+// need the real ones (real Node, real debugger, the repository's Vitest).
+// Playwright insists on a destructuring pattern as the first argument.
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(({}, info) => {
+  const wantsReal = info.title.startsWith(REAL_PREFIX);
+  test.skip(real && !wantsReal, "the scripted debugger needs fake runs");
+  test.skip(!real && wantsReal, "needs FERRULE_E2E_REAL_RUNS=1 (real Node, debugger and Vitest)");
+});
 
 /** The text of the line the program is stopped on, or null when none is. */
 async function stoppedOn(page: Page): Promise<string | null> {
@@ -255,6 +268,157 @@ test("a breakpoint is unverified without a session and verified once one runs", 
   await page.keyboard.press(keys.stop);
   await expect.poll(() => stoppedOn(page)).toBeNull();
   await expect(markers(page).first()).toHaveAttribute("data-state", "unverified");
+});
+
+// Debugging one test from the gutter (M5b-10), on a copy of
+// fixtures/test-runners. By default the debugger is scripted and runs are
+// in memory, so these tests check the gutter, the session start and the
+// refusals. The "real Vitest" test starts the repository's Vitest under the
+// real debugger (FERRULE_E2E_REAL_RUNS=1) and checks that breakpoints in the
+// test file and in the code under test hit.
+test.describe("debugging a test from the gutter", () => {
+  test.use({ fixture: "test-runners" });
+
+  function hasNode(): boolean {
+    try {
+      execFileSync("node", ["--version"]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Makes the test tools findable: the repository's packages (linked) for
+   * real runs, else package.json files with the `bin` entries and the
+   * versions the command lines read.
+   */
+  function prepareTools(project: string, vitestVersion = "5.1.1"): void {
+    test.skip(!hasNode(), "node is not on PATH");
+    const modules = path.join(project, "node_modules");
+    if (real) {
+      const target = path.join(repoRoot, "node_modules");
+      test.skip(
+        !fs.existsSync(path.join(target, "vitest", "package.json")),
+        "vitest is not installed in the repository (bun install)",
+      );
+      // The project copy may carry the fixture's own node_modules.
+      fs.rmSync(modules, { recursive: true, force: true });
+      fs.symlinkSync(target, modules, "junction");
+      return;
+    }
+    for (const [name, bin, script, version] of [
+      ["vitest", "vitest", "vitest.mjs", vitestVersion],
+      ["@playwright/test", "playwright", "cli.js", "1.65.1"],
+    ] as const) {
+      const dir = path.join(modules, name);
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify({ name, version, bin: { [bin]: script } }),
+      );
+      fs.writeFileSync(path.join(dir, script), "");
+    }
+  }
+
+  /** The debug icon of the test block at a zero-based line of the open file. */
+  function debugIcon(page: Page, line: number) {
+    return page.locator(
+      `.editor-host:not([hidden]) [data-testid="test-debug-marker"][data-line="${String(line)}"]`,
+    );
+  }
+
+  async function openTestFile(page: Page, project: string, file: string): Promise<void> {
+    await openApp(page, project);
+    await backend("trust_project", {});
+    await openFile(page, file);
+  }
+
+  test("the debug icon starts a debug session for that test", async ({ page, project }) => {
+    prepareTools(project);
+    await openTestFile(page, project, "src/math.test.ts");
+    // `it("adds", ...)` is on line 6 (zero-based 5); `describe("math")` has an icon too.
+    await expect(page.getByTestId("test-debug-marker")).not.toHaveCount(0);
+    await debugIcon(page, 5).click();
+    await expect(page.getByTestId("run-tab")).toContainText("adds");
+    await expect(page.getByTestId("status-notice")).not.toContainText("Cannot run");
+  });
+
+  test("a Playwright test is refused with the reason and nothing starts", async ({
+    page,
+    project,
+  }) => {
+    prepareTools(project);
+    await openTestFile(page, project, "e2e/math.spec.ts");
+    await debugIcon(page, 3).click();
+    await expect(page.getByTestId("status-notice")).toContainText(
+      "Playwright tests cannot be debugged yet",
+    );
+    await expect(page.getByTestId("run-tab")).toHaveCount(0);
+  });
+
+  test("a Vitest older than 5 is refused with a message and nothing starts", async ({
+    page,
+    project,
+  }) => {
+    test.skip(real, "the installed Vitest is the repository's");
+    prepareTools(project, "4.1.12");
+    await openTestFile(page, project, "src/math.test.ts");
+    await debugIcon(page, 5).click();
+    await expect(page.getByTestId("status-notice")).toContainText("Vitest 5 or newer");
+    await expect(page.getByTestId("status-notice")).toContainText("4.1.12");
+    await expect(page.getByTestId("run-tab")).toHaveCount(0);
+  });
+
+  /** Resumes until the program stops on a line containing `text` (the first stop is the worker's start). */
+  async function resumeUntil(page: Page, text: string): Promise<void> {
+    await expect
+      .poll(
+        async () => {
+          const line = await stoppedOn(page);
+          if (line === null || line.includes(text)) return line;
+          await page.keyboard.press(keys.resume);
+          return null;
+        },
+        { timeout: 60_000 },
+      )
+      .toContain(text);
+  }
+
+  test("real Vitest: breakpoints in the test and in the code under test hit", async ({
+    page,
+    project,
+  }) => {
+    prepareTools(project);
+    await openTestFile(page, project, "src/math.ts");
+    // `return a + b;` of add(), zero-based line 1.
+    await cell(page, 1).click();
+    await openFile(page, "src/math.test.ts");
+    // `expect(add(1, 2)).toBe(3);` in the body of "adds", zero-based line 6.
+    await cell(page, 6).click();
+    expect((await listed()).map((b) => `${b.path}:${String(b.line)}`).sort()).toEqual([
+      "src/math.test.ts:6",
+      "src/math.ts:1",
+    ]);
+
+    await debugIcon(page, 5).click();
+    await expect(page.getByTestId("run-tab")).toContainText("adds");
+    await resumeUntil(page, "expect(add(1, 2))");
+    // Both breakpoints are verified once their scripts are loaded.
+    await expect(markers(page).first()).toHaveAttribute("data-state", "verified");
+    // Next stop: the code under test. Vite rewrites src/math.ts, and stops are
+    // not yet mapped back through source maps (ROADMAP, M5b-7), so the marked
+    // line is the generated one: the file and the pause are what is checked.
+    await page.keyboard.press(keys.resume);
+    await expect(activeTab(page)).toHaveAttribute("data-path", "src/math.ts");
+    await expect(page.getByTestId("execution-line")).toHaveCount(1);
+    // The last stop: the test passes and the program ends.
+    await page.keyboard.press(keys.resume);
+    await expect(page.getByTestId("run-status")).toContainText("Exit code 0", {
+      timeout: 60_000,
+    });
+  });
 });
 
 // ---- the Debug tool window (M5b-9) ----

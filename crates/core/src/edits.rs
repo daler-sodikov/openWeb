@@ -212,7 +212,24 @@ pub(crate) fn apply(
             continue;
         }
         let expect = expected.and_then(|e| e.get(&file.path)).copied();
-        let outcome = match session.open_doc_at(&file.path) {
+        let open = session.open_doc_at(&file.path);
+        if let Ok(runtime) = session.runtime()
+            && let Some(rel) = session.relative_path(&file.path)
+        {
+            // What the file holds before the refactoring rewrites it.
+            let before = match &open {
+                Ok(Some(doc)) => doc.lock().ok().map(|state| {
+                    ferrule_vfs::encode(&state.doc.text(), state.line_ending(), state.bom())
+                }),
+                _ => std::fs::read(&file.path).ok(),
+            };
+            if let Some(before) = before {
+                runtime
+                    .history
+                    .record(&rel, before, ferrule_local_history::Trigger::Refactor);
+            }
+        }
+        let outcome = match open {
             Ok(Some(doc)) => {
                 open_edits(&doc, &file, expect).map(|edits| open_documents.push(edits))
             }

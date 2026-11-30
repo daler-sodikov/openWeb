@@ -1880,6 +1880,11 @@ input:-webkit-autofill {
   color: var(--fr-text-muted);
   cursor: pointer;
 }
+.cm-test-debug-gutter .test-debug-marker {
+  padding: 0 2px;
+  color: var(--fr-text-muted);
+  cursor: pointer;
+}
 .popup-buttons {
   display: flex;
   gap: 6px;

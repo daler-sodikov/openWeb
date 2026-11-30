@@ -1139,6 +1139,18 @@ async fn run_at(
     session.run_at(doc_id, line, size).await
 }
 
+/// Debugs the test at a line, the test file, or the file with Node.
+#[tauri::command]
+#[specta::specta]
+async fn debug_at(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    line: Option<u32>,
+    size: TerminalSize,
+) -> Result<StartDebug, IpcError> {
+    session.debug_at(doc_id, line, size).await
+}
+
 /// Test blocks of a document, with their last statuses.
 #[tauri::command]
 #[specta::specta]
@@ -1268,6 +1280,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             rerun_failed,
             rerun_tests,
             run_at,
+            debug_at,
             test_blocks,
             runs,
         ])

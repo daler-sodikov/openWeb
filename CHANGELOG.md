@@ -24,6 +24,87 @@ All notable changes to this project are documented here. The format follows
   the console, and "add to watches" from a variable (listed in
   `docs/ROADMAP.md`).
 
+### Added (P3R-T07: local history)
+
+- New crate `ferrule-local-history`: snapshots of project files that do not
+  depend on Git. Contents are stored once by SHA-256 under
+  `<data dir>/history/<project hash>/objects`; an append-only `index.jsonl`
+  lists the revisions. Blobs are written to a temporary file and renamed, the
+  index line comes after, a half-written last line is dropped when the store
+  opens, and leftovers of a crash are removed; a `kill -9` test checks that the
+  store stays readable.
+- Snapshots are taken on save (the bytes as written, with their line endings),
+  before an external-change reload replaces the buffer, before a refactoring
+  or code action rewrites a file (open or closed), before a Git hunk rollback,
+  before restoring a revision, and on request with a label. A snapshot never
+  waits for the disk: a worker thread writes them in order. Saving a file whose
+  content equals its latest revision adds nothing.
+- Retention (`localHistory` in the user settings, defaults: on, 30 days,
+  256 MiB in total, files over 8 MiB skipped; `0` means no limit): a pass runs
+  when the project opens and every 200 snapshots, on the worker thread, and can
+  be cancelled. Closing the project writes what is queued first.
+- Session API and IPC types: `local_history_list` (file or folder, newest
+  first), `local_history_read`, `local_history_snapshot`, and
+  `local_history_restore`, which puts a revision into the buffer as one undo
+  step (only the differing middle part is replaced) and does not touch the
+  file until it is saved.
+- Not done: Tauri command registration and any UI (a later task), a
+  revision-to-revision diff, deleting single revisions, and use by two Ferrule
+  windows on one project at the same time.
+- New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
+
+### Added (P3R-T02: package manager and dependency model)
+
+- `ferrule_project::PackageModel`: the package manager, the workspace packages
+  and, for each package, its name, version, scripts and dependencies
+  (`dependencies`, `devDependencies`, `peerDependencies`,
+  `optionalDependencies`) with the declared range and the installed version.
+  Everything is read from files; nothing is installed and nothing uses the
+  network.
+- Detection: the `packageManager` field of the root `package.json` first
+  (`pnpm@9.1.0`, a manager Ferrule does not know falls through), then the
+  lock file: `bun.lock`/`bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`,
+  `package-lock.json`/`npm-shrinkwrap.json`, in that order when several exist.
+  This changes the order of the older workspace detection (lock file first),
+  which now agrees with Corepack.
+- Workspaces: `workspaces` in `package.json` (array or Yarn's `packages`
+  form), `pnpm-workspace.yaml`, or both, with `!` exclusions.
+- Installed versions are read from `node_modules/<name>/package.json`, nearest
+  folder first up to the project root, like Node resolves them; a workspace
+  package that is not linked there shows its own version.
+- `PackageModel::refresh` takes the changed paths: a `package.json` of a known
+  package re-reads only that package; a new or removed one, the root
+  `package.json` or `pnpm-workspace.yaml` re-discovers the packages; a lock file
+  re-reads the manager and the installed versions. It reports which folders
+  changed.
+- Session API `package_model` (typed IPC types) and
+  `SessionEvent::PackagesChanged` (`packages-changed-event`). The model is built
+  on the first call and refreshed from the file watcher afterwards.
+- `fixtures/monorepo`: a root and two packages (`@mono/core`, `@mono/app` with
+  a `workspace:*` dependency), a stray `package.json` outside the workspaces
+  and a minimal `bun.lock`. The tests add the other lock files, a
+  `pnpm-workspace.yaml` and `node_modules` in a temporary copy.
+- Not done: Tauri command registration and any UI (so the types do not appear
+  in the generated TypeScript bindings yet), running installs, and
+  `catalog:`/`overrides` resolution.
+
+### Added (P3R-T01: `.http` file parser)
+
+- New crate `ferrule-http-client`: a pure parser for `.http`/`.rest` files.
+  Requests split on `###` (the rest of the line is the title), request line
+  with optional `HTTP/x`, headers, inline and `< file` / `<@ file` bodies,
+  `#` and `//` comments, `# @name x` request names, other `# @flag` directives,
+  `@name = value` file variables and `{{var}}` substitution (file variables override
+  the environment; dynamic variables come from the caller). Response
+  handlers are skipped with a warning.
+- Environment files: `http-client.env.json` plus `http-client.private.env.json`
+  (the private one wins and is never printed in `Debug` output).
+- Malformed input never panics; every problem is a diagnostic with a line
+  number, and the following requests still parse.
+- Golden fixtures in `fixtures/http/` and an example binary:
+  `cargo run -p ferrule-http-client --example parse -- fixtures/http/basic.http`.
+- Nothing sends requests yet; that is a later task.
+
 ### Fixed (B-T16: a debug session no longer hangs on an unreadable stop)
 
 - When `Debugger.paused` cannot be decoded (as happened with Vitest's negative
@@ -72,6 +153,55 @@ All notable changes to this project are documented here. The format follows
   to 0 (the column is only displayed). Lines are exact; no source-map lookup
   uses a paused column.
 
+### Fixed (B-T10: stops under the project root are project-relative)
+
+This is a fix for B-T10 (M5b-8), found while testing B-T12 with real Vitest; it
+is not part of the single-test feature below.
+
+- A stop named its file by the absolute path Node reports, while open
+  documents, breakpoints and the frontend's match use project-relative paths.
+  On every real session (a plain Node script as well) the execution line was
+  never marked, and a second document was opened for the absolute path. Stops
+  in files under the project root are now shown project-relative. Library
+  files (`node_modules`, Node's own) and files outside the root keep their
+  absolute path and open read-only.
+- The root and each frame's file are compared as canonical paths, component by
+  component (`std::fs::canonicalize` and `Path::strip_prefix`), never as
+  string prefixes: a symlinked root (macOS `/var` is `/private/var`), the
+  drive letter's case, `/` against `\` and the `\\?\` prefix on Windows all
+  name the same folder, and `app-extra` is not inside `app`.
+- B-T10's e2e tests did not see it: they use the scripted debugger, which
+  reports relative paths itself. A core test now starts a real Node and checks
+  the paths of four real stops.
+
+### Added (M5b-10: debug a single test from the gutter)
+
+- A debug icon (a second gutter column, next to the run marker) on every
+  describe/it/test block starts a debug session for that block. The new
+  command `debug_at(docId, line, size)` is the debug twin of `run_at` and
+  shares its block lookup (`config_at` in core).
+- The options that keep the tests in the debugged process were checked
+  against the real tools (evidence in ARCHITECTURE.md, 4.10.7): Vitest 5 runs
+  with its own `--inspectBrk=127.0.0.1:<port> --no-file-parallelism` (Node's
+  `--inspect-brk` would debug the runner, not the worker with the tests), Jest
+  29 and 30 with Node's `--inspect-brk` and `--runInBand`.
+- Refused with a message, before any run or session exists: Playwright
+  (its workers inherit `--inspect-brk` and fail with "address already in use";
+  open item in ROADMAP.md), npm scripts, anything but exactly one test file,
+  Vitest older than 5 and Jest older than 29.
+- A real-Vitest e2e test (`FERRULE_E2E_REAL_RUNS=1`) debugs one test from the
+  gutter: a breakpoint in the test file stops on the right line, a breakpoint
+  in the code under test stops in `src/math.ts`, and the test passes.
+- Known gap (M5b-7, still open): stops are not mapped back through source
+  maps. For a file that a transformer rewrites (Vitest's `src/math.ts`: the
+  stop on `return a + b;`, line index 1, is reported at line index 3) the
+  marked line is the generated one. The breakpoint itself is set on the right
+  statement. Listed in ROADMAP.md.
+- Found while checking: for Vitest older than 5 the `-t` pattern joined names
+  with `" > "`, which matched nothing, so running a single test from the gutter
+  skipped every test. Fixed separately in B-T22 (see above). Debugging a test
+  still needs Vitest 5 or newer, the only version its flags were checked on.
+
 ### Added (M5b-8: breakpoint gutter, execution line and debug keys)
 
 - Shift+F9 (Ctrl+D on macOS) debugs the selected run configuration, or the
@@ -91,6 +221,15 @@ All notable changes to this project are documented here. The format follows
 - Known gap (core, M5b-6): pressing Enter above a breakpoint does not move it,
   because the Enter path in Rust does not call the breakpoint edit hook; typed
   characters, paste, undo and redo do.
+
+### Fixed (B-T18: the e2e index wait says what it waits for)
+
+- `waitForIndex` in `e2e/ui/harness.ts` (called by `openApp`) timed out at 20 s
+  on Windows CI in three run.spec tests while the fixture indexes in
+  milliseconds. It now samples `search_everywhere` itself, so a timeout says
+  whether the backend kept answering `indexing: true` or a call never
+  returned, how many calls were made, and whether `/health` still answers.
+  The timeout is unchanged.
 
 ### Changed (CI)
 
