@@ -35,6 +35,41 @@ All notable changes to this project are documented here. The format follows
   windows on one project at the same time.
 - New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
 
+### Added (P3R-T02: package manager and dependency model)
+
+- `ferrule_project::PackageModel`: the package manager, the workspace packages
+  and, for each package, its name, version, scripts and dependencies
+  (`dependencies`, `devDependencies`, `peerDependencies`,
+  `optionalDependencies`) with the declared range and the installed version.
+  Everything is read from files; nothing is installed and nothing uses the
+  network.
+- Detection: the `packageManager` field of the root `package.json` first
+  (`pnpm@9.1.0`, a manager Ferrule does not know falls through), then the
+  lock file: `bun.lock`/`bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`,
+  `package-lock.json`/`npm-shrinkwrap.json`, in that order when several exist.
+  This changes the order of the older workspace detection (lock file first),
+  which now agrees with Corepack.
+- Workspaces: `workspaces` in `package.json` (array or Yarn's `packages`
+  form), `pnpm-workspace.yaml`, or both, with `!` exclusions.
+- Installed versions are read from `node_modules/<name>/package.json`, nearest
+  folder first up to the project root, like Node resolves them; a workspace
+  package that is not linked there shows its own version.
+- `PackageModel::refresh` takes the changed paths: a `package.json` of a known
+  package re-reads only that package; a new or removed one, the root
+  `package.json` or `pnpm-workspace.yaml` re-discovers the packages; a lock file
+  re-reads the manager and the installed versions. It reports which folders
+  changed.
+- Session API `package_model` (typed IPC types) and
+  `SessionEvent::PackagesChanged` (`packages-changed-event`). The model is built
+  on the first call and refreshed from the file watcher afterwards.
+- `fixtures/monorepo`: a root and two packages (`@mono/core`, `@mono/app` with
+  a `workspace:*` dependency), a stray `package.json` outside the workspaces
+  and a minimal `bun.lock`. The tests add the other lock files, a
+  `pnpm-workspace.yaml` and `node_modules` in a temporary copy.
+- Not done: Tauri command registration and any UI (so the types do not appear
+  in the generated TypeScript bindings yet), running installs, and
+  `catalog:`/`overrides` resolution.
+
 ### Added (P3R-T01: `.http` file parser)
 
 - New crate `ferrule-http-client`: a pure parser for `.http`/`.rest` files.

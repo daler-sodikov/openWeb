@@ -14,6 +14,7 @@ mod history;
 mod hover_html;
 mod intel;
 mod lsp;
+mod packages;
 mod project_runtime;
 mod refactor;
 mod runs;

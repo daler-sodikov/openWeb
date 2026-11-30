@@ -57,6 +57,8 @@ pub(crate) struct ProjectRuntime {
     pub debug: Arc<crate::debug::Debugs>,
     /// Snapshots of the project's files (local history).
     pub history: Arc<crate::history::LocalHistory>,
+    /// The package model (`package.json` files, lock files).
+    pub packages: crate::packages::Packages,
     /// Whether the user trusted the project to run commands.
     trusted: AtomicBool,
     /// The background index build (awaited when the project closes).
@@ -180,6 +182,7 @@ impl ProjectRuntime {
             runs,
             debug,
             history,
+            packages: crate::packages::Packages::default(),
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),
             git_start: Mutex::new(None),
@@ -414,6 +417,7 @@ fn on_fs_change(
         })
         .collect();
     let mut changes = Vec::new();
+    let package_paths: Vec<PathBuf>;
     {
         // Lock order: index, then watcher (the only place holding both).
         let Ok(mut guard) = runtime.index.write() else {
@@ -429,6 +433,7 @@ fn on_fs_change(
         if relevant.is_empty() {
             return;
         }
+        package_paths = relevant.clone();
         let new_dirs = index.update(registry, &relevant);
         if let Ok(mut slot) = runtime.watcher.lock()
             && let Some(watcher) = slot.as_mut()
@@ -461,5 +466,13 @@ fn on_fs_change(
     }
     sink.emit(SessionEvent::FsChanged(FsChangeBatch { changes }));
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    if let Some(report) = runtime.packages.refresh(project, &package_paths) {
+        sink.emit(SessionEvent::PackagesChanged(
+            ferrule_ipc::PackagesChanged {
+                packages: report.packages,
+                manager_changed: report.manager_changed,
+            },
+        ));
+    }
     runtime.git.request_refresh();
 }
