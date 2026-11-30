@@ -460,6 +460,9 @@ fn make_branch_repo(dir: &Path, name: &str, branch: &str) -> std::path::PathBuf 
 /// discovery event were lost or overtaken it), no event of the old
 /// project may follow, and generations only grow, so the view can always
 /// keep the newest. CI once left the view without any Git state.
+///
+/// "Follow" means after `open_project(b)` returns: that call retires the old
+/// project's Git state, and an event of A emitted while it runs is valid.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn switching_projects_always_ends_with_the_new_git_state() {
     let dir = tempfile::tempdir().unwrap();
