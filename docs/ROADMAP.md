@@ -976,7 +976,25 @@ the spec and gets its own done-when when it starts.
   gaps: lock files are not parsed (the installed version comes from
   `node_modules`, so a project that is not installed shows none); the model is
   rebuilt only from watcher batches, which skip git-ignored files; `catalog:`
-  and `overrides` are not resolved; nothing is ever installed or updated.
+  and `overrides` are not resolved.
+- npm commands: install, add, remove, update and outdated through the detected
+  manager are done in `core` (`Session::package_command`, `package_outdated`,
+  `cancel_package_outdated`; `crates/project` plans the arguments and parses
+  `outdated`; P3R-T13). They are not Tauri commands yet and there is no UI, so
+  `PackageOperation` and `OutdatedReport` are not in the generated bindings
+  (`RunFinished.failure` is). Known gaps: the `outdated` table of Bun is
+  parsed from the format of its documentation and tests, not checked against a
+  real registry (the sandbox is offline; only the "nothing to look up" and
+  "no lock file" answers of Bun 1.4 were run); Yarn 2+ has no `outdated`
+  (reported as unsupported); a failure's reason (`failure`) is read from the
+  last screen of the run, so a message that scrolled away is not seen and the
+  reason is then just the exit code; a package command is not re-runnable from
+  its tab (start it again from the dependencies); the frontend must call
+  `disk_changed`/`reload_document` for an open `package.json` as it does for
+  any watcher change (tested in core); `catalog:` and `overrides` still are
+  not resolved; Windows has run none of this yet (npm and Yarn shims go
+  through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
+  like).
 - HTTP client (`.http` files), local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
