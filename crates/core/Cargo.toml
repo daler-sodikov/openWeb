@@ -21,6 +21,7 @@ ferrule-lang-css.workspace = true
 ferrule-lang-html.workspace = true
 ferrule-lang-yaml.workspace = true
 ferrule-lang-markdown.workspace = true
+ferrule-http-client.workspace = true
 ferrule-indexer.workspace = true
 ferrule-search.workspace = true
 ferrule-lsp-client.workspace = true

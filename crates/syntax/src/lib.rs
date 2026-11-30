@@ -15,7 +15,7 @@ mod tree;
 
 pub use highlight::{HighlightSpan, TokenClass, render_spans};
 pub use registry::{
-    DEFAULT_AUTO_CLOSE, HighlightLanguage, LanguageDef, LanguageRegistry, Precedence, SyntaxError,
+    DEFAULT_AUTO_CLOSE, HighlightLanguage, LanguageDef, LanguageRegistry, Lexer, Precedence, SyntaxError,
 };
 pub use structure::{BracketPair, Crumb, FoldRange};
 pub use symbols::SymbolDef;

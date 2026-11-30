@@ -28,6 +28,8 @@ pub struct SyntaxTree {
     stale: bool,
     registry: Option<Arc<LanguageRegistry>>,
     injected: Vec<Injected>,
+    /// Spans of the whole text for a lexed language, until the next edit.
+    lexed: Option<Vec<HighlightSpan>>,
 }
 
 impl std::fmt::Debug for SyntaxTree {
@@ -63,12 +65,14 @@ impl SyntaxTree {
     /// [`SyntaxTree::with_registry`]) embedded languages are not highlighted.
     pub fn new(language: Arc<HighlightLanguage>) -> Result<Self, SyntaxError> {
         let mut parser = Parser::new();
-        parser
-            .set_language(&language.def.language)
-            .map_err(|err| SyntaxError::Grammar {
-                language: language.id(),
-                message: err.to_string(),
-            })?;
+        if let Some(grammar) = &language.def.language {
+            parser
+                .set_language(grammar)
+                .map_err(|err| SyntaxError::Grammar {
+                    language: language.id(),
+                    message: err.to_string(),
+                })?;
+        }
         Ok(Self {
             language,
             parser,
@@ -76,6 +80,7 @@ impl SyntaxTree {
             stale: true,
             registry: None,
             injected: Vec::new(),
+            lexed: None,
         })
     }
 
@@ -106,12 +111,17 @@ impl SyntaxTree {
         }
         if !edits.is_empty() {
             self.stale = true;
+            self.lexed = None;
             self.injected.clear();
         }
     }
 
     /// Reparses if needed (incrementally when a previous tree exists).
     pub fn ensure_parsed(&mut self, rope: &Rope) {
+        if self.language.def.lexer.is_some() {
+            self.stale = false;
+            return;
+        }
         if !self.stale && self.tree.is_some() {
             return;
         }
@@ -135,6 +145,12 @@ impl SyntaxTree {
         let range = range.start.min(rope.len_bytes())..range.end.min(rope.len_bytes());
         if range.is_empty() {
             return Vec::new();
+        }
+        if let Some(lexer) = self.language.def.lexer {
+            let spans = self
+                .lexed
+                .get_or_insert_with(|| lexer(&rope.to_string()));
+            return clip(spans, &range);
         }
         self.load_injections(rope, range.clone());
         let Some(tree) = &self.tree else {
@@ -226,7 +242,11 @@ impl SyntaxTree {
                 continue;
             }
             let mut parser = Parser::new();
-            if parser.set_language(&language.def.language).is_err()
+            if language
+                .def
+                .language
+                .as_ref()
+                .is_none_or(|grammar| parser.set_language(grammar).is_err())
                 || parser.set_included_ranges(&[region]).is_err()
             {
                 continue;
@@ -243,6 +263,19 @@ impl SyntaxTree {
     }
 }
 
+/// The spans intersecting `range`, cut to it.
+fn clip(spans: &[HighlightSpan], range: &Range<usize>) -> Vec<HighlightSpan> {
+    spans
+        .iter()
+        .filter(|s| s.start < range.end && s.end > range.start)
+        .map(|s| HighlightSpan {
+            start: s.start.max(range.start),
+            end: s.end.min(range.end),
+            class: s.class,
+        })
+        .collect()
+}
+
 /// Paints the highlight captures of `tree` within `range` into `paint`.
 /// Inner nodes override outer ones; for the same node the language's
 /// [`Precedence`] decides.
@@ -253,6 +286,9 @@ fn paint_captures(
     range: &Range<usize>,
     paint: &mut [u8],
 ) {
+    let Some(query) = &language.query else {
+        return;
+    };
     let mut cursor = QueryCursor::new();
     cursor.set_byte_range(range.clone());
     let text = |node: Node<'_>| {
@@ -260,7 +296,7 @@ fn paint_captures(
         let end = rope.byte_to_char(node.end_byte());
         rope.slice(start..end).chunks().map(str::as_bytes)
     };
-    let mut captures = cursor.captures(&language.query, tree.root_node(), text);
+    let mut captures = cursor.captures(query, tree.root_node(), text);
     // (start, end, pattern, class)
     let mut items: Vec<(usize, usize, usize, Option<TokenClass>)> = Vec::new();
     while let Some((m, index)) = captures.next() {

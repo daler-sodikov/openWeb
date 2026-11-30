@@ -7,6 +7,7 @@
 mod cleanup;
 mod debug;
 mod git;
+mod http_lang;
 mod lsp_fake;
 mod m2;
 mod m2b;

@@ -967,6 +967,7 @@ dependencies = [
  "ferrule-core",
  "ferrule-dap-client",
  "ferrule-git",
+ "ferrule-http-client",
  "ferrule-indexer",
  "ferrule-ipc",
  "ferrule-lang-css",
@@ -1011,6 +1012,8 @@ dependencies = [
 name = "ferrule-http-client"
 version = "0.1.0"
 dependencies = [
+ "ferrule-buffer",
+ "ferrule-syntax",
  "serde_json",
  "thiserror 2.0.21",
 ]

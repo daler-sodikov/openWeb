@@ -11,6 +11,7 @@ mod edits;
 mod events;
 mod git;
 mod hover_html;
+mod http_lang;
 mod intel;
 mod lsp;
 mod project_runtime;
