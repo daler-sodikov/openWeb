@@ -500,3 +500,73 @@ async fn switching_projects_always_ends_with_the_new_git_state() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn merge_conflicts_are_read_resolved_and_staged_by_the_user() {
+    use ferrule_ipc::{
+        GitConflictKind, GitConflictManual, GitConflictResolution, GitResolveChoice,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = make_repo(dir.path());
+    // `web/b.ts` conflicts as text; `docs/new.md` is added on both sides.
+    git(&repo, &["checkout", "-q", "-b", "topic"]);
+    write(&repo, "web/b.ts", "theirs\n");
+    write(&repo, "docs/new.md", "theirs\n");
+    git(&repo, &["add", "--all"]);
+    git(&repo, &["commit", "-q", "-m", "theirs"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    write(&repo, "web/b.ts", "ours\n");
+    write(&repo, "docs/new.md", "ours\n");
+    git(&repo, &["add", "--all"]);
+    git(&repo, &["commit", "-q", "-m", "ours"]);
+    let merge = Command::new("git")
+        .current_dir(&repo)
+        .args(["merge", "topic"])
+        .output()
+        .unwrap();
+    assert!(!merge.status.success());
+
+    let (s, _) = open(dir.path(), &repo).await;
+    wait_status(&s, "loaded", |st| st.generation > 0).await;
+    assert_eq!(
+        s.git_conflicts().await.unwrap(),
+        vec!["docs/new.md", "web/b.ts"]
+    );
+
+    let manual = s.git_conflict("docs/new.md".into()).await.unwrap();
+    assert_eq!(manual.kind, GitConflictKind::AddAdd);
+    assert_eq!(manual.manual, Some(GitConflictManual::AddAdd));
+    assert_eq!(manual.ours.as_deref(), Some("ours\n"));
+    assert!(
+        s.git_resolve_conflict("docs/new.md".into(), vec![])
+            .await
+            .is_err()
+    );
+
+    let file = s.git_conflict("web/b.ts".into()).await.unwrap();
+    assert_eq!(file.kind, GitConflictKind::Text);
+    assert_eq!(file.manual, None);
+    assert_eq!(file.parts.iter().filter(|p| p.hunk.is_some()).count(), 1);
+    s.git_resolve_conflict(
+        "web/b.ts".into(),
+        vec![GitConflictResolution {
+            choice: GitResolveChoice::Theirs,
+            text: None,
+        }],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.join("web/b.ts")).unwrap(),
+        "theirs\n"
+    );
+    // Not staged until the user asks.
+    let status = s.git_status().await.unwrap();
+    assert_eq!(kind_of(&status, "web/b.ts"), Some(GitFileKind::Conflicted));
+
+    s.git_stage(vec!["web/b.ts".into(), "docs/new.md".into()])
+        .await
+        .unwrap();
+    assert!(s.git_conflicts().await.unwrap().is_empty());
+}

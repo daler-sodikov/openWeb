@@ -1442,6 +1442,102 @@ pub enum GitDeleteResult {
     NotMerged,
 }
 
+/// Kind of a conflicted file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum GitConflictKind {
+    Text,
+    AddAdd,
+    DeleteModify,
+    BothDeleted,
+    Binary,
+}
+
+/// Why a conflict must be resolved by hand (nothing is guessed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum GitConflictManual {
+    AddAdd,
+    DeleteModify,
+    BothDeleted,
+    Binary,
+    MalformedMarkers,
+}
+
+/// One conflict of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConflictHunk {
+    /// Our text.
+    pub ours: String,
+    /// Their text.
+    pub theirs: String,
+    /// The base text, when the file has diff3 markers.
+    pub base: Option<String>,
+    /// Label after `<<<<<<<`.
+    pub ours_label: String,
+    /// Label after `>>>>>>>`.
+    pub theirs_label: String,
+    /// Zero-based line of the `<<<<<<<` marker in the file.
+    pub start_line: u32,
+    /// Zero-based line of the `>>>>>>>` marker.
+    pub end_line: u32,
+}
+
+/// A piece of a conflicted file: exactly one of `text` and `hunk` is set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConflictPart {
+    /// Plain text between conflicts.
+    pub text: Option<String>,
+    /// A conflict.
+    pub hunk: Option<GitConflictHunk>,
+}
+
+/// A conflicted file with its three sides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConflictFile {
+    /// Project-relative path.
+    pub path: String,
+    /// Kind of conflict.
+    pub kind: GitConflictKind,
+    /// Set when the file must be resolved manually.
+    pub manual: Option<GitConflictManual>,
+    /// Common ancestor text (`None`: no such side, or binary).
+    pub base: Option<String>,
+    /// Our side's text.
+    pub ours: Option<String>,
+    /// Their side's text.
+    pub theirs: Option<String>,
+    /// The working file split into text and hunks (empty when `manual`).
+    pub parts: Vec<GitConflictPart>,
+}
+
+/// What to put in place of a hunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum GitResolveChoice {
+    Ours,
+    Theirs,
+    OursThenTheirs,
+    TheirsThenOurs,
+    Edited,
+}
+
+/// The resolution of one hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConflictResolution {
+    /// The choice.
+    pub choice: GitResolveChoice,
+    /// The text for [`GitResolveChoice::Edited`]; ignored otherwise.
+    pub text: Option<String>,
+}
+
 // Run configurations and tests (docs/ARCHITECTURE.md, 4.10)
 
 /// Ids of runs start here (lower ids are terminals); a run's output is a
