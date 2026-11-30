@@ -206,7 +206,7 @@ export function renderTabBar(bar: HTMLElement, options: TabBarOptions): void {
     overflow.hidden = !isOverflowing(strip.scrollWidth, strip.clientWidth);
   };
   const revealActive = (): void => {
-    (activeElement as HTMLElement | null)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    activeElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   // Layout is only known once the bar is in the page.
   requestAnimationFrame(() => {

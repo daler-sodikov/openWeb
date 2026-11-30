@@ -119,7 +119,7 @@ function buildGuides(view: EditorView): DecorationSet {
   const tabSize = state.tabSize;
   const unit = Math.max(
     1,
-    [...state.facet(indentUnit)].reduce(
+    Array.from(state.facet(indentUnit)).reduce(
       (columns, char) => columns + (char === "\t" ? tabSize : 1),
       0,
     ),
