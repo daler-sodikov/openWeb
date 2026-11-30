@@ -974,6 +974,7 @@ dependencies = [
  "ferrule-lang-js",
  "ferrule-lang-markdown",
  "ferrule-lang-yaml",
+ "ferrule-local-history",
  "ferrule-lsp-client",
  "ferrule-plugin-host",
  "ferrule-project",
@@ -1100,6 +1101,19 @@ dependencies = [
  "ferrule-buffer",
  "ferrule-syntax",
  "tree-sitter-yaml",
+]
+
+[[package]]
+name = "ferrule-local-history"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

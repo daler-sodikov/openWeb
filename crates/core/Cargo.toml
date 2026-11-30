@@ -26,6 +26,7 @@ ferrule-search.workspace = true
 ferrule-lsp-client.workspace = true
 ferrule-dap-client.workspace = true
 ferrule-git.workspace = true
+ferrule-local-history.workspace = true
 ferrule-terminal.workspace = true
 ferrule-run-debug.workspace = true
 ferrule-cdp-client.workspace = true

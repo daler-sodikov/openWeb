@@ -7,7 +7,8 @@
 //! {
 //!   "typescript": { "serverPath": "/opt/tools/typescript-language-server" },
 //!   "terminal": { "shellPath": "/bin/bash", "shellArgs": ["-l"] },
-//!   "git": { "path": "/usr/local/bin/git" }
+//!   "git": { "path": "/usr/local/bin/git" },
+//!   "localHistory": { "enabled": true, "maxAgeDays": 30, "maxTotalMb": 256, "maxFileMb": 8 }
 //! }
 //! ```
 
@@ -25,14 +26,52 @@ pub struct UserSettings {
     pub terminal_shell: Option<(PathBuf, Vec<String>)>,
     /// `git.path`: the git executable (default: `git` on `PATH`).
     pub git_path: Option<PathBuf>,
+    /// `localHistory.*`: snapshots of files independent of Git.
+    pub local_history: LocalHistorySettings,
+}
+
+/// Local history limits (`localHistory` in the settings file). A size or an
+/// age of `0` means no limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalHistorySettings {
+    /// `localHistory.enabled` (default `true`): take snapshots at all.
+    pub enabled: bool,
+    /// `localHistory.maxAgeDays` (default 30): older revisions are removed.
+    pub max_age_days: u32,
+    /// `localHistory.maxTotalMb` (default 256): the contents of all revisions
+    /// together stay under this; the oldest revisions go first.
+    pub max_total_mb: u32,
+    /// `localHistory.maxFileMb` (default 8): bigger files are not snapshotted.
+    pub max_file_mb: u32,
+}
+
+impl Default for LocalHistorySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_age_days: 30,
+            max_total_mb: 256,
+            max_file_mb: 8,
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct File {
     typescript: TypeScript,
     terminal: Terminal,
     git: GitSettings,
+    local_history: LocalHistoryFile,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct LocalHistoryFile {
+    enabled: Option<bool>,
+    max_age_days: Option<u32>,
+    max_total_mb: Option<u32>,
+    max_file_mb: Option<u32>,
 }
 
 #[derive(Deserialize, Default)]
@@ -82,6 +121,24 @@ pub fn load_user_settings(path: &Path) -> Result<UserSettings, String> {
             .path
             .filter(|p| !p.trim().is_empty())
             .map(PathBuf::from),
+        local_history: {
+            let defaults = LocalHistorySettings::default();
+            LocalHistorySettings {
+                enabled: file.local_history.enabled.unwrap_or(defaults.enabled),
+                max_age_days: file
+                    .local_history
+                    .max_age_days
+                    .unwrap_or(defaults.max_age_days),
+                max_total_mb: file
+                    .local_history
+                    .max_total_mb
+                    .unwrap_or(defaults.max_total_mb),
+                max_file_mb: file
+                    .local_history
+                    .max_file_mb
+                    .unwrap_or(defaults.max_file_mb),
+            }
+        },
     })
 }
 
@@ -125,6 +182,35 @@ mod tests {
         );
         std::fs::write(&path, r#"{ "terminal": { "shellArgs": ["-l"] } }"#).unwrap();
         assert_eq!(load_user_settings(&path).unwrap().terminal_shell, None);
+    }
+
+    #[test]
+    fn local_history_has_defaults_and_reads_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(
+            load_user_settings(&path).unwrap().local_history,
+            LocalHistorySettings {
+                enabled: true,
+                max_age_days: 30,
+                max_total_mb: 256,
+                max_file_mb: 8,
+            }
+        );
+        std::fs::write(
+            &path,
+            r#"{ "localHistory": { "enabled": false, "maxAgeDays": 7, "maxTotalMb": 0 } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_user_settings(&path).unwrap().local_history,
+            LocalHistorySettings {
+                enabled: false,
+                max_age_days: 7,
+                max_total_mb: 0,
+                max_file_mb: 8,
+            }
+        );
     }
 
     #[test]

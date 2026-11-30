@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T07: local history)
+
+- New crate `ferrule-local-history`: snapshots of project files that do not
+  depend on Git. Contents are stored once by SHA-256 under
+  `<data dir>/history/<project hash>/objects`; an append-only `index.jsonl`
+  lists the revisions. Blobs are written to a temporary file and renamed, the
+  index line comes after, a half-written last line is dropped when the store
+  opens, and leftovers of a crash are removed; a `kill -9` test checks that the
+  store stays readable.
+- Snapshots are taken on save (the bytes as written, with their line endings),
+  before an external-change reload replaces the buffer, before a refactoring
+  or code action rewrites a file (open or closed), before a Git hunk rollback,
+  before restoring a revision, and on request with a label. A snapshot never
+  waits for the disk: a worker thread writes them in order. Saving a file whose
+  content equals its latest revision adds nothing.
+- Retention (`localHistory` in the user settings, defaults: on, 30 days,
+  256 MiB in total, files over 8 MiB skipped; `0` means no limit): a pass runs
+  when the project opens and every 200 snapshots, on the worker thread, and can
+  be cancelled. Closing the project writes what is queued first.
+- Session API and IPC types: `local_history_list` (file or folder, newest
+  first), `local_history_read`, `local_history_snapshot`, and
+  `local_history_restore`, which puts a revision into the buffer as one undo
+  step (only the differing middle part is replaced) and does not touch the
+  file until it is saved.
+- Not done: Tauri command registration and any UI (a later task), a
+  revision-to-revision diff, deleting single revisions, and use by two Ferrule
+  windows on one project at the same time.
+- New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
+
 ### Added (P3R-T02: package manager and dependency model)
 
 - `ferrule_project::PackageModel`: the package manager, the workspace packages
