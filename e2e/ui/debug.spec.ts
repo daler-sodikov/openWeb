@@ -19,6 +19,8 @@ const keys = {
   stepOut: "Shift+F8",
   stop: isMac ? "Meta+F2" : "Control+F2",
   toggleBreakpoint: isMac ? "Meta+F8" : "Control+F8",
+  toggleDebug: isMac ? "Meta+5" : "Alt+5",
+  toggleRun: isMac ? "Meta+4" : "Alt+4",
 };
 
 const SCRIPT = [
@@ -85,7 +87,9 @@ test("Resume ends the scripted program; keys work with the Run tab focused", asy
   await startDebugging(page, project);
   await expect.poll(() => stoppedOn(page)).toBe("const first = 1;");
 
-  // Focus the Run window's output: debug keys still apply there.
+  // The Debug window opened at the stop; Alt+4 brings the Run window back, and
+  // its output takes focus: debug keys still apply there.
+  await page.keyboard.press(keys.toggleRun);
   await page.getByTestId("run-panel").click();
   await page.keyboard.press(keys.stepOver);
   await expect.poll(() => stoppedOn(page)).toBe("const fourth = 4;");
@@ -416,4 +420,180 @@ test.describe("debugging a test from the gutter", () => {
       timeout: 60_000,
     });
   });
+});
+
+// ---- the Debug tool window (M5b-9) ----
+
+const LIBRARY =
+  Array.from({ length: 14 }, (_, i) => `// library line ${String(i + 1)}`).join("\n") + "\n";
+
+function debugWindow(page: Page) {
+  return page.getByTestId("debug-window");
+}
+
+async function pausedInWindow(page: Page, project: string): Promise<void> {
+  fs.mkdirSync(path.join(project, "node_modules/lib"), { recursive: true });
+  fs.writeFileSync(path.join(project, "node_modules/lib/index.js"), LIBRARY);
+  await startDebugging(page, project);
+  await expect(debugWindow(page)).toBeVisible();
+  await expect(debugWindow(page).getByTestId("debug-status")).toHaveText("Paused");
+}
+
+test("Alt+5 toggles the Debug window; it opens at the first stop", async ({ page, project }) => {
+  await pausedInWindow(page, project);
+  // Visible but not focused: the first Alt+5 focuses it, the next hides it.
+  await page.keyboard.press(keys.toggleDebug);
+  await expect(debugWindow(page)).toBeVisible();
+  await page.keyboard.press(keys.toggleDebug);
+  await expect(debugWindow(page)).toBeHidden();
+  await page.keyboard.press(keys.toggleDebug);
+  await expect(debugWindow(page)).toBeVisible();
+  // The toolbar shows the state, and Stop ends it.
+  await expect(debugWindow(page).getByTestId("debug-resume")).toBeEnabled();
+  await debugWindow(page).getByTestId("debug-stop").click();
+  await expect(debugWindow(page).getByTestId("debug-status")).toHaveText("No session");
+  await expect(debugWindow(page).getByTestId("debug-resume")).toBeDisabled();
+});
+
+test("the call stack dims library frames, and a click selects a frame and jumps", async ({
+  page,
+  project,
+}) => {
+  await pausedInWindow(page, project);
+  const frames = debugWindow(page).getByTestId("debug-frame");
+  await expect(frames).toHaveCount(3);
+  await expect(frames.nth(0)).toContainText("main");
+  await expect(frames.nth(0)).toContainText("main.js:1");
+  await expect(frames.nth(1)).toContainText("node_modules/lib/index.js:11");
+  await expect(frames.nth(0)).toHaveAttribute("data-library", "false");
+  await expect(frames.nth(1)).toHaveAttribute("data-library", "true");
+  await expect(frames.nth(2)).toHaveAttribute("data-library", "true");
+  // Dimmed: visibly less opaque than the program's own frame.
+  const opacity = (n: number) =>
+    frames.nth(n).evaluate((e) => Number.parseFloat(getComputedStyle(e).opacity));
+  expect(await opacity(0)).toBe(1);
+  expect(await opacity(1)).toBeLessThan(1);
+
+  // Clicking the library frame opens its file at that line and marks it.
+  await frames.nth(1).click();
+  await expect(activeTab(page)).toHaveAttribute("data-path", "node_modules/lib/index.js");
+  await expect.poll(() => stoppedOn(page)).toBe("// library line 11");
+  // A frame without a file (node:internal) selects without opening anything.
+  await frames.nth(2).click();
+  await expect(activeTab(page)).toHaveAttribute("data-path", "node_modules/lib/index.js");
+  // Back to the first frame: its file and line.
+  await frames.nth(0).click();
+  await expect(activeTab(page)).toHaveAttribute("data-path", "main.js");
+  await expect.poll(() => stoppedOn(page)).toBe("const first = 1;");
+});
+
+test("variables expand lazily, a hundred at a time", async ({ page, project }) => {
+  await pausedInWindow(page, project);
+  const vars = debugWindow(page).getByTestId("debug-variables");
+  const row = (name: string) => vars.locator(`[data-testid=debug-variable][data-name="${name}"]`);
+
+  // The innermost scope is open; the rest stay closed.
+  await expect(row("Local")).toBeVisible();
+  await expect(row("count")).toContainText("42");
+  await expect(row("label")).toContainText('"hello"');
+  await expect(row("Global")).toBeVisible();
+  await expect(row("process")).toHaveCount(0);
+  await row("Global").click();
+  await expect(row("process")).toBeVisible();
+
+  // Nothing below `obj` is read before it is opened.
+  await expect(row("a")).toHaveCount(0);
+  await row("obj").click();
+  await expect(row("a")).toContainText("1");
+  await expect(row("list")).toBeVisible();
+  await row("list").click();
+  await expect(row("2")).toContainText("20");
+  await row("obj").click();
+  await expect(row("a")).toHaveCount(0);
+
+  // 250 elements arrive in pages of 100 with a button for the rest.
+  await expect(row("99")).toHaveCount(0);
+  await row("big").click();
+  await expect(row("99")).toBeVisible();
+  await expect(row("100")).toHaveCount(0);
+  await expect(vars.getByTestId("debug-more")).toHaveText("Show more (150)");
+  await vars.getByTestId("debug-more").click();
+  await expect(row("199")).toBeVisible();
+  await expect(vars.getByTestId("debug-more")).toHaveText("Show more (50)");
+  await vars.getByTestId("debug-more").click();
+  await expect(row("249")).toBeVisible();
+  await expect(vars.getByTestId("debug-more")).toHaveCount(0);
+
+  // A new stop starts over: closed again, and the window follows the frame.
+  await page.keyboard.press("F8");
+  await expect.poll(() => stoppedOn(page)).toBe("const fourth = 4;");
+  await expect(row("count")).toContainText("42");
+  await expect(row("99")).toHaveCount(0);
+});
+
+test("watches are added, shown with errors, kept across stops and removed", async ({
+  page,
+  project,
+}) => {
+  await pausedInWindow(page, project);
+  const win = debugWindow(page);
+  const input = win.getByTestId("debug-watch-input");
+  await input.fill("42");
+  await input.press("Enter");
+  await expect(win.getByTestId("debug-watch")).toHaveCount(1);
+  await expect(win.getByTestId("debug-watch").first()).toContainText("42");
+  await input.fill("throw boom");
+  await input.press("Enter");
+  await expect(win.getByTestId("debug-watch")).toHaveCount(2);
+  await expect(win.getByTestId("debug-watch-error")).toHaveText("boom");
+
+  // The next stop brings the values again, evaluated by Rust.
+  await page.keyboard.press("F8");
+  await expect.poll(() => stoppedOn(page)).toBe("const fourth = 4;");
+  await expect(win.getByTestId("debug-watch")).toHaveCount(2);
+  await expect(win.getByTestId("debug-watch-error")).toHaveText("boom");
+
+  await win.getByTestId("debug-watch-remove").first().click();
+  await expect(win.getByTestId("debug-watch")).toHaveCount(1);
+  await expect(win.getByTestId("debug-watch").first()).toContainText("throw boom");
+});
+
+test("the console evaluates and shows results and errors", async ({ page, project }) => {
+  await pausedInWindow(page, project);
+  const win = debugWindow(page);
+  const input = win.getByTestId("debug-console-input");
+  await input.fill("7");
+  await input.press("Enter");
+  const lines = win.getByTestId("debug-console-line");
+  await expect(lines).toHaveText(["> 7", "7"]);
+  await input.fill("throw nope");
+  await input.press("Enter");
+  await expect(lines).toHaveCount(4);
+  await expect(lines.nth(3)).toHaveText("nope");
+  await expect(lines.nth(3)).toHaveClass(/debug-error/);
+
+  // Not paused (the scripted program ran to its end): it says so.
+  await page.keyboard.press(keys.resume);
+  await expect.poll(() => stoppedOn(page)).toBe("const fourth = 4;");
+  await page.keyboard.press(keys.resume);
+  await expect.poll(() => stoppedOn(page)).toBe("console.log(first + second + fourth);");
+  await page.keyboard.press(keys.resume);
+  await expect(win.getByTestId("debug-status")).toHaveText("No session");
+  await input.fill("1");
+  await input.press("Enter");
+  await expect(lines.last()).toHaveText("The program is not paused.");
+});
+
+test("toolbar tooltips show the platform shortcuts", async ({ page, project }) => {
+  await pausedInWindow(page, project);
+  const win = debugWindow(page);
+  await expect(win.getByTestId("debug-resume")).toHaveAttribute(
+    "title",
+    isMac ? "Resume Program (⌥⌘R)" : "Resume Program (F9)",
+  );
+  await expect(win.getByTestId("debug-stepOver")).toHaveAttribute("title", "Step Over (F8)");
+  await expect(win.getByTestId("debug-stop")).toHaveAttribute(
+    "title",
+    isMac ? "Stop (⌘F2)" : "Stop (Ctrl+F2)",
+  );
 });
