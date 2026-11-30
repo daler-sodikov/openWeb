@@ -24,6 +24,21 @@ All notable changes to this project are documented here. The format follows
   end of the text and across lines, a closed CRLF file, and the push to a
   running session after Replace in Files.
 
+### Added (P3R-T11: `.http` language support)
+
+- Highlighting for `.http`/`.rest` files (methods, URLs, header names,
+  `{{variables}}`, `@name = value`, `###` titles, bodies, comments), covered by
+  golden tests in `fixtures/http/`. A line scanner in `ferrule-http-client`
+  follows the parser's rules; the syntax crate gets a grammar-free "lexed" kind.
+- Completion in Rust: file and environment variables after `{{`, dynamic
+  variables (`$timestamp`, ...), methods and common header names.
+- Go to definition from `{{var}}` to its `@var` line or its entry in
+  `http-client.env.json`. Values from the private environment file are never
+  read into the analysis, only names and positions.
+- Diagnostics: undefined and unsupported dynamic variables, plus the parser's
+  own errors and warnings.
+- Playwright test `e2e/ui/http.spec.ts` on `fixtures/http`.
+
 ### Fixed (B-T24: stops are mapped back through source maps)
 
 - The execution line and the call stack of a paused debug session showed the

@@ -191,6 +191,12 @@ impl Session {
         offset: u32,
         trigger: Option<String>,
     ) -> Result<Option<ipc::CompletionList>, IpcError> {
+        let handle = self.doc(doc_id)?;
+        if crate::http_lang::is_http(&handle) {
+            return self
+                .http_completion(handle, doc_id, version, offset, trigger)
+                .await;
+        }
         let service = self.runtime()?.lsp.clone();
         // A typed character only opens completion if the server lists it as
         // a trigger (`.` in TypeScript, not `;`); answered without a request.
