@@ -63,6 +63,39 @@ All notable changes to this project are documented here. The format follows
   windows on one project at the same time.
 - New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
 
+### Added (P3R-T13: install, add, remove, update and outdated in core)
+
+- `Session::package_command` runs `install`, `add` (to `dependencies`,
+  `devDependencies`, `optionalDependencies` or `peerDependencies`), `remove`
+  and `update` with the project's package manager, as a run: the output goes
+  to the Run window, `stop_run` ends it with its whole process tree, and the
+  project must be trusted first (install scripts run code). The package is
+  chosen the way each manager does it: npm `--workspace`, pnpm `--filter`,
+  Yarn `workspace`, Bun by running in the package's folder; the root of a pnpm
+  workspace gets `--workspace-root`.
+- `Session::package_outdated` asks the manager which packages are outdated
+  (`outdated --json` for npm, `--format json` for pnpm, `--json` for Yarn 1,
+  the table of Bun) and returns typed `OutdatedPackage` values. It reads the
+  registry, so it runs only when called, never in the background; the project
+  must be trusted; `cancel_package_outdated` ends it, and it gives up after
+  two minutes. The managers' exit code 1 with a list is not a failure; an
+  error with no list is one, whatever the exit code.
+- Errors: a missing manager says which program and where it looked, an
+  unreachable registry says so (`outdated` error and `RunFinished.failure`),
+  and a failed install reports its exit code in `RunFinished.failure`.
+- Package names that start with `-` or contain a space are refused, so a name
+  cannot become an option.
+- `SessionConfig.tool_path` sets where managers are looked for (default: the
+  process's `PATH`).
+- `ferrule_project::{plan, parse_outdated}` (pure planning and parsing) with
+  unit tests; core integration tests with a fake manager script for each
+  operation, cancel and failure, and one test with the real Bun against a
+  local package (offline).
+- A package run cannot be run again from its tab (`rerun` says so).
+- Not done: Tauri commands and UI (the new types are not in the generated
+  bindings yet), Yarn 2+ `outdated`, installs from a lock file only
+  (`--frozen-lockfile`/`ci`).
+
 ### Added (P3R-T02: package manager and dependency model)
 
 - `ferrule_project::PackageModel`: the package manager, the workspace packages
