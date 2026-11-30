@@ -23,6 +23,15 @@ All notable changes to this project are documented here. The format follows
   `cargo run -p ferrule-http-client --example parse -- fixtures/http/basic.http`.
 - Nothing sends requests yet; that is a later task.
 
+### Fixed (B-T16: a debug session no longer hangs on an unreadable stop)
+
+- When `Debugger.paused` cannot be decoded (as happened with Vitest's negative
+  columns), the core used to log a warning and drop the event, leaving the
+  program paused and the session open with no sign for the user. The session
+  now ends with an `Ended` event whose `message` says which event could not be
+  read (shown in the Run output), the program is stopped, and the error is
+  still logged with `tracing`. Other undecodable events stay warnings.
+
 ### Fixed (B-T22: single-test run and rerun-failed on Vitest 3 and 4)
 
 - Running one test (gutter, test tree) or rerunning failed tests skipped every
