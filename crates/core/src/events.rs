@@ -1,8 +1,8 @@
 //! Events the session pushes to the frontend.
 
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, RunFinished, ServerStatus,
-    TerminalExited, TerminalFrame, TodoChanged,
+    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, PackagesChanged, RunFinished,
+    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
 };
 
 /// An event for the frontend.
@@ -28,6 +28,8 @@ pub enum SessionEvent {
     Debug(DebugEvent),
     /// TODO markers changed (`todo-changed-event`).
     TodoChanged(TodoChanged),
+    /// The package model changed (`packages-changed-event`).
+    PackagesChanged(PackagesChanged),
 }
 
 /// Where session events go (Tauri events in the app, a queue in tests).

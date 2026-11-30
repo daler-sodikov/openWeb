@@ -2,8 +2,8 @@
 
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, RunFinished, ServerStatus,
-    TerminalExited, TerminalFrame, TodoChanged,
+    DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, PackagesChanged, RunFinished,
+    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -51,6 +51,10 @@ pub struct DebugEventMessage(pub DebugEvent);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct TodoChangedEvent(pub TodoChanged);
 
+/// The package model changed (`packages-changed-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PackagesChangedEvent(pub PackagesChanged);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -75,6 +79,9 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
         SessionEvent::TodoChanged(changed) => {
             (TodoChangedEvent::NAME, serde_json::to_value(changed))
         }
+        SessionEvent::PackagesChanged(changed) => {
+            (PackagesChangedEvent::NAME, serde_json::to_value(changed))
+        }
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -95,6 +102,7 @@ impl<R: Runtime> EventSink for TauriSink<R> {
             SessionEvent::RunFinished(run) => RunFinishedEvent(run).emit(&self.0),
             SessionEvent::Debug(event) => DebugEventMessage(event).emit(&self.0),
             SessionEvent::TodoChanged(changed) => TodoChangedEvent(changed).emit(&self.0),
+            SessionEvent::PackagesChanged(changed) => PackagesChangedEvent(changed).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");
