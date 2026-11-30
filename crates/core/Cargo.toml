@@ -24,6 +24,7 @@ ferrule-lang-markdown.workspace = true
 ferrule-indexer.workspace = true
 ferrule-search.workspace = true
 ferrule-lsp-client.workspace = true
+ferrule-process.workspace = true
 ferrule-dap-client.workspace = true
 ferrule-git.workspace = true
 ferrule-local-history.workspace = true

@@ -1934,6 +1934,9 @@ pub struct RunFinished {
     pub counts: Option<(u32, u32, u32)>,
     /// Why there are no test results for a test run (no or a bad report).
     pub report_error: Option<String>,
+    /// Why a package command (install, add, ...) failed, when the cause is
+    /// known from its output (for example the registry was unreachable).
+    pub failure: Option<String>,
 }
 
 /// Kind of a test block in the editor.
@@ -2223,6 +2226,59 @@ pub struct PackagesChanged {
     pub packages: Vec<String>,
     /// The package manager or the lock file changed.
     pub manager_changed: bool,
+}
+
+/// What a package command does (`install`, `add`, `remove`, `update`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum PackageOperation {
+    /// Install what `package.json` and the lock file declare.
+    Install,
+    /// Add packages (`name` or `name@range`).
+    Add {
+        /// The packages.
+        names: Vec<String>,
+        /// The section they go to.
+        kind: DependencyKind,
+    },
+    /// Remove packages.
+    Remove {
+        /// The packages.
+        names: Vec<String>,
+    },
+    /// Update some packages, or all when empty.
+    Update {
+        /// The packages.
+        names: Vec<String>,
+    },
+}
+
+/// A package with a newer version (`package_outdated`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedPackage {
+    /// Package name.
+    pub name: String,
+    /// The installed version.
+    pub current: Option<String>,
+    /// The newest version the declared range allows.
+    pub wanted: Option<String>,
+    /// The newest version.
+    pub latest: Option<String>,
+    /// The section it is declared in, when the manager says.
+    pub kind: Option<DependencyKind>,
+}
+
+/// The result of `package_outdated`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutdatedReport {
+    /// The package manager that was asked.
+    pub manager: PackageManager,
+    /// The package's folder (empty for the root).
+    pub dir: String,
+    /// The packages with a newer version, by name.
+    pub packages: Vec<OutdatedPackage>,
 }
 
 #[cfg(test)]
