@@ -1102,6 +1102,12 @@ the spec and gets its own done-when when it starts.
   `$timestamp`, cookies, proxy settings, saving a binary body, macOS/Windows
   runs of the TLS tests), npm dependency panel, local history, TODO,
   bookmarks, problems view
+- Git merge conflicts: model and resolution in `crates/git` plus core and IPC
+  types done (P3R-T03). Open: Tauri command wiring for `git_conflicts`,
+  `git_conflict`, `git_resolve_conflict` and the resolver UI (P3R-T15); the
+  new tests were only compiled and clippy-checked, not run (CI is paused until
+  2026-12-07); open editor buffers are not yet reloaded after a resolution is
+  written; `conflict-marker-size` other than 7 is treated as malformed.
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes
 - WASM plugin API (`wit/`, `plugin-host`)

@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T03: merge conflict model and resolution in core)
+
+- `ferrule-git`: `Repo::conflicted_paths`, `Repo::conflict` (the three index
+  stages plus the working file split at its conflict markers, plain or diff3)
+  and `Repo::write_resolution` (one resolution per hunk: ours, theirs, both in
+  either order, or edited text). Writing never stages; the user stages the
+  file with `git_stage`, which is the only thing that marks it resolved.
+- Add/add, delete/modify, both-deleted, binary or non-UTF-8 files and files
+  with missing or broken markers are reported as resolve manually
+  (`manual` on the file) and are never rewritten by `write_resolution`.
+- Core and typed IPC: `git_conflicts`, `git_conflict`, `git_resolve_conflict`
+  with `GitConflict*` types. Only local git subcommands. The Tauri command
+  wiring and the resolver UI are P3R-T15.
+
 ### Added (P3R-T04: fetch, pull and push in core)
 
 - `ferrule_git::Repo::run_remote` runs `git fetch`, `git pull` (merge, rebase or
