@@ -711,6 +711,15 @@ tests skip there; and the debug gate for Vitest < 5 (B-T12) is unchanged.
 
 Follow-ups, not M5: browser (Chrome) debugging, DAP for other languages.
 
+**Open item (found in B-T17): recovery restore and breakpoints are untested.**
+When a document opens and a recovery file's text replaces the saved text
+(`open_document`), the stored breakpoints are left where they are, on the
+assumption that they were stored for the edited text. That is plausible and not
+tested; if a recovery file differs in line count from the file on disk the
+breakpoints may sit on the wrong lines. Needs an integration test that opens a
+recovery file with breakpoints stored, and a decision on which text the stored
+lines belong to.
+
 **Open item (found in M5b-10): Playwright tests cannot be debugged.**
 Playwright runs every test in a worker process. Started under Node's
 `--inspect-brk`, the worker inherits the flag and fails with "address already
@@ -1023,6 +1032,16 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- Git fetch, pull and push: done in `crates/git` and `core` (P3R-T04), on an
+  explicit command only, with typed events and cancel. The session methods
+  `git_fetch`, `git_pull`, `git_push` and `git_remote_cancel` are not registered
+  as Tauri commands yet and there is no UI; both belong to the fetch/pull/push
+  UI task (P3R-T16). Known gaps: no timeout (the user cancels), a pull cancelled
+  half-way leaves the repository as git does, credentials only through the
+  user's helper or ssh agent (no password dialog by design), a user-set
+  `GIT_SSH_COMMAND` is respected as is (it may then prompt). Open: macOS/Windows
+  runs (the cancel test uses a `sh` hook), a real-network check, force with
+  lease, autostash, tags.
 - TODO/FIXME: index, settings, paged `todo_list` and `todo-changed-event` are
   done (`crates/indexer`, `core`, P3R-T08). `todo_list` is not registered as a
   Tauri command yet and there is no UI; both belong to the TODO tool window

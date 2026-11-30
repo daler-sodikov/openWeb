@@ -2,8 +2,9 @@
 
 use ferrule_core::{EventSink, SessionEvent};
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitStatus, HttpRunFinished, IndexState,
-    PackagesChanged, RunFinished, ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
+    DebugEvent, FileProblems, FsChangeBatch, GitRemoteFinished, GitRemoteProgress, GitStatus,
+    HttpRunFinished, IndexState, PackagesChanged, RunFinished, ServerStatus, TerminalExited,
+    TerminalFrame, TodoChanged,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -59,6 +60,14 @@ pub struct PackagesChangedEvent(pub PackagesChanged);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct HttpFinishedEvent(pub HttpRunFinished);
 
+/// A fetch, pull or push reported progress (`git-remote-progress-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct GitRemoteProgressEvent(pub GitRemoteProgress);
+
+/// A fetch, pull or push ended (`git-remote-finished-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct GitRemoteFinishedEvent(pub GitRemoteFinished);
+
 /// Event name and JSON payload of a session event, for transports other
 /// than Tauri events (the headless test backend).
 pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
@@ -87,6 +96,12 @@ pub fn encode(event: &SessionEvent) -> (&'static str, serde_json::Value) {
             (PackagesChangedEvent::NAME, serde_json::to_value(changed))
         }
         SessionEvent::HttpFinished(done) => (HttpFinishedEvent::NAME, serde_json::to_value(done)),
+        SessionEvent::GitRemoteProgress(progress) => {
+            (GitRemoteProgressEvent::NAME, serde_json::to_value(progress))
+        }
+        SessionEvent::GitRemoteFinished(done) => {
+            (GitRemoteFinishedEvent::NAME, serde_json::to_value(done))
+        }
     };
     (name, payload.unwrap_or(serde_json::Value::Null))
 }
@@ -109,6 +124,10 @@ impl<R: Runtime> EventSink for TauriSink<R> {
             SessionEvent::TodoChanged(changed) => TodoChangedEvent(changed).emit(&self.0),
             SessionEvent::PackagesChanged(changed) => PackagesChangedEvent(changed).emit(&self.0),
             SessionEvent::HttpFinished(done) => HttpFinishedEvent(done).emit(&self.0),
+            SessionEvent::GitRemoteProgress(progress) => {
+                GitRemoteProgressEvent(progress).emit(&self.0)
+            }
+            SessionEvent::GitRemoteFinished(done) => GitRemoteFinishedEvent(done).emit(&self.0),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "emitting an event failed");

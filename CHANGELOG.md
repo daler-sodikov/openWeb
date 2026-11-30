@@ -20,6 +20,60 @@ All notable changes to this project are documented here. The format follows
   with `GitConflict*` types. Only local git subcommands. The Tauri command
   wiring and the resolver UI are P3R-T15.
 
+### Added (P3R-T04: fetch, pull and push in core)
+
+- `ferrule_git::Repo::run_remote` runs `git fetch`, `git pull` (merge, rebase or
+  fast-forward only) and `git push` through the `git` executable, in its own
+  process group (`ferrule-process`), so cancelling ends git and the hooks, `ssh`
+  and transport helpers it started. Git's progress lines are parsed (phase,
+  percent) and passed on as they arrive.
+- Only on an explicit command. Session API `git_fetch`, `git_pull`, `git_push`
+  (return at once with an id) and `git_remote_cancel`; results arrive as
+  `git-remote-progress-event` and `git-remote-finished-event`. There is no
+  timer, no fetch at start-up and none after a save, a checkout or a commit.
+  One operation runs at a time; closing the project cancels it.
+- Credentials are the user's: prompts are off (`GIT_TERMINAL_PROMPT=0`, no
+  askpass program, `ssh -o BatchMode=yes` unless the user set `GIT_SSH_COMMAND`
+  or `GIT_SSH`, no Git Credential Manager window), so the credential helper or
+  ssh agent answers or the operation fails with `authFailed`. Nothing is
+  stored, and the user and password of any URL are removed from every message
+  and progress line.
+- Typed failures: `cancelled`, `authFailed`, `network`, `nonFastForward`,
+  `noUpstream`, `noRemote`, `detachedHead`, `conflicts`, `localChanges`,
+  `notFastForward`, `gitMissing`, `other`. A push is never forced. A branch
+  without upstream is refused before anything is sent, with the remote and
+  branch to confirm; the caller pushes again with `setUpstream` after the user
+  confirmed. A named remote is checked against the repository's remotes, so a
+  name can never be taken for an option.
+- Tests against a local bare repository (`crates/git/tests/remote.rs`,
+  `crates/core/tests/integration/git_remote.rs`): fetch, fast-forward pull,
+  rebase pull, merge pull, conflicts, a pull over local changes, push, a
+  rejected non-fast-forward push, the no-upstream cases, cancel mid-run (a slow
+  `pre-push` hook must die with git), closing the project, and a test that opens
+  a project with a remote ahead and a clone ahead and shows nothing moves until
+  a command is called.
+- Not done: Tauri command registration and any UI (P3R-T16), the events are not
+  in the generated bindings yet, a force push (`--force-with-lease`), stash on
+  pull (`--autostash`) and tags.
+
+### Fixed (B-T17: breakpoints follow every edit)
+
+- Pressing Enter above a breakpoint moved the text but not the breakpoint. All
+  edits that change a document's lines now go through one hook
+  (`text_changed` in `ferrule-core`): typing and every view edit (multi-line
+  paste, delete, move and duplicate line, several carets, replace all in the
+  editor, formatting), Enter, undo and redo, and the edits a save makes
+  (EditorConfig). Replace in Files on a file that is not open moves its stored
+  breakpoints too. Reloading a file that changed on disk keeps them where they
+  are, as designed.
+- The debugger is given the moved breakpoints even when the save or the
+  replacement fails afterwards (the stored lines have moved either way), the
+  "session has ended" case of a save is logged instead of dropped, and the
+  edit paths are listed in ARCHITECTURE.md 4.10.5. Tests written, not run (CI is
+  frozen until 7 December 2026): offset edits with an astral character, at the
+  end of the text and across lines, a closed CRLF file, and the push to a
+  running session after Replace in Files.
+
 ### Added (M5b-9: the Debug tool window)
 
 - Alt+5 (Cmd+5 on macOS) shows, focuses and hides the Debug window; it also
@@ -349,9 +403,6 @@ is not part of the single-test feature below.
   point. Rust owns the breakpoints; the column draws what `breakpoints()` and
   the `breakpointsChanged` event say, keeps no line numbers of its own, and a
   test inserts lines above a breakpoint to check the marker follows Rust.
-- Known gap (core, M5b-6): pressing Enter above a breakpoint does not move it,
-  because the Enter path in Rust does not call the breakpoint edit hook; typed
-  characters, paste, undo and redo do.
 
 ### Fixed (B-T18: the e2e index wait says what it waits for)
 

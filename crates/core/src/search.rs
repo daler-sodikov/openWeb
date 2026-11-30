@@ -256,7 +256,12 @@ impl Session {
             ));
         }
         let open = self.open_texts()?;
-        blocking(move || {
+        // Files whose stored breakpoints moved, shared with the blocking task
+        // so that they are pushed to the debugger even when a later file
+        // fails: earlier files have been written and their breakpoints moved.
+        let moved: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let moved_in = moved.clone();
+        let outcome = blocking(move || {
             let paths: Vec<(String, u64)> = {
                 let guard = runtime
                     .index
@@ -308,6 +313,18 @@ impl Session {
                 let bytes = ferrule_vfs::encode(&new_text, file.line_ending, file.bom);
                 ferrule_vfs::write_atomic(&abs, &bytes)
                     .map_err(|e| vfs_error(ferrule_vfs::VfsError::Io(e)))?;
+                // The file has no document, so its stored breakpoints follow
+                // the replacement here (an open one does through the view's edit).
+                let offsets: Vec<(usize, usize, &str)> = edits
+                    .iter()
+                    .map(|e| (e.from, e.to, e.insert.as_str()))
+                    .collect();
+                let changes = crate::breakpoints::changes_for_offset_edits(&file.text, &offsets);
+                if runtime.debug.breakpoints.on_edits(&path, &changes)
+                    && let Ok(mut list) = moved_in.lock()
+                {
+                    list.push(path.clone());
+                }
                 result.files_written += 1;
                 result.replacements += to_u32(edits.len());
             }
@@ -319,7 +336,17 @@ impl Session {
             );
             Ok(result)
         })
-        .await
+        .await;
+        // On every path, a failed replacement included. The guard is dropped
+        // before the first `.await`.
+        let moved = moved
+            .lock()
+            .map(|mut list| std::mem::take(&mut *list))
+            .unwrap_or_default();
+        for path in moved {
+            self.push_breakpoints(&path).await;
+        }
+        outcome
     }
 
     fn generation_handle(&self) -> Arc<std::sync::atomic::AtomicU64> {

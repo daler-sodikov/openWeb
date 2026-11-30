@@ -1749,3 +1749,380 @@ async fn real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads() {
     assert!(report.still_running.is_empty(), "{report:?}");
     crate::cleanup::remove_project_dir(&dir.path().join("p"), &report.still_running);
 }
+
+// ---- Every edit path moves breakpoints (B-T17) ------------------------------
+
+const SIX_LINES: &str = "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconsole.log(a, b, c, d, e);\n";
+
+/// UTF-16 offset of the start of `line` (the text is ASCII).
+fn line_start(text: &str, line: usize) -> u32 {
+    let offset: usize = text.split('\n').take(line).map(|l| l.len() + 1).sum();
+    u32::try_from(offset).unwrap()
+}
+
+/// A transaction from `(from, to, insert)` edits, as the view sends them.
+fn edit_tx(edits: &[(u32, u32, &str)]) -> ChangeTransaction {
+    ChangeTransaction {
+        edits: edits
+            .iter()
+            .map(|(from, to, insert)| TextEdit {
+                from: *from,
+                to: *to,
+                insert: (*insert).to_owned(),
+            })
+            .collect(),
+        kind: EditKind::Other,
+        selection_before: caret(0),
+        selection_after: caret(0),
+    }
+}
+
+/// An open `main.js` with `text` and breakpoints on `lines`.
+async fn open_with_breakpoints(
+    dir: &Path,
+    text: &str,
+    lines: &[u32],
+) -> (Arc<Session>, ferrule_ipc::OpenedDocument) {
+    let (s, _events) = open_with(dir, Arc::new(FakeRunBackend), None, text).await;
+    let doc = s.open_document("main.js".into()).await.unwrap();
+    for line in lines {
+        s.toggle_breakpoint("main.js".into(), *line).await.unwrap();
+    }
+    (s, doc)
+}
+
+async fn breakpoint_lines(s: &Session) -> Vec<u32> {
+    lines(&s.breakpoints().await.unwrap())
+}
+
+#[tokio::test]
+async fn enter_in_the_core_moves_breakpoints_below_the_caret() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[1, 3]).await;
+    // Enter at the end of line 0 (a line is added below it).
+    let end_of_0 = line_start(SIX_LINES, 0) + 12;
+    let update = s.new_line(doc.doc_id, 0, caret(end_of_0)).await.unwrap();
+    assert_eq!(
+        breakpoint_lines(&s).await,
+        [2, 4],
+        "both are below the new line"
+    );
+    // Enter at the end of a breakpoint's own line keeps it, moves the one below.
+    let end_of_2 = end_of_0 + 1 + 13 + 12;
+    let update = s
+        .new_line(doc.doc_id, update.status.version, caret(end_of_2))
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [2, 5]);
+    // Enter at the start of the breakpoint's line pushes the line, and it, down.
+    let start_of_2 = line_start(SIX_LINES, 1) + 1;
+    s.new_line(doc.doc_id, update.status.version, caret(start_of_2 + 1))
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_multi_line_paste_above_moves_breakpoints_by_its_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[3]).await;
+    let at = line_start(SIX_LINES, 1);
+    s.apply_changes(doc.doc_id, 0, vec![edit_tx(&[(at, at, "x\ny\nz\n")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [6]);
+}
+
+#[tokio::test]
+async fn deleting_lines_moves_or_removes_breakpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[1, 3, 4]).await;
+    // Delete line 0 whole: everything moves up.
+    let (from, to) = (line_start(SIX_LINES, 0), line_start(SIX_LINES, 1));
+    let status = s
+        .apply_changes(doc.doc_id, 0, vec![edit_tx(&[(from, to, "")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [0, 2, 3]);
+    // Delete the line that has a breakpoint (line 2 now): that one goes.
+    let text = s.open_document("main.js".into()).await.unwrap().text;
+    let (from, to) = (line_start(&text, 2), line_start(&text, 3));
+    s.apply_changes(doc.doc_id, status.version, vec![edit_tx(&[(from, to, "")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [0, 2]);
+}
+
+#[tokio::test]
+async fn duplicating_a_line_above_moves_breakpoints_and_moving_one_keeps_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[4]).await;
+    // Duplicate line 1 (a copy goes below it).
+    let at = line_start(SIX_LINES, 2);
+    let status = s
+        .apply_changes(doc.doc_id, 0, vec![edit_tx(&[(at, at, "const b = 2;\n")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [5]);
+    // Move line 0 below line 1: one edit that swaps the two lines.
+    let text = s.open_document("main.js".into()).await.unwrap().text;
+    let (from, to) = (line_start(&text, 0), line_start(&text, 2));
+    s.apply_changes(
+        doc.doc_id,
+        status.version,
+        vec![edit_tx(&[(from, to, "const b = 2;\nconst a = 1;\n")])],
+    )
+    .await
+    .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [5], "lines below a swap stay");
+}
+
+#[tokio::test]
+async fn several_carets_in_one_transaction_move_breakpoints_once_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[3, 5]).await;
+    // Enter at the end of lines 0 and 1 in one transaction.
+    let (a, b) = (line_start(SIX_LINES, 0) + 12, line_start(SIX_LINES, 1) + 12);
+    s.apply_changes(doc.doc_id, 0, vec![edit_tx(&[(a, a, "\n"), (b, b, "\n")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [5, 7]);
+}
+
+#[tokio::test]
+async fn a_format_style_edit_that_splits_a_line_moves_breakpoints_below() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "const a = 1; const b = 2;\nconst c = 3;\nconst d = 4;\n";
+    let (s, doc) = open_with_breakpoints(dir.path(), text, &[0, 2]).await;
+    // A formatter replaces the space between the statements by a line break.
+    s.apply_changes(doc.doc_id, 0, vec![edit_tx(&[(12, 13, "\n")])])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [0, 3]);
+}
+
+#[tokio::test]
+async fn replace_all_in_an_open_document_moves_breakpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[4]).await;
+    // Replace in Files hands the edits of an open document to the view,
+    // which applies them as one transaction.
+    let search = ferrule_ipc::TextSearch {
+        pattern: "const a".into(),
+        regex: false,
+        case_sensitive: true,
+        whole_word: false,
+        replacement: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let replaced = loop {
+        match s
+            .replace_in_files(search.clone(), "let z = 0;\nlet y = 0;\nconst a".into())
+            .await
+        {
+            Ok(done) => break done,
+            Err(err) if err.kind == IpcErrorKind::Conflict && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(err) => panic!("replace in files failed: {err:?}"),
+        }
+    };
+    let replace = &replaced.open_documents[0];
+    assert_eq!(replace.doc_id, doc.doc_id);
+    let edits: Vec<(u32, u32, &str)> = replace
+        .edits
+        .iter()
+        .map(|e| (e.from, e.to, e.insert.as_str()))
+        .collect();
+    s.apply_changes(doc.doc_id, replace.version, vec![edit_tx(&edits)])
+        .await
+        .unwrap();
+    assert_eq!(breakpoint_lines(&s).await, [6]);
+}
+
+#[tokio::test]
+async fn saving_with_editorconfig_edits_keeps_breakpoints_on_their_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _events) = open_with(
+        dir.path(),
+        Arc::new(FakeRunBackend),
+        None,
+        "const a = 1;   \nconst b = 2;\nconst c = 3;",
+    )
+    .await;
+    fs::write(
+        dir.path().join("p/.editorconfig"),
+        "root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n",
+    )
+    .unwrap();
+    let doc = s.open_document("main.js".into()).await.unwrap();
+    for line in [0, 2] {
+        s.toggle_breakpoint("main.js".into(), line).await.unwrap();
+    }
+    let saved = s.save_document(doc.doc_id).await.unwrap();
+    assert!(
+        !saved.updates.is_empty(),
+        "the editorconfig edits were applied"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("p/main.js")).unwrap(),
+        "const a = 1;\nconst b = 2;\nconst c = 3;\n"
+    );
+    assert_eq!(breakpoint_lines(&s).await, [0, 2]);
+}
+
+#[tokio::test]
+async fn reloading_from_disk_keeps_breakpoints_on_their_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, doc) = open_with_breakpoints(dir.path(), SIX_LINES, &[3]).await;
+    // A Git checkout puts two lines at the top of the file.
+    fs::write(
+        dir.path().join("p/main.js"),
+        format!("// one\n// two\n{SIX_LINES}"),
+    )
+    .unwrap();
+    s.reload_document(doc.doc_id, 0).await.unwrap();
+    assert_eq!(
+        breakpoint_lines(&s).await,
+        [3],
+        "an external change does not move breakpoints (ARCHITECTURE 4.10.5)"
+    );
+}
+
+#[tokio::test]
+async fn a_session_is_given_the_moved_breakpoint_after_enter() {
+    if !node_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open(dir.path(), true).await;
+    s.trust_project().await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+    wait_breakpoints(&s, "verified", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 4 }
+    })
+    .await;
+    let doc = s.open_document("main.js".into()).await.unwrap();
+    s.new_line(doc.doc_id, 0, caret(0)).await.unwrap();
+    wait_breakpoints(&s, "moved and verified again", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 5 }
+    })
+    .await;
+    s.stop_debug(session).await.unwrap();
+}
+
+/// Runs Replace in Files, waiting out the index that is still being built.
+async fn replace_when_indexed(
+    s: &Session,
+    pattern: &str,
+    replacement: &str,
+) -> ferrule_ipc::ReplaceResult {
+    let search = ferrule_ipc::TextSearch {
+        pattern: pattern.into(),
+        regex: false,
+        case_sensitive: true,
+        whole_word: false,
+        replacement: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match s.replace_in_files(search.clone(), replacement.into()).await {
+            Ok(done) => return done,
+            Err(err) if err.kind == IpcErrorKind::Conflict && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(err) => panic!("replace in files failed: {err:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn replace_in_files_on_a_closed_crlf_file_moves_breakpoints_and_keeps_the_line_endings() {
+    let dir = tempfile::tempdir().unwrap();
+    let crlf = SIX_LINES.replace('\n', "\r\n");
+    let (s, _events) = open_with(dir.path(), Arc::new(FakeRunBackend), None, &crlf).await;
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 0).await.unwrap();
+    let replaced = replace_when_indexed(&s, "const b", "let x = 0;\nlet y = 0;\nconst b").await;
+    assert_eq!(replaced.files_written, 1);
+    // The file keeps its CRLF endings and the new lines got them too.
+    assert!(
+        fs::read_to_string(dir.path().join("p/main.js"))
+            .unwrap()
+            .starts_with("const a = 1;\r\nlet x = 0;\r\nlet y = 0;\r\nconst b"),
+    );
+    // The same lines as for an LF file: two lines were added above line 4.
+    assert_eq!(breakpoint_lines(&s).await, [0, 6]);
+}
+
+/// The debugger is given the moved breakpoint after Replace in Files on a
+/// file that has no document: the store moves it, and only the push to the
+/// session verifies it on its new line (a moved breakpoint is Unverified
+/// until then).
+#[tokio::test]
+async fn replace_in_files_gives_a_running_session_the_moved_breakpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let connector = Arc::new(FakeConnector::new(program)) as Arc<dyn ferrule_core::DebugConnector>;
+    let (s, events) = open_with(
+        dir.path(),
+        Arc::new(FakeRunBackend),
+        Some(connector),
+        SIX_LINES,
+    )
+    .await;
+    s.trust_project().await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_for(&events, session, &["started", "paused(entry,0)"]).await;
+    wait_breakpoints(&s, "the breakpoint verified", |b| {
+        b[0].status == BreakpointStatus::Verified { line: 4 }
+    })
+    .await;
+
+    replace_when_indexed(&s, "const b", "let x = 0;\nlet y = 0;\nconst b").await;
+    wait_breakpoints(&s, "the moved breakpoint verified by the session", |b| {
+        b[0].line == 6 && b[0].status == BreakpointStatus::Verified { line: 6 }
+    })
+    .await;
+    s.stop_debug(session).await.unwrap();
+}
+
+#[tokio::test]
+async fn replace_in_files_on_a_closed_file_moves_its_stored_breakpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _events) = open_with(dir.path(), Arc::new(FakeRunBackend), None, SIX_LINES).await;
+    // Not opened: the file has no document, only stored breakpoints.
+    s.toggle_breakpoint("main.js".into(), 4).await.unwrap();
+    s.toggle_breakpoint("main.js".into(), 0).await.unwrap();
+    let search = ferrule_ipc::TextSearch {
+        pattern: "const b".into(),
+        regex: false,
+        case_sensitive: true,
+        whole_word: false,
+        replacement: None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let replaced = loop {
+        match s
+            .replace_in_files(search.clone(), "let x = 0;\nlet y = 0;\nconst b".into())
+            .await
+        {
+            Ok(done) => break done,
+            Err(err) if err.kind == IpcErrorKind::Conflict && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(err) => panic!("replace in files failed: {err:?}"),
+        }
+    };
+    assert_eq!(replaced.files_written, 1);
+    assert!(replaced.open_documents.is_empty());
+    assert!(
+        fs::read_to_string(dir.path().join("p/main.js"))
+            .unwrap()
+            .starts_with("const a = 1;\nlet x = 0;\nlet y = 0;\nconst b")
+    );
+    // Two lines were added above line 4; line 0 is above the replacement.
+    assert_eq!(breakpoint_lines(&s).await, [0, 6]);
+}

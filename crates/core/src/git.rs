@@ -356,7 +356,7 @@ impl GitState {
         }
     }
 
-    fn repo(&self) -> Result<(Repo, String), IpcError> {
+    pub(crate) fn repo(&self) -> Result<(Repo, String), IpcError> {
         let inner = lock(&self.inner)?;
         match &inner.repo {
             Some(repo) => Ok((repo.clone(), repo.prefix().to_owned())),

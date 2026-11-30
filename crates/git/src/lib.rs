@@ -2,8 +2,9 @@
 //! executable with machine-readable output and parses it. Line diffs (for
 //! gutter markers, rollback and the diff viewer) are computed here.
 //!
-//! Nothing here uses the network or credentials: only local subcommands
-//! are run, with prompts disabled.
+//! Everything here is local except `Repo::run_remote` (fetch, pull, push),
+//! which runs only when a caller asks for one operation. Prompts are always
+//! disabled and no credential is read, stored or logged.
 
 mod blame;
 mod branches;
@@ -11,6 +12,7 @@ mod conflict;
 mod diff;
 mod error;
 mod log;
+mod remote;
 mod repo;
 mod status;
 
@@ -26,5 +28,8 @@ pub use diff::{
 };
 pub use error::{FailureKind, GitError};
 pub use log::{Commit, LOG_FORMAT, parse_log};
+pub use remote::{
+    PullMode, RemoteError, RemoteFailureKind, RemoteOp, RemoteProgress, RemoteSummary, redact,
+};
 pub use repo::{ConflictFile, Git, Repo};
 pub use status::{BranchInfo, Change, FileStatus, RepoStatus, StatusKind, parse_status};

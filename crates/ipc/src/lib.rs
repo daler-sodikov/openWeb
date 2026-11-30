@@ -2534,6 +2534,150 @@ pub struct HttpRunFinished {
     pub error: Option<HttpRunError>,
 }
 
+/// Which remote operation a Git event is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitRemoteOperation {
+    /// `git fetch`.
+    Fetch,
+    /// `git pull`.
+    Pull,
+    /// `git push`.
+    Push,
+}
+
+/// Fetches from a remote. Nothing is ever fetched without this explicit
+/// command: not on a timer, not at startup, not after a save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFetchRequest {
+    /// The remote; `None` is the current branch's upstream remote, else
+    /// `origin`, else the only remote, else all of them.
+    pub remote: Option<String>,
+    /// Delete remote-tracking branches that no longer exist on the remote.
+    pub prune: bool,
+}
+
+/// How a pull combines the remote branch with the local one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitPullMode {
+    /// Merge (a merge commit when the histories diverged).
+    Merge,
+    /// Replay the local commits on top of the remote ones.
+    Rebase,
+    /// Only fast-forward; refuse when the histories diverged.
+    FastForwardOnly,
+}
+
+/// Fetches and integrates the upstream of the current branch. Explicit
+/// command only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPullRequest {
+    /// How to integrate.
+    pub mode: GitPullMode,
+}
+
+/// Pushes the current branch. Never forces. Explicit command only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPushRequest {
+    /// The remote for a first push (`None`: `origin`, else the only one).
+    /// Ignored when the branch has an upstream.
+    pub remote: Option<String>,
+    /// Make the branch track what it is pushed to. Set it only after the
+    /// user confirmed: a branch without upstream is refused without it, with
+    /// a `noUpstream` error that names the remote and branch to confirm.
+    pub set_upstream: bool,
+}
+
+/// A remote operation was started; progress and the end arrive as events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteStarted {
+    /// Id for `git_remote_cancel` and the events.
+    pub id: u32,
+}
+
+/// A line of progress of a running remote operation
+/// (`git-remote-progress-event`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteProgress {
+    /// The id `git_fetch`, `git_pull` or `git_push` returned.
+    pub id: u32,
+    /// What runs.
+    pub operation: GitRemoteOperation,
+    /// What git is doing (`Receiving objects`), when it said.
+    pub phase: Option<String>,
+    /// How far, 0 to 100, when it said.
+    pub percent: Option<u32>,
+    /// The line git printed; URL credentials are removed.
+    pub message: String,
+}
+
+/// Why a remote operation did not complete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitRemoteErrorKind {
+    /// The user cancelled.
+    Cancelled,
+    /// The remote refused the credentials, or none were available (Ferrule
+    /// never asks for any: the credential helper and the ssh agent decide).
+    AuthFailed,
+    /// The remote could not be reached.
+    Network,
+    /// A push was rejected: the remote has commits the branch lacks.
+    NonFastForward,
+    /// The branch has no upstream. For a push, `remote` and `branch` say
+    /// what to confirm before calling again with `setUpstream`.
+    NoUpstream,
+    /// No such remote, or none configured.
+    NoRemote,
+    /// HEAD is not on a branch.
+    DetachedHead,
+    /// A pull stopped on conflicts, left in the working tree.
+    Conflicts,
+    /// A pull would overwrite local changes.
+    LocalChanges,
+    /// A fast-forward-only pull found diverged histories.
+    NotFastForward,
+    /// `git` could not be started.
+    GitMissing,
+    /// Anything else; the message has what git said.
+    Other,
+}
+
+/// A failed remote operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteError {
+    /// Category.
+    pub kind: GitRemoteErrorKind,
+    /// A sentence, or what git said; URL credentials are removed.
+    pub message: String,
+    /// The remote involved, when known.
+    pub remote: Option<String>,
+    /// The branch involved, when known.
+    pub branch: Option<String>,
+}
+
+/// A remote operation ended (`git-remote-finished-event`): exactly one of
+/// `summary` and `error` is set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteFinished {
+    /// The id the start call returned.
+    pub id: u32,
+    /// What ran.
+    pub operation: GitRemoteOperation,
+    /// What git reported (empty when it had nothing to say).
+    pub summary: Option<String>,
+    /// Why it did not complete.
+    pub error: Option<GitRemoteError>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

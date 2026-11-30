@@ -1,8 +1,9 @@
 //! Events the session pushes to the frontend.
 
 use ferrule_ipc::{
-    DebugEvent, FileProblems, FsChangeBatch, GitStatus, HttpRunFinished, IndexState,
-    PackagesChanged, RunFinished, ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
+    DebugEvent, FileProblems, FsChangeBatch, GitRemoteFinished, GitRemoteProgress, GitStatus,
+    HttpRunFinished, IndexState, PackagesChanged, RunFinished, ServerStatus, TerminalExited,
+    TerminalFrame, TodoChanged,
 };
 
 /// An event for the frontend.
@@ -32,6 +33,10 @@ pub enum SessionEvent {
     PackagesChanged(PackagesChanged),
     /// An HTTP request ended (`http-finished-event`).
     HttpFinished(HttpRunFinished),
+    /// A fetch, pull or push reported progress (`git-remote-progress-event`).
+    GitRemoteProgress(GitRemoteProgress),
+    /// A fetch, pull or push ended (`git-remote-finished-event`).
+    GitRemoteFinished(GitRemoteFinished),
 }
 
 /// Where session events go (Tauri events in the app, a queue in tests).

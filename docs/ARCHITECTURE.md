@@ -1128,6 +1128,24 @@ through the existing path and keep the lines as they are. While a session
 runs, a changed line is pushed to the debugger (remove + set); because
 runs save documents first, the debugger always sees the saved text.
 
+**Edit-path audit (B-T17).** Every place in `core` that changes a document's
+text goes through one function, `text_changed()` in `session.rs`: syntax tree,
+language server and, unless told otherwise, the document's breakpoints. It
+returns whether a breakpoint moved, and the caller then pushes the file to the
+running debugger _whether or not the rest of the call succeeded_ (the stored
+lines have moved either way). A new edit path must call it; this table is the
+list to check it against.
+
+| Path                                                                                                                   | Moves breakpoints                                 | How                                                        |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
+| Typing, paste, delete/move/duplicate line, several carets, replace all in the editor, LSP format, completion, snippets | yes                                               | `apply_changes`                                            |
+| Enter                                                                                                                  | yes                                               | `new_line`                                                 |
+| Undo, redo                                                                                                             | yes                                               | `history_step`                                             |
+| Save (EditorConfig edits)                                                                                              | yes (the edits never change the line count today) | `save_document`                                            |
+| Rename, refactor, Replace in Files on files that are not open                                                          | yes                                               | `edits.rs`, `search.rs` through `changes_for_offset_edits` |
+| Reload after an external change                                                                                        | **no, on purpose**                                | `reload_document` passes `None`                            |
+| Recovery text restored when a document opens                                                                           | no (open item, ROADMAP)                           | `open_document`                                            |
+
 #### 4.10.6 Frontend (thin)
 
 Functional only, new panels in the bottom tool window; M6 does the visuals.
