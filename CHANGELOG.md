@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T08: TODO/FIXME index)
+
+- `ferrule-indexer` finds TODO-like markers in comments only: a file is parsed
+  with its language (embedded languages too: `<script>` and `<style>` in HTML,
+  Vue and Svelte) and only the parts the highlighter classes as comments are
+  searched, so the same words in a string, a template, a regex, an identifier or
+  Markdown text are not found. Files without a marker are not even parsed.
+  Markdown files are skipped, code fences included.
+- Patterns are regular expressions (default `\bTODO\b` and `\bFIXME\b`) with a
+  case setting; a pattern that is not valid is reported and skipped. Results are
+  stored in the index cache (format 2, so an old cache is rebuilt once) and
+  recomputed for every file when the patterns change. File changes update
+  them incrementally and `Index::update_files` says which files' markers
+  changed. The walk keeps its rules: `.gitignore`/`.ignore`, `.git` and
+  `node_modules` are skipped.
+- Settings (`todo` in the user settings file): `patterns`, `caseSensitive`,
+  `scope` (`project`, `openFiles` or `currentFile`).
+- Session API `todo_list`: a page of whole files with their markers, in path
+  order, with totals and `nextOffset`. The project scope reads the index; the
+  open-files and current-file scopes read the documents' unsaved text.
+  `SessionEvent::TodoChanged` (`todo-changed-event`) names the files whose
+  markers changed, or has no paths when everything may have changed (the index
+  became ready, the patterns changed).
+- `Index::build` and `Index::update` now take `&Arc<LanguageRegistry>` (embedded
+  languages need it).
+- Not done: Tauri command registration and the UI (a later task), per-pattern
+  colours, and a marker's author or date.
+
 ### Added (P3R-T07: local history)
 
 - New crate `ferrule-local-history`: snapshots of project files that do not

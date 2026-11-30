@@ -2,7 +2,7 @@
 
 use ferrule_ipc::{
     DebugEvent, FileProblems, FsChangeBatch, GitStatus, IndexState, PackagesChanged, RunFinished,
-    ServerStatus, TerminalExited, TerminalFrame,
+    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
 };
 
 /// An event for the frontend.
@@ -26,6 +26,8 @@ pub enum SessionEvent {
     RunFinished(RunFinished),
     /// Something happened in a debug session (`debug-event`).
     Debug(DebugEvent),
+    /// TODO markers changed (`todo-changed-event`).
+    TodoChanged(TodoChanged),
     /// The package model changed (`packages-changed-event`).
     PackagesChanged(PackagesChanged),
 }

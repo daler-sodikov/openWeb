@@ -21,6 +21,7 @@ mod runs;
 mod search;
 mod session;
 mod terminal;
+mod todo;
 mod trace;
 
 #[cfg(feature = "testing")]
