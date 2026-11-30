@@ -186,6 +186,9 @@ pub struct SessionConfig {
     /// Attaches to a program started for debugging; Node's inspector by
     /// default. `None`: there is no debugger and `start_debug` says so.
     pub debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
+    /// Folders (a `PATH`-style list) where package managers are looked for;
+    /// `None`: the `PATH` of the process.
+    pub tool_path: Option<std::ffi::OsString>,
 }
 
 impl std::fmt::Debug for SessionConfig {
@@ -198,6 +201,7 @@ impl std::fmt::Debug for SessionConfig {
             .field("terminal_backend", &self.terminal_backend.is_some())
             .field("run_backend", &self.run_backend.is_some())
             .field("debug_connector", &self.debug_connector.is_some())
+            .field("tool_path", &self.tool_path)
             .finish()
     }
 }
@@ -215,6 +219,7 @@ impl SessionConfig {
             terminal_backend: None,
             run_backend: None,
             debug_connector: Some(Arc::new(crate::debug::CdpConnector)),
+            tool_path: None,
         }
     }
 }
@@ -232,6 +237,7 @@ pub struct Session {
     terminal_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     run_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
+    pub(crate) tool_path: Option<std::ffi::OsString>,
     pub(crate) trace: Option<Arc<TypingTrace>>,
     pub(crate) sink: Arc<dyn EventSink>,
     /// Incremented by every Find in Files request; older requests stop.
@@ -310,6 +316,7 @@ impl Session {
             terminal_backend,
             run_backend,
             debug_connector,
+            tool_path,
         } = config;
         let registry = Arc::new(languages()?);
         Ok(Arc::new_cyclic(move |weak| Self {
@@ -323,6 +330,7 @@ impl Session {
             settings_file,
             run_backend: run_backend.or_else(|| terminal_backend.clone()),
             debug_connector,
+            tool_path,
             terminal_backend,
             trace: typing_trace.map(|path| Arc::new(TypingTrace::new(path))),
             sink,

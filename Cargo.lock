@@ -976,6 +976,7 @@ dependencies = [
  "ferrule-lang-yaml",
  "ferrule-lsp-client",
  "ferrule-plugin-host",
+ "ferrule-process",
  "ferrule-project",
  "ferrule-run-debug",
  "ferrule-search",

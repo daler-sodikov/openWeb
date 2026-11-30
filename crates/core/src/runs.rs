@@ -19,6 +19,36 @@ use ferrule_terminal::{SpawnSpec, Terminal, TerminalEvent, TerminalOptions, Term
 use crate::events::{EventSink, SessionEvent};
 use crate::session::{Session, blocking, lock};
 
+/// Starts a package command (install, add, ...) as a run: output in the
+/// Run window, stoppable like any run, and the project must be trusted
+/// (a package's install scripts run code).
+pub(crate) fn start_package_command(
+    runs: &Runs,
+    name: String,
+    manager: rd::PackageManager,
+    cwd_relative: String,
+    command: rd::CommandLine,
+    trusted: bool,
+    size: ipc::TerminalSize,
+) -> Result<ipc::StartRun, IpcError> {
+    let n = runs.next_report.fetch_add(1, Ordering::Relaxed);
+    let config = RunConfig {
+        id: format!("{PACKAGE_RUN_PREFIX}{n}"),
+        name,
+        kind: RunKind::NpmScript {
+            script: String::new(),
+        },
+        cwd: cwd_relative,
+        args: Vec::new(),
+        env: BTreeMap::new(),
+        package_manager: Some(manager),
+    };
+    launch(runs, config, command, None, trusted, size, true)
+}
+
+/// The id prefix of the configuration of a package command's run.
+const PACKAGE_RUN_PREFIX: &str = "adhoc:pkg:";
+
 /// A run in progress or finished.
 struct Entry {
     info: ipc::RunInfo,
@@ -34,6 +64,10 @@ struct Entry {
     tests: Option<TestReport>,
     /// The user stopped it.
     stopped: bool,
+    /// A package command (install, add, ...), not a configured run.
+    package: bool,
+    /// Rows of its terminal, to read the last screen when it fails.
+    rows: u16,
 }
 
 #[derive(Default)]
@@ -109,9 +143,13 @@ impl Runs {
                 entry.report.take(),
                 at.duration_since(entry.started),
                 entry.stopped,
+                entry.package.then_some(entry.rows),
             )
         };
-        let (report, duration, stopped) = entry;
+        let (report, duration, stopped, package_rows) = entry;
+        let failure = package_rows
+            .filter(|_| !stopped && code != Some(0))
+            .map(|rows| self.package_failure(id, rows, code));
         let (tests, report_error) = match report {
             None => (None, None),
             Some((path, framework)) => {
@@ -160,6 +198,7 @@ impl Runs {
                 (to_u32(p), to_u32(f), to_u32(s))
             }),
             report_error,
+            failure,
         };
         if let Ok(mut state) = self.state.lock() {
             if let Some(report) = &tests {
@@ -170,6 +209,38 @@ impl Runs {
             }
         }
         self.sink.emit(SessionEvent::RunFinished(finished));
+    }
+
+    /// Why a package command failed, from what its terminal still shows.
+    /// The exit is noticed by another thread than the one reading the PTY,
+    /// so the last lines may not be on the screen yet: wait until the
+    /// screen stops changing (at most half a second, only on failure).
+    fn package_failure(&self, id: u32, rows: u16, code: Option<i32>) -> String {
+        let Ok(terminal) = self.terminals.get(id) else {
+            return package_failure_message("", code);
+        };
+        let read = || {
+            (0..rows)
+                .map(|row| terminal.row_text(row))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut screen = read();
+        let mut stable = 0;
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            let now = read();
+            if now == screen {
+                stable += 1;
+                if stable >= 3 {
+                    break;
+                }
+            } else {
+                stable = 0;
+                screen = now;
+            }
+        }
+        package_failure_message(&screen, code)
     }
 
     /// Registers a started run; reports its exit at once if it already
@@ -235,6 +306,48 @@ impl Runs {
             children: node.children.iter().map(|c| self.node(c)).collect(),
         }
     }
+}
+
+/// The words of a failed package command: the registry could not be reached
+/// when its output says so, else the exit code.
+pub(crate) fn package_failure_message(output: &str, code: Option<i32>) -> String {
+    if looks_offline(output) {
+        return "The package registry could not be reached. Check the network connection \
+                or the registry setting and try again."
+            .to_owned();
+    }
+    match code {
+        Some(code) => format!("The command failed (exit code {code}). See the output above."),
+        None => "The command failed. See the output above.".to_owned(),
+    }
+}
+
+/// Whether the output of a package manager reports an unreachable registry.
+pub(crate) fn looks_offline(output: &str) -> bool {
+    const SIGNS: &[&str] = &[
+        "enotfound",
+        "eai_again",
+        "econnrefused",
+        "econnreset",
+        "etimedout",
+        "getaddrinfo",
+        "network request",
+        "unable to connect",
+        "failed to connect",
+        "connectionrefused",
+        "failedtoopensocket",
+        "fetch failed",
+        "offline",
+    ];
+    let lower = output.to_lowercase();
+    SIGNS.iter().any(|sign| lower.contains(sign))
+}
+
+fn package_rerun_error() -> IpcError {
+    IpcError::new(
+        IpcErrorKind::Conflict,
+        "A package command is started from the dependencies, not run again from its tab.",
+    )
 }
 
 fn to_u32(n: usize) -> u32 {
@@ -591,6 +704,9 @@ impl Session {
         blocking(move || {
             let root = runtime.project.root().to_path_buf();
             let mut config = config_from_ipc(config);
+            if config.id.starts_with(PACKAGE_RUN_PREFIX) {
+                return Err(package_rerun_error());
+            }
             if !config.id.starts_with("detected:")
                 && !config.id.starts_with("adhoc:")
                 && let Ok(stored) = rd::load_configs(&root)
@@ -646,7 +762,11 @@ impl Session {
     fn run_config(&self, id: u32) -> Result<RunConfig, IpcError> {
         let runs = self.project_runs()?;
         let state = lock(&runs.state)?;
-        Ok(known(&state, id)?.config.clone())
+        let entry = known(&state, id)?;
+        if entry.package {
+            return Err(package_rerun_error());
+        }
+        Ok(entry.config.clone())
     }
 
     /// Runs a run's configuration again (in a new tab).
@@ -931,6 +1051,29 @@ fn start(
             .args
             .insert(0, format!("--inspect-brk=127.0.0.1:{port}"));
     }
+    launch(
+        runs,
+        config,
+        command,
+        report.zip(framework),
+        trusted,
+        size,
+        false,
+    )
+}
+
+/// Starts `command` as run `config` (or says it needs trust first).
+/// `report` is where a test run's JSON report will be.
+fn launch(
+    runs: &Runs,
+    config: RunConfig,
+    command: rd::CommandLine,
+    report: Option<(PathBuf, TestFramework)>,
+    trusted: bool,
+    size: ipc::TerminalSize,
+    package: bool,
+) -> Result<ipc::StartRun, IpcError> {
+    let framework = report.as_ref().map(|(_, framework)| *framework);
     let shown = command.display();
     if !trusted {
         return Ok(ipc::StartRun::NeedsTrust {
@@ -938,7 +1081,7 @@ fn start(
             cwd: command.cwd.to_string_lossy().into_owned(),
         });
     }
-    if let Some(dir) = report.as_deref().and_then(Path::parent) {
+    if let Some(dir) = report.as_ref().and_then(|(path, _)| path.parent()) {
         std::fs::create_dir_all(dir).map_err(|e| IpcError::new(IpcErrorKind::Io, e.to_string()))?;
     }
     let mut env = ferrule_terminal::terminal_env();
@@ -988,10 +1131,12 @@ fn start(
             config,
             cwd: command.cwd,
             started,
-            report: report.zip(framework),
+            report,
             running_files,
             tests: None,
             stopped: false,
+            package,
+            rows: u16::try_from(size.rows).unwrap_or(u16::MAX),
         },
     );
     Ok(ipc::StartRun::Started { run: info })

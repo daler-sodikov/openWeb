@@ -10,6 +10,7 @@ mod git;
 mod lsp_fake;
 mod m2;
 mod m2b;
+mod package_commands;
 mod packages;
 mod runs;
 mod session;
