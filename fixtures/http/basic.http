@@ -1,0 +1,32 @@
+# A tour of the .http syntax.
+@host = https://api.example.com
+@version = v1
+
+### List users
+# @name listUsers
+GET {{host}}/{{version}}/users
+    ?page=1
+    &per_page=20
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Create a user
+// @name createUser
+# @no-redirect
+POST {{host}}/{{version}}/users HTTP/1.1
+Content-Type: application/json
+
+{
+  "name": "Ada",
+
+  "role": "admin"
+}
+
+### Upload
+POST {{host}}/upload
+Content-Type: text/plain
+
+< ./payload.txt
+
+###
+https://api.example.com/health

@@ -132,6 +132,8 @@ export interface PaneHost {
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void;
   /** A test run marker was clicked: run the block at zero-based `line`. */
   runTest(pane: EditorPane, line: number): void;
+  /** Debugs the test block at a zero-based line (the gutter's debug icon). */
+  debugTest(pane: EditorPane, line: number): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -589,9 +591,14 @@ export class EditorPane implements DocPane {
         }),
         lineNumbers(),
         executionLine(),
-        testGutter((block) => {
-          this.host.runTest(this, block.line);
-        }),
+        testGutter(
+          (block) => {
+            this.host.runTest(this, block.line);
+          },
+          (block) => {
+            this.host.debugTest(this, block.line);
+          },
+        ),
         gitGutter((hunk, event) => {
           this.host.showHunk(this, hunk, event);
         }),
