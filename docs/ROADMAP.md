@@ -1012,6 +1012,19 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- TODO/FIXME: index, settings, paged `todo_list` and `todo-changed-event` are
+  done (`crates/indexer`, `core`, P3R-T08). `todo_list` is not registered as a
+  Tauri command yet and there is no UI; both belong to the TODO tool window
+  task (P3R-T18). Known gaps: markers come from highlight spans of class
+  Comment, so a comment the highlighter splits around an inner token is merged
+  only when the spans touch, and a language whose highlight query lacks a
+  comment capture finds nothing; Markdown files (code fences included) are
+  skipped on purpose; changing the patterns recomputes every file while holding
+  the index write lock, so searches wait for it; settings are read on each
+  `todo_list` call, not watched. Open: macOS/Windows runs, a TODO filter by
+  pattern.
+- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
+  sending requests and the editor UI are not started), npm dependency panel, local history,
 - Local history: store, snapshots on save/reload/refactor/rollback/manual,
   retention and restore as one undo step are done (`crates/local-history`,
   `core`, P3R-T07). The session methods `local_history_*` are not registered
