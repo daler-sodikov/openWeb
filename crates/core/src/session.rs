@@ -300,7 +300,13 @@ fn text_changed(
     if let Some(lsp) = lsp {
         lsp.sync(handle, state, changes);
     }
-    follow.is_some_and(|session| session.breakpoints_follow_edits(&handle.rel_path, changes))
+    follow.is_some_and(|session| {
+        let rope = state.doc.rope();
+        session.bookmarks_follow_edits(&handle.rel_path, changes, &|line| {
+            rope.get_line(line as usize).map(|text| text.to_string())
+        });
+        session.breakpoints_follow_edits(&handle.rel_path, changes)
+    })
 }
 
 fn languages() -> Result<LanguageRegistry, SyntaxError> {
@@ -620,8 +626,12 @@ impl Session {
         let registry = self.registry.clone();
         let now = self.now_ms();
         let abs_for_load = abs.clone();
+        let bookmarks = runtime.bookmarks.clone();
+        let rel_for_bookmarks = path.clone();
         let (state, language) = blocking(move || {
             let file = ferrule_vfs::read_text(&abs_for_load).map_err(vfs_error)?;
+            // The file may have changed while it was closed.
+            bookmarks.reanchor(&rel_for_bookmarks, &file.text);
             let saved_text = Rope::from_str(&file.text);
             let editorconfig = resolve_editorconfig(&abs_for_load);
             let indent_unit = editorconfig.indent_unit(&detect_indent_unit(&file.text));
@@ -746,7 +756,7 @@ impl Session {
         handle.opened()
     }
 
-    fn doc_by_path(&self, abs: &Path) -> Result<Option<Arc<DocHandle>>, IpcError> {
+    pub(crate) fn doc_by_path(&self, abs: &Path) -> Result<Option<Arc<DocHandle>>, IpcError> {
         let s = lock(&self.state)?;
         Ok(s.by_path.get(abs).and_then(|id| s.docs.get(id)).cloned())
     }
@@ -1067,6 +1077,7 @@ impl Session {
         let now = self.now_ms();
         let lsp = self.lsp_for(&handle);
         let history = self.runtime().ok().map(|r| r.history.clone());
+        let bookmarks = self.runtime().ok().map(|r| r.bookmarks.clone());
         blocking(move || {
             let file = ferrule_vfs::read_text(&handle.path).map_err(vfs_error)?;
             let mut state = handle.lock()?;
@@ -1094,7 +1105,8 @@ impl Session {
                     selection_after: Selection::cursor(edit.from),
                 };
                 let outcome = state.doc.apply(version, &[tx], now).map_err(buffer_error)?;
-                // An external change: breakpoints keep their lines.
+                // An external change: breakpoints keep their lines, and
+                // bookmarks look for theirs again by the text.
                 text_changed(
                     None,
                     &handle,
@@ -1103,6 +1115,9 @@ impl Session {
                     &outcome.byte_edits,
                     &outcome.lsp_changes,
                 );
+                if let Some(bookmarks) = &bookmarks {
+                    bookmarks.reanchor(&handle.rel_path, &file.text);
+                }
                 updates.push(vec![edit_to_ipc(&edit)]);
             }
             state.line_ending = file.line_ending;

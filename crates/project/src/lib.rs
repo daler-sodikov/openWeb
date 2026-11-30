@@ -11,10 +11,15 @@
 //! [`Project::detect_workspace`] finds `tsconfig`/`jsconfig` files and
 //! npm/yarn/pnpm/Bun workspace packages.
 
+mod bookmarks;
 mod package_commands;
 mod packages;
 mod workspace;
 
+pub use bookmarks::{
+    Bookmark, BookmarkError, BookmarkStore, MAX_DESCRIPTION, MAX_MNEMONIC,
+    Shifted as BookmarkShifted, Toggled as BookmarkToggled,
+};
 pub use package_commands::{
     OutdatedPackage, OutdatedParseError, PackageOp, PackageTarget, PlanError, PlannedCommand,
     parse_outdated, plan,

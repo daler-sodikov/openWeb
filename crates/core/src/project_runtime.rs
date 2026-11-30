@@ -63,6 +63,8 @@ pub(crate) struct ProjectRuntime {
     pub packages: crate::packages::Packages,
     /// HTTP requests of `.http` files in flight.
     pub http: Arc<crate::http::Http>,
+    /// The project's bookmarks.
+    pub bookmarks: Arc<crate::bookmarks::Bookmarks>,
     /// The running fetch, pull or push, if any.
     pub git_remotes: Arc<crate::git_remote::GitRemotes>,
     /// Whether the user trusted the project to run commands.
@@ -172,6 +174,13 @@ impl ProjectRuntime {
             data_dir.join("http").join(&hash),
             cancel.child_token(),
         );
+        let bookmarks = crate::bookmarks::Bookmarks::load(
+            data_dir
+                .join("projects")
+                .join(format!("{hash}.bookmarks.json")),
+            project.root().to_path_buf(),
+            sink.clone(),
+        );
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let git_remotes =
             crate::git_remote::GitRemotes::new(sink.clone(), git.clone(), cancel.child_token());
@@ -199,6 +208,7 @@ impl ProjectRuntime {
             history,
             packages: crate::packages::Packages::default(),
             http,
+            bookmarks,
             git_remotes,
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),

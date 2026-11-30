@@ -1032,6 +1032,16 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- Bookmarks: model, storage, following every edit path, re-anchoring after
+  external changes, mnemonics and next/previous are done (`crates/project`,
+  `core`, P3R-T09). The session methods `bookmark_*` are not registered as Tauri
+  commands yet and there is no UI (gutter, shortcuts, tool window); both belong
+  to BM-2 (P3R-T19). Known gaps: re-anchoring needs the line's text to be
+  distinctive (a blank line, or text repeated nearby, can be matched to the
+  wrong line, and a blank line is never marked stale); a closed file rewritten by
+  Replace in Files keeps the old remembered text until it is opened; two Ferrule
+  windows on one project would overwrite each other's file. Open: macOS and
+  Windows runs.
 - Git fetch, pull and push: done in `crates/git` and `core` (P3R-T04), on an
   explicit command only, with typed events and cancel. The session methods
   `git_fetch`, `git_pull`, `git_push` and `git_remote_cancel` are not registered

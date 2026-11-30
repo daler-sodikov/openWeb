@@ -270,6 +270,9 @@ fn follow_breakpoints(session: &Session, path: &str, edits: &[lsp::TextEdit]) {
             text: e.new_text.clone(),
         })
         .collect();
+    // A closed file: the edits move its bookmarks too (their remembered text
+    // is refreshed when the file is opened).
+    session.bookmarks_follow_edits(path, &changes, &|_| None);
     if !session.breakpoints_follow_edits(path, &changes) {
         return;
     }
