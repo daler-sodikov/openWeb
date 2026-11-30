@@ -24,6 +24,24 @@ All notable changes to this project are documented here. The format follows
   end of the text and across lines, a closed CRLF file, and the push to a
   running session after Replace in Files.
 
+### Added (M5b-9: the Debug tool window)
+
+- Alt+5 (Cmd+5 on macOS) shows, focuses and hides the Debug window; it also
+  opens at the first stop of a session. Toolbar: Resume, Step Over, Step
+  Into, Step Out, Pause and Stop with the session state.
+- Call Stack (virtualized): frames with file and line, frames in
+  `node_modules` or `node:` dimmed; a click selects the frame, opens its
+  file at that line, moves the execution line and shows its scopes.
+- Variables: the innermost scope opens at once, objects and arrays expand
+  when clicked and are read from Rust one level at a time, 100 children per
+  page with a "Show more (N)" row.
+- Watches: add with Enter, values and errors as text, evaluated by Rust at
+  every stop, remove with the x. Console: evaluate an expression in the
+  selected frame; results and errors as lines.
+- Not done: inline values in the editor, the program's `console.*` output in
+  the console, and "add to watches" from a variable (listed in
+  `docs/ROADMAP.md`).
+
 ### Added (P3R-T11: `.http` language support)
 
 - Highlighting for `.http`/`.rest` files (methods, URLs, header names,
