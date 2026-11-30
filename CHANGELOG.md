@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T01: `.http` file parser)
+
+- New crate `ferrule-http-client`: a pure parser for `.http`/`.rest` files.
+  Requests split on `###` (the rest of the line is the title), request line
+  with optional `HTTP/x`, headers, inline and `< file` / `<@ file` bodies,
+  `#` and `//` comments, `# @name x` request names, other `# @flag` directives,
+  `@name = value` file variables and `{{var}}` substitution (file variables override
+  the environment; dynamic variables come from the caller). Response
+  handlers are skipped with a warning.
+- Environment files: `http-client.env.json` plus `http-client.private.env.json`
+  (the private one wins and is never printed in `Debug` output).
+- Malformed input never panics; every problem is a diagnostic with a line
+  number, and the following requests still parse.
+- Golden fixtures in `fixtures/http/` and an example binary:
+  `cargo run -p ferrule-http-client --example parse -- fixtures/http/basic.http`.
+- Nothing sends requests yet; that is a later task.
+
 ### Fixed (B-T16: a debug session no longer hangs on an unreadable stop)
 
 - When `Debugger.paused` cannot be decoded (as happened with Vitest's negative

@@ -968,7 +968,8 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
-- HTTP client (`.http` files), npm dependency panel, local history, TODO,
+- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
+  sending requests and the editor UI are not started), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes
