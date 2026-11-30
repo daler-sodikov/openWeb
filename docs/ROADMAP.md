@@ -711,6 +711,42 @@ tests skip there; and the debug gate for Vitest < 5 (B-T12) is unchanged.
 
 Follow-ups, not M5: browser (Chrome) debugging, DAP for other languages.
 
+**Open item (found in M5b-10): Playwright tests cannot be debugged.**
+Playwright runs every test in a worker process. Started under Node's
+`--inspect-brk`, the worker inherits the flag and fails with "address already
+in use", and a breakpoint in the test body never hits (Playwright 1.65.1, with
+and without `--workers=1`). Ferrule says so when the debug icon of a
+Playwright test is clicked and starts nothing. Supporting it needs
+auto-attach to child processes (`NodeWorker` / `Target.setAutoAttach`).
+Evidence: ARCHITECTURE.md, 4.10.7.
+
+**Open items from the review of B-T12 (small, none blocks it).**
+
+- Re-check Vitest 3 and 4 for the debug flags now that B-T22 fixed `-t`;
+  until then they are refused (ARCHITECTURE.md, 4.10.7).
+- `project_relative` clones each `Paused` event and canonicalizes every frame
+  on every stop; a per-session cache of `absolute path -> relative` would make
+  stepping cheaper.
+- The debug icon is the emoji 🐞: replace it with the Lucide `bug` icon when
+  the icon system (M6-2) is merged; the button now has an aria-label.
+- What a second click on the debug icon does while a start is still in flight
+  was not checked; it needs a test and a clear error, not a second inspector.
+- The port is picked, released and bound later by the tool; for Vitest the
+  window is wider than for Node. A retry or a log line when the attach fails
+  would make it diagnosable.
+- One command test asserts `args[1] == "run"`; prefer a `contains` check.
+- Jest is covered at command level only; a gated real-Jest test would close it.
+
+**Open item (found in M5b-10, from M5b-7): stops are not mapped through source
+maps.** A paused frame shows the position Node reports, which is the generated
+one. Breakpoints are set through source maps (original to generated), but the
+way back is missing. In a file that a transformer rewrites, such as Vitest's
+`src/math.ts` (the stop on `return a + b;`, line index 1, is reported at line
+index 3), the editor marks the wrong line, and the same holds for a `.js` file
+compiled from TypeScript. `DebugLocation.generated` is there for this. The
+decoder maps both ways (`run-debug`, `sourcemap.rs`); core would need each
+script's `sourceMapURL` from `Debugger.scriptParsed` and a map per script.
+
 **Design:** [ARCHITECTURE.md, 4.10.1 to 4.10.8](ARCHITECTURE.md#410-run-configurations-tests-and-debugging-m5)
 (written for M5b on 2026-11-20, from the m5a code; the maintainer said
 "Start M5b"). Work continues on the `m5a` branch until CI on `main` is
@@ -736,10 +772,10 @@ merged. A slice does not start before the ones it needs are merged.
 
 **Open questions, answered inside the slice that needs them** (not guessed
 here): which Vitest/Jest/Playwright options keep a test in the debugged
-process for the installed versions (M5b-10; Jim reports Vitest 5 has
-`--inspectBrk` and `--no-file-parallelism` with `forks` as the default
-pool, and Jest `--runInBand`, on Node 24.19, but the evidence is not in
-this plan yet, so this stays open until it is); where a log point's
+process for the installed versions (answered in M5b-10, with the evidence
+in ARCHITECTURE.md, 4.10.7: Vitest 5 `--inspectBrk` with
+`--no-file-parallelism`, Jest `--runInBand`, Playwright not supported);
+where a log point's
 output shows (M5b-6); whether `setBlackboxPatterns` for `^node:` keeps
 stepping out of Node's modules (M5b-2); whether the pick-then-release
 port race shows in practice (M5b-1); the Windows path-case rules of
@@ -977,7 +1013,8 @@ the spec and gets its own done-when when it starts.
   `node_modules`, so a project that is not installed shows none); the model is
   rebuilt only from watcher batches, which skip git-ignored files; `catalog:`
   and `overrides` are not resolved; nothing is ever installed or updated.
-- HTTP client (`.http` files), local history, TODO,
+- HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01;
+  sending requests and the editor UI are not started), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes

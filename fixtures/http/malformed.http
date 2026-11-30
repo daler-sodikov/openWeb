@@ -1,0 +1,37 @@
+### Good
+GET https://example.com/ok
+
+### Bad method
+get https://example.com/lower
+Accept: text/plain
+
+### Bad header
+GET https://example.com/h
+not a header line
+
+### Duplicate names
+# @name dup
+GET https://example.com/one
+
+###
+# @name dup
+GET https://example.com/two
+
+### Bad variable
+@oops
+GET https://example.com/after-variable
+
+### Dangling name
+# @name nothing
+
+### Handler
+GET https://example.com/handler
+
+> {%
+  client.test("x", () => {});
+%}
+
+### Missing path
+POST https://example.com/p
+
+<@
