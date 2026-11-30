@@ -20,6 +20,205 @@ All notable changes to this project are documented here. The format follows
   with `GitConflict*` types. Only local git subcommands. The Tauri command
   wiring and the resolver UI are P3R-T15.
 
+### Added (M5b-9: the Debug tool window)
+
+- Alt+5 (Cmd+5 on macOS) shows, focuses and hides the Debug window; it also
+  opens at the first stop of a session. Toolbar: Resume, Step Over, Step
+  Into, Step Out, Pause and Stop with the session state.
+- Call Stack (virtualized): frames with file and line, frames in
+  `node_modules` or `node:` dimmed; a click selects the frame, opens its
+  file at that line, moves the execution line and shows its scopes.
+- Variables: the innermost scope opens at once, objects and arrays expand
+  when clicked and are read from Rust one level at a time, 100 children per
+  page with a "Show more (N)" row.
+- Watches: add with Enter, values and errors as text, evaluated by Rust at
+  every stop, remove with the x. Console: evaluate an expression in the
+  selected frame; results and errors as lines.
+- Not done: inline values in the editor, the program's `console.*` output in
+  the console, and "add to watches" from a variable (listed in
+  `docs/ROADMAP.md`).
+
+### Added (P3R-T11: `.http` language support)
+
+- Highlighting for `.http`/`.rest` files (methods, URLs, header names,
+  `{{variables}}`, `@name = value`, `###` titles, bodies, comments), covered by
+  golden tests in `fixtures/http/`. A line scanner in `ferrule-http-client`
+  follows the parser's rules; the syntax crate gets a grammar-free "lexed" kind.
+- Completion in Rust: file and environment variables after `{{`, dynamic
+  variables (`$timestamp`, ...), methods and common header names.
+- Go to definition from `{{var}}` to its `@var` line or its entry in
+  `http-client.env.json`. Values from the private environment file are never
+  read into the analysis, only names and positions.
+- Diagnostics: undefined and unsupported dynamic variables, plus the parser's
+  own errors and warnings.
+- Playwright test `e2e/ui/http.spec.ts` on `fixtures/http`.
+
+### Fixed (B-T24: stops are mapped back through source maps)
+
+- The execution line and the call stack of a paused debug session showed the
+  generated position: in Vitest's `src/math.ts` the editor marked line 4
+  instead of line 2 (`return a + b;`), and the same for a `.js` file compiled
+  from TypeScript. Each stop is now mapped through the script's source map
+  (inline `data:` URL or a `.map` file next to the script or in the project),
+  for the top frame and every frame of the stack. Frames with no map, a map
+  that is missing or broken, and library frames keep Node's position; a failing
+  map is logged and never ends the session.
+
+### Added (P3R-T08: TODO/FIXME index)
+
+- `ferrule-indexer` finds TODO-like markers in comments only: a file is parsed
+  with its language (embedded languages too: `<script>` and `<style>` in HTML,
+  Vue and Svelte) and only the parts the highlighter classes as comments are
+  searched, so the same words in a string, a template, a regex, an identifier or
+  Markdown text are not found. Files without a marker are not even parsed.
+  Markdown files are skipped, code fences included.
+- Patterns are regular expressions (default `\bTODO\b` and `\bFIXME\b`) with a
+  case setting; a pattern that is not valid is reported and skipped. Results are
+  stored in the index cache (format 2, so an old cache is rebuilt once) and
+  recomputed for every file when the patterns change. File changes update
+  them incrementally and `Index::update_files` says which files' markers
+  changed. The walk keeps its rules: `.gitignore`/`.ignore`, `.git` and
+  `node_modules` are skipped.
+- Settings (`todo` in the user settings file): `patterns`, `caseSensitive`,
+  `scope` (`project`, `openFiles` or `currentFile`).
+- Session API `todo_list`: a page of whole files with their markers, in path
+  order, with totals and `nextOffset`. The project scope reads the index; the
+  open-files and current-file scopes read the documents' unsaved text.
+  `SessionEvent::TodoChanged` (`todo-changed-event`) names the files whose
+  markers changed, or has no paths when everything may have changed (the index
+  became ready, the patterns changed).
+- `Index::build` and `Index::update` now take `&Arc<LanguageRegistry>` (embedded
+  languages need it).
+- Not done: Tauri command registration and the UI (a later task), per-pattern
+  colours, and a marker's author or date.
+
+### Added (P3R-T07: local history)
+
+- New crate `ferrule-local-history`: snapshots of project files that do not
+  depend on Git. Contents are stored once by SHA-256 under
+  `<data dir>/history/<project hash>/objects`; an append-only `index.jsonl`
+  lists the revisions. Blobs are written to a temporary file and renamed, the
+  index line comes after, a half-written last line is dropped when the store
+  opens, and leftovers of a crash are removed; a `kill -9` test checks that the
+  store stays readable.
+- Snapshots are taken on save (the bytes as written, with their line endings),
+  before an external-change reload replaces the buffer, before a refactoring
+  or code action rewrites a file (open or closed), before a Git hunk rollback,
+  before restoring a revision, and on request with a label. A snapshot never
+  waits for the disk: a worker thread writes them in order. Saving a file whose
+  content equals its latest revision adds nothing.
+- Retention (`localHistory` in the user settings, defaults: on, 30 days,
+  256 MiB in total, files over 8 MiB skipped; `0` means no limit): a pass runs
+  when the project opens and every 200 snapshots, on the worker thread, and can
+  be cancelled. Closing the project writes what is queued first.
+- Session API and IPC types: `local_history_list` (file or folder, newest
+  first), `local_history_read`, `local_history_snapshot`, and
+  `local_history_restore`, which puts a revision into the buffer as one undo
+  step (only the differing middle part is replaced) and does not touch the
+  file until it is saved.
+- Not done: Tauri command registration and any UI (a later task), a
+  revision-to-revision diff, deleting single revisions, and use by two Ferrule
+  windows on one project at the same time.
+- New dependency: `sha2` 0.10 (MIT OR Apache-2.0), already in the tree.
+
+### Added (P3R-T13: install, add, remove, update and outdated in core)
+
+- `Session::package_command` runs `install`, `add` (to `dependencies`,
+  `devDependencies`, `optionalDependencies` or `peerDependencies`), `remove`
+  and `update` with the project's package manager, as a run: the output goes
+  to the Run window, `stop_run` ends it with its whole process tree, and the
+  project must be trusted first (install scripts run code). The package is
+  chosen the way each manager does it: npm `--workspace`, pnpm `--filter`,
+  Yarn `workspace`, Bun by running in the package's folder; the root of a pnpm
+  workspace gets `--workspace-root`.
+- `Session::package_outdated` asks the manager which packages are outdated
+  (`outdated --json` for npm, `--format json` for pnpm, `--json` for Yarn 1,
+  the table of Bun) and returns typed `OutdatedPackage` values. It reads the
+  registry, so it runs only when called, never in the background; the project
+  must be trusted; `cancel_package_outdated` ends it, and it gives up after
+  two minutes. The managers' exit code 1 with a list is not a failure; an
+  error with no list is one, whatever the exit code.
+- Errors: a missing manager says which program and where it looked, an
+  unreachable registry says so (`outdated` error and `RunFinished.failure`),
+  and a failed install reports its exit code in `RunFinished.failure`.
+- Package names that start with `-` or contain a space are refused, so a name
+  cannot become an option.
+- `SessionConfig.tool_path` sets where managers are looked for (default: the
+  process's `PATH`).
+- `ferrule_project::{plan, parse_outdated}` (pure planning and parsing) with
+  unit tests; core integration tests with a fake manager script for each
+  operation, cancel and failure, and one test with the real Bun against a
+  local package (offline).
+- A package run cannot be run again from its tab (`rerun` says so).
+- Not done: Tauri commands and UI (the new types are not in the generated
+  bindings yet), Yarn 2+ `outdated`, installs from a lock file only
+  (`--frozen-lockfile`/`ci`).
+
+### Added (P3R-T02: package manager and dependency model)
+
+- `ferrule_project::PackageModel`: the package manager, the workspace packages
+  and, for each package, its name, version, scripts and dependencies
+  (`dependencies`, `devDependencies`, `peerDependencies`,
+  `optionalDependencies`) with the declared range and the installed version.
+  Everything is read from files; nothing is installed and nothing uses the
+  network.
+- Detection: the `packageManager` field of the root `package.json` first
+  (`pnpm@9.1.0`, a manager Ferrule does not know falls through), then the
+  lock file: `bun.lock`/`bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`,
+  `package-lock.json`/`npm-shrinkwrap.json`, in that order when several exist.
+  This changes the order of the older workspace detection (lock file first),
+  which now agrees with Corepack.
+- Workspaces: `workspaces` in `package.json` (array or Yarn's `packages`
+  form), `pnpm-workspace.yaml`, or both, with `!` exclusions.
+- Installed versions are read from `node_modules/<name>/package.json`, nearest
+  folder first up to the project root, like Node resolves them; a workspace
+  package that is not linked there shows its own version.
+- `PackageModel::refresh` takes the changed paths: a `package.json` of a known
+  package re-reads only that package; a new or removed one, the root
+  `package.json` or `pnpm-workspace.yaml` re-discovers the packages; a lock file
+  re-reads the manager and the installed versions. It reports which folders
+  changed.
+- Session API `package_model` (typed IPC types) and
+  `SessionEvent::PackagesChanged` (`packages-changed-event`). The model is built
+  on the first call and refreshed from the file watcher afterwards.
+- `fixtures/monorepo`: a root and two packages (`@mono/core`, `@mono/app` with
+  a `workspace:*` dependency), a stray `package.json` outside the workspaces
+  and a minimal `bun.lock`. The tests add the other lock files, a
+  `pnpm-workspace.yaml` and `node_modules` in a temporary copy.
+- Not done: Tauri command registration and any UI (so the types do not appear
+  in the generated TypeScript bindings yet), running installs, and
+  `catalog:`/`overrides` resolution.
+
+### Added (P3R-T10: sending `.http` requests)
+
+- `ferrule_http_client::execute` sends one resolved request: redirects are
+  followed by us (limit configurable, `0` follows none; the chain is recorded;
+  `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a
+  redirect leaves the server; 301/302 of a POST and 303 become a GET), one
+  deadline covers connect, headers and body, and a `CancellationToken` stops it
+  at once, also in the middle of the body. TLS is rustls with the operating
+  system's trusted roots.
+- Responses: status, headers, size, timings (headers, body, total), the
+  redirect chain, and the body detected as JSON, text or binary. A body over
+  1 MiB streams to a file in the project's data folder (hard limit 1 GiB);
+  a transfer that fails or is cancelled leaves no file.
+- Session API and typed events: `http_environments`, `http_run` (explicit
+  only; refuses unknown environments, undefined variables and syntax errors
+  before anything is sent), `http_cancel`, `http_discard`, and
+  `SessionEvent::HttpFinished` (`http-finished-event`). Environment values
+  never reach the frontend (names only). Closing the project cancels requests
+  and deletes the body files.
+- Secrets: values of the private environment file are not logged and appear in
+  no error or `Debug` output (query strings are dropped from logs, errors and
+  redirect chains); tests capture all log levels to check it.
+- Dependencies: `reqwest` 0.13 (already present for Tauri, now with rustls),
+  `rustls` with the `ring` provider (not `aws-lc-rs`: its OpenSSL license is not
+  allowed), `rcgen` and `tokio-rustls` for tests only. See
+  `THIRD_PARTY_LICENSES.md`.
+- Not done: Tauri command registration and the UI (`src-tauri`), `{{$uuid}}`
+  and other dynamic variables (only `{{$timestamp}}`), proxies configured in
+  settings, cookies.
+
 ### Added (P3R-T01: `.http` file parser)
 
 - New crate `ferrule-http-client`: a pure parser for `.http`/`.rest` files.

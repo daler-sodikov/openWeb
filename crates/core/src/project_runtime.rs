@@ -55,6 +55,14 @@ pub(crate) struct ProjectRuntime {
     pub runs: Arc<crate::runs::Runs>,
     /// Debug sessions (each one is also a run).
     pub debug: Arc<crate::debug::Debugs>,
+    /// The user settings file (the TODO patterns are read from it).
+    pub settings_file: PathBuf,
+    /// Snapshots of the project's files (local history).
+    pub history: Arc<crate::history::LocalHistory>,
+    /// The package model (`package.json` files, lock files).
+    pub packages: crate::packages::Packages,
+    /// HTTP requests of `.http` files in flight.
+    pub http: Arc<crate::http::Http>,
     /// Whether the user trusted the project to run commands.
     trusted: AtomicBool,
     /// The background index build (awaited when the project closes).
@@ -141,6 +149,27 @@ impl ProjectRuntime {
             sink.clone(),
         );
         let debug = crate::debug::Debugs::new(sink.clone(), debug_connector, breakpoints);
+        let cancel = CancellationToken::new();
+        let history_settings = ferrule_settings::load_user_settings(&settings_file)
+            .map(|s| s.local_history)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "settings unreadable; local history uses its defaults");
+                ferrule_settings::LocalHistorySettings::default()
+            });
+        let history = Arc::new(crate::history::LocalHistory::open(
+            data_dir.join("history").join(&hash),
+            &history_settings,
+            // Not a child of `cancel`: closing the project cancels that
+            // first, and snapshots still queued must be written, not dropped.
+            // The worker's own shutdown cancels this one if it takes too long.
+            CancellationToken::new(),
+        ));
+        let todo_settings_file = settings_file.clone();
+        let http = crate::http::Http::new(
+            sink.clone(),
+            data_dir.join("http").join(&hash),
+            cancel.child_token(),
+        );
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let lsp = Arc::new(LanguageService::new(
             ferrule_lang_js::typescript_server(),
@@ -154,7 +183,7 @@ impl ProjectRuntime {
             lsp,
             index: RwLock::new(None),
             watcher: Mutex::new(None),
-            cancel: CancellationToken::new(),
+            cancel,
             cache_file: data_dir.join("index").join(format!("{hash}.json")),
             project_file,
             recent: Mutex::new(stored.recent),
@@ -162,6 +191,10 @@ impl ProjectRuntime {
             git,
             runs,
             debug,
+            settings_file: todo_settings_file,
+            history,
+            packages: crate::packages::Packages::default(),
+            http,
             trusted: AtomicBool::new(stored.trusted),
             index_task: Mutex::new(None),
             git_start: Mutex::new(None),
@@ -180,6 +213,16 @@ impl ProjectRuntime {
         // Debug sessions first: their `Ended` events go out while the
         // runtime is alive, and their tasks are gone before the runs close.
         self.debug.shut_down().await;
+        let history = self.history.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || history.shut_down()).await,
+            Ok(true)
+        ) {
+            still_running.push("local history".to_owned());
+        }
+        if !self.http.shut_down().await {
+            still_running.push("HTTP requests".to_owned());
+        }
         let me = self.clone();
         match tokio::task::spawn_blocking(move || me.terminals.close_all_and_wait(CLOSE_WAIT)).await
         {
@@ -305,7 +348,7 @@ impl ProjectRuntime {
         }
     }
 
-    fn save_cache(&self, index: &Index) {
+    pub(crate) fn save_cache(&self, index: &Index) {
         if let Err(err) = index.save_cache(&self.cache_file) {
             tracing::warn!(%err, "saving the index cache failed");
         }
@@ -323,7 +366,9 @@ pub(crate) fn index_project(
     let cached = Index::load_cache(&runtime.cache_file, &root);
     let cancel = runtime.cancel.clone();
     let started = std::time::Instant::now();
-    let Some((index, stats)) = Index::build(&root, registry, cached, &|| cancel.is_cancelled())
+    let matcher = crate::todo::matcher_from_settings(&runtime.settings_file).0;
+    let Some((index, stats)) =
+        Index::build_with(&root, registry, matcher, cached, &|| cancel.is_cancelled())
     else {
         return;
     };
@@ -369,13 +414,17 @@ pub(crate) fn index_project(
     *slot = Some(index);
     drop(slot);
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    // The project-wide TODO list is complete now.
+    sink.emit(SessionEvent::TodoChanged(ferrule_ipc::TodoChanged {
+        paths: Vec::new(),
+    }));
 }
 
 /// Updates the index and the watched directories for a batch of changed
 /// paths, then tells the frontend.
 fn on_fs_change(
     runtime: &ProjectRuntime,
-    registry: &LanguageRegistry,
+    registry: &Arc<LanguageRegistry>,
     sink: &dyn EventSink,
     paths: Vec<PathBuf>,
 ) {
@@ -389,6 +438,8 @@ fn on_fs_change(
         })
         .collect();
     let mut changes = Vec::new();
+    let todo_paths: Vec<String>;
+    let package_paths: Vec<PathBuf>;
     {
         // Lock order: index, then watcher (the only place holding both).
         let Ok(mut guard) = runtime.index.write() else {
@@ -404,7 +455,10 @@ fn on_fs_change(
         if relevant.is_empty() {
             return;
         }
-        let new_dirs = index.update(registry, &relevant);
+        package_paths = relevant.clone();
+        let report = index.update_files(registry, &relevant);
+        let new_dirs = report.new_dirs;
+        todo_paths = report.todo_paths;
         if let Ok(mut slot) = runtime.watcher.lock()
             && let Some(watcher) = slot.as_mut()
         {
@@ -436,5 +490,18 @@ fn on_fs_change(
     }
     sink.emit(SessionEvent::FsChanged(FsChangeBatch { changes }));
     sink.emit(SessionEvent::IndexStatus(runtime.index_state()));
+    if !todo_paths.is_empty() {
+        sink.emit(SessionEvent::TodoChanged(ferrule_ipc::TodoChanged {
+            paths: todo_paths,
+        }));
+    }
+    if let Some(report) = runtime.packages.refresh(project, &package_paths) {
+        sink.emit(SessionEvent::PackagesChanged(
+            ferrule_ipc::PackagesChanged {
+                packages: report.packages,
+                manager_changed: report.manager_changed,
+            },
+        ));
+    }
     runtime.git.request_refresh();
 }

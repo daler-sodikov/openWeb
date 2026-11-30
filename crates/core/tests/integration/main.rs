@@ -7,9 +7,16 @@
 mod cleanup;
 mod debug;
 mod git;
+mod http_lang;
+
+mod history;
+mod http;
 mod lsp_fake;
 mod m2;
 mod m2b;
+mod package_commands;
+mod packages;
 mod runs;
 mod session;
 mod terminal;
+mod todo;

@@ -1,6 +1,6 @@
 [package]
 name = "ferrule-http-client"
-description = "Parser for .http / .rest files, variables and environment files (pure logic: no network, no file IO)."
+description = "Parser for .http / .rest files, variables and environment files, and the executor that sends a resolved request (only when asked to)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,25 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+ferrule-syntax.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+tokio-util.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+tracing-subscriber.workspace = true
+ferrule-buffer.workspace = true
 
 [lints]
 workspace = true

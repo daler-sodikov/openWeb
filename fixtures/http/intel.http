@@ -1,0 +1,22 @@
+# Variables, completion and navigation fixture.
+@base = https://api.example.com
+@path = /{{version}}/items
+
+### Items
+# @name items
+GET {{base}}{{path}}
+Accept: application/json
+Authorization: Bearer {{token}}
+
+### Missing
+GET {{base}}/{{missing}}
+X-Time: {{$timestamp}}
+X-Other: {{$nope}}
+
+### Typed body
+POST {{base}}/items
+Content-Type: application/json
+
+{"id": "{{host}}", "when": "{{$timestamp}}"}
+
+< ./payload.txt

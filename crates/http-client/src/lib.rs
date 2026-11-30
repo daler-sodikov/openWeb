@@ -1,8 +1,8 @@
 //! Parser for `.http` and `.rest` files (`docs/ROADMAP.md`, P3R, HTTP-1).
 //!
-//! Pure logic: the caller hands over text (the `.http` file, the two
-//! environment files) and gets a model back. Nothing here opens a file or a
-//! socket; sending requests is a later task (HTTP-2) and lives in `core`.
+//! Parsing is pure logic: the caller hands over text (the `.http` file, the two
+//! environment files) and gets a model back. Only [`execute`] opens a socket
+//! (and reads `< file` bodies), and only when the caller calls it.
 //!
 //! # The syntax
 //!
@@ -52,6 +52,10 @@
 
 mod dump;
 mod env;
+mod lang;
+mod lex;
+
+mod exec;
 mod model;
 mod parse;
 mod vars;
@@ -61,6 +65,13 @@ pub use env::{
     ENV_FILE, EnvError, EnvFile, Environment, Environments, PRIVATE_ENV_FILE, SHARED_ENVIRONMENT,
     is_private_env_file, parse_env_file,
 };
+pub use lang::{
+    CompletionEntry, CompletionKind, Completions, DYNAMIC_VARIABLES, Definition, EnvFileKind,
+    EnvKey, EnvText, LangContext, LangDiagnostic, complete, definition, diagnose, env_keys,
+};
+pub use lex::language;
+
+pub use exec::{BodyKind, ExecError, ExecOptions, Hop, Response, ResponseBody, Timings, execute};
 pub use model::{BodyPart, Diagnostic, Directive, Header, HttpFile, Request, Severity, Variable};
 pub use parse::parse;
 pub use vars::{
