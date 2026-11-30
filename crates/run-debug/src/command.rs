@@ -195,10 +195,10 @@ pub fn command_line(
     })
 }
 
-/// `<pm> <args>`; on Windows a `.cmd`/`.bat` shim (npm, pnpm and yarn
+/// `<pm> <args>` as a program and its arguments; on Windows a `.cmd`/`.bat` shim (npm, pnpm and yarn
 /// usually are) runs through `cmd.exe`, which interprets some characters,
 /// so arguments containing them are refused rather than mangled.
-fn package_manager_command(
+pub fn package_manager_command(
     manager: PackageManager,
     args: Vec<String>,
     tools: &Tools<'_>,
