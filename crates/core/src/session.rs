@@ -1127,7 +1127,7 @@ impl Session {
         // Set as soon as the edit moved breakpoints, so that the debugger is
         // given the file even when the write below fails: the document and
         // the stored breakpoints have changed either way.
-        let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let moved = Arc::new(AtomicBool::new(false));
         let moved_in = moved.clone();
         let result = blocking(move || {
             let mut guard = handle.lock()?;
@@ -1154,7 +1154,7 @@ impl Session {
                     &outcome.byte_edits,
                     &outcome.lsp_changes,
                 );
-                moved_in.store(followed, std::sync::atomic::Ordering::Release);
+                moved_in.store(followed, Ordering::Release);
                 updates.push(edits.iter().map(edit_to_ipc).collect());
             }
             match state.editorconfig.end_of_line {
@@ -1188,7 +1188,7 @@ impl Session {
         })
         .await;
         // On every path, a failed save included.
-        if moved.load(std::sync::atomic::Ordering::Acquire) {
+        if moved.load(Ordering::Acquire) {
             self.push_breakpoints(&moved_file).await;
         }
         if result.is_ok()

@@ -405,6 +405,79 @@ async fn a_failed_attach_ends_the_session_with_the_reason() {
     assert!(report.still_running.is_empty(), "{report:?}");
 }
 
+/// The real CDP connector pointed at a scripted inspector instead of the
+/// port the session picked.
+struct Scripted(u16);
+
+impl ferrule_core::DebugConnector for Scripted {
+    fn connect(
+        &self,
+        _port: u16,
+        root: std::path::PathBuf,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> ferrule_core::BoxFuture<'_, Result<ferrule_core::Connection, DebugError>> {
+        Box::pin(async move {
+            ferrule_core::CdpConnector
+                .connect(self.0, root, cancel)
+                .await
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_paused_event_that_cannot_be_decoded_ends_the_session_with_the_reason() {
+    use ferrule_cdp_client::testing::{FakeCdpServer, Reply};
+    let server = FakeCdpServer::start(|request| {
+        let answer = if request["method"] == "Debugger.enable" {
+            serde_json::json!({ "debuggerId": "fake" })
+        } else {
+            serde_json::json!({})
+        };
+        let mut replies = vec![Reply::Result(answer)];
+        if request["method"] == "Runtime.runIfWaitingForDebugger" {
+            replies.push(Reply::Event {
+                method: "Debugger.paused".into(),
+                params: serde_json::json!({ "reason": 5 }),
+            });
+        }
+        replies
+    })
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (s, events) = open_with(
+        dir.path(),
+        Arc::new(FakeRunBackend),
+        Some(Arc::new(Scripted(server.port()))),
+        "console.log('hi');\n",
+    )
+    .await;
+    s.trust_project().await.unwrap();
+    let session = started(&s, config(&[], &[])).await;
+    wait_until(&events, session, "the session to end", |k| {
+        k.iter().any(|k| k.starts_with("ended"))
+    })
+    .await;
+    let ended = events.debug(session).last().cloned().unwrap();
+    let DebugEventKind::Ended {
+        stopped, message, ..
+    } = ended.event
+    else {
+        panic!("expected Ended, got {ended:?}");
+    };
+    assert!(!stopped);
+    let message = message.expect("a decode failure must say why");
+    assert!(message.contains("Debugger.paused"), "{message}");
+    assert!(
+        !events
+            .kinds(session)
+            .iter()
+            .any(|k| k.starts_with("paused"))
+    );
+    let report = s.close_project().await.unwrap();
+    assert!(report.still_running.is_empty(), "{report:?}");
+}
+
 async fn wait_run_finished(events: &Events, run: u32) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !events.run_finished(run) {
