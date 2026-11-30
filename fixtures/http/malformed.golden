@@ -1,0 +1,20 @@
+request 1 [lines 1-2]
+  title: Good
+  request: GET https://example.com/ok [line 2]
+request 2 [lines 12-14]
+  name: dup
+  title: Duplicate names
+  request: GET https://example.com/one [line 14]
+request 3 [lines 20-22]
+  title: Bad variable
+  request: GET https://example.com/after-variable [line 22]
+request 4 [lines 27-32]
+  title: Handler
+  request: GET https://example.com/handler [line 28]
+diagnostic error line 5: unknown method 'get' (a method is upper case, like GET)
+diagnostic error line 10: invalid header 'not a header line': expected 'Name: value'
+diagnostic error line 17: the request name 'dup' is already used on line 13
+diagnostic error line 21: a variable is written '@name = value', found '@oops'
+diagnostic error line 25: @name 'nothing' is not followed by a request
+diagnostic warning line 30: response handlers ('> ...' and '>> ...') are not supported and are ignored
+diagnostic error line 37: a file reference needs a path: '< ./file'
