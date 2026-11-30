@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use ferrule_core::{EventSink, Session, SessionConfig, SessionEvent};
 use ferrule_ipc::{
     DependencyKind, IpcErrorKind, PackageManager, PackageManagerSource, PackageModel,
-    PackagesChanged, WorkspaceKind,
+    PackagesChanged, SearchTab, WorkspaceKind,
 };
 
 #[derive(Default)]
@@ -62,7 +62,27 @@ async fn open(dir: &Path) -> (Arc<Session>, Arc<Events>) {
         .open_project(root.to_string_lossy().into_owned())
         .await
         .unwrap();
+    wait_for_index(&session).await;
     (session, events)
+}
+
+/// Waits until the index is built. The file watcher starts at that moment
+/// (under the index lock, before the index becomes visible), and
+/// `open_project` returns before it: a file changed earlier is never
+/// reported, so the model would stay as it was first read.
+pub(crate) async fn wait_for_index(session: &Session) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found = session
+            .search_everywhere(String::new(), SearchTab::Files)
+            .await
+            .unwrap();
+        if !found.indexing {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the index never became ready");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 /// Waits until `check` accepts the model.

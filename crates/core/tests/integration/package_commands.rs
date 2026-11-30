@@ -570,6 +570,9 @@ async fn real_bun_adds_and_removes_a_local_package() {
         .open_project(root.to_string_lossy().into_owned())
         .await
         .unwrap();
+    // Bun rewrites package.json and bun.lock within moments of starting; the
+    // file watcher that reports them only runs once the index is ready.
+    super::packages::wait_for_index(&session).await;
     session.trust_project().await.unwrap();
 
     let run = started(
