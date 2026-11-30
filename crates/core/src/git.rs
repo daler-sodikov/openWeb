@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use ferrule_git::{
-    Change, DiffRow, FailureKind, Git, GitError, HunkKind, LineKind, Repo, RepoStatus, StatusKind,
+    Change, ConflictFile, ConflictKind, ConflictPart, DiffRow, FailureKind, Git, GitError,
+    HunkKind, LineKind, ManualReason, Repo, RepoStatus, Resolution, StatusKind,
 };
 use ferrule_ipc::{self as ipc, DocId, IpcError, IpcErrorKind};
 
@@ -84,6 +85,52 @@ fn git_error(err: GitError) -> IpcError {
             };
             IpcError::new(IpcErrorKind::Conflict, text)
         }
+    }
+}
+
+fn conflict_to_ipc(path: String, file: ConflictFile) -> ipc::GitConflictFile {
+    let text = |b: Option<Vec<u8>>| b.and_then(|b| String::from_utf8(b).ok());
+    ipc::GitConflictFile {
+        path,
+        kind: match file.kind {
+            ConflictKind::Text => ipc::GitConflictKind::Text,
+            ConflictKind::AddAdd => ipc::GitConflictKind::AddAdd,
+            ConflictKind::DeleteModify => ipc::GitConflictKind::DeleteModify,
+            ConflictKind::BothDeleted => ipc::GitConflictKind::BothDeleted,
+            ConflictKind::Binary => ipc::GitConflictKind::Binary,
+        },
+        manual: file.manual.map(|m| match m {
+            ManualReason::AddAdd => ipc::GitConflictManual::AddAdd,
+            ManualReason::DeleteModify => ipc::GitConflictManual::DeleteModify,
+            ManualReason::BothDeleted => ipc::GitConflictManual::BothDeleted,
+            ManualReason::Binary => ipc::GitConflictManual::Binary,
+            ManualReason::MalformedMarkers => ipc::GitConflictManual::MalformedMarkers,
+        }),
+        base: text(file.stages.base),
+        ours: text(file.stages.ours),
+        theirs: text(file.stages.theirs),
+        parts: file
+            .parts
+            .into_iter()
+            .map(|p| match p {
+                ConflictPart::Text(t) => ipc::GitConflictPart {
+                    text: Some(t),
+                    hunk: None,
+                },
+                ConflictPart::Hunk(h) => ipc::GitConflictPart {
+                    text: None,
+                    hunk: Some(ipc::GitConflictHunk {
+                        ours: h.ours,
+                        theirs: h.theirs,
+                        base: h.base,
+                        ours_label: h.ours_label,
+                        theirs_label: h.theirs_label,
+                        start_line: h.start_line,
+                        end_line: h.end_line,
+                    }),
+                },
+            })
+            .collect(),
     }
 }
 
@@ -808,6 +855,64 @@ impl Session {
             repo.commit(&message, amend)
         })
         .await
+    }
+
+    /// Project files in a merge conflict, sorted.
+    pub async fn git_conflicts(&self) -> Result<Vec<String>, IpcError> {
+        let git = self.git()?;
+        blocking(move || {
+            let (repo, prefix) = git.repo()?;
+            let paths = repo.conflicted_paths().map_err(git_error)?;
+            Ok(paths
+                .iter()
+                .filter_map(|p| to_project(&prefix, p))
+                .collect())
+        })
+        .await
+    }
+
+    /// One conflicted file: its three sides and hunks. Add/add,
+    /// delete/modify, binary and malformed files come with `manual` set.
+    pub async fn git_conflict(&self, path: String) -> Result<ipc::GitConflictFile, IpcError> {
+        let repo_path = self.repo_paths(vec![path.clone()])?.remove(0);
+        let git = self.git()?;
+        blocking(move || {
+            let (repo, _) = git.repo()?;
+            let file = repo.conflict(&repo_path).map_err(git_error)?;
+            Ok(conflict_to_ipc(path, file))
+        })
+        .await
+    }
+
+    /// Writes the file with one resolution per hunk. It stays conflicted
+    /// (not staged) until `git_stage`: staging is the user's explicit act.
+    pub async fn git_resolve_conflict(
+        &self,
+        path: String,
+        resolutions: Vec<ipc::GitConflictResolution>,
+    ) -> Result<(), IpcError> {
+        let repo_path = self.repo_paths(vec![path])?.remove(0);
+        let resolutions = resolutions
+            .into_iter()
+            .map(|r| {
+                Ok(match r.choice {
+                    ipc::GitResolveChoice::Ours => Resolution::Ours,
+                    ipc::GitResolveChoice::Theirs => Resolution::Theirs,
+                    ipc::GitResolveChoice::OursThenTheirs => Resolution::OursThenTheirs,
+                    ipc::GitResolveChoice::TheirsThenOurs => Resolution::TheirsThenOurs,
+                    ipc::GitResolveChoice::Edited => {
+                        Resolution::Edited(r.text.ok_or_else(|| {
+                            IpcError::new(
+                                IpcErrorKind::InvalidArgument,
+                                "An edited resolution needs its text.",
+                            )
+                        })?)
+                    }
+                })
+            })
+            .collect::<Result<Vec<_>, IpcError>>()?;
+        self.git_write(move |repo| repo.write_resolution(&repo_path, &resolutions))
+            .await
     }
 
     /// The last commit's message (for Amend), if there is a commit.
