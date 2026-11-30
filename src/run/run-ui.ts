@@ -10,6 +10,7 @@ import {
   type PackageManager,
   type RunConfig,
   type RunFinished,
+  type StartDebug,
   type StartRun,
   type TerminalFrame,
   type TerminalSize,
@@ -167,16 +168,33 @@ export class RunUi {
 
   private debug(config: RunConfig): void {
     void this.launch(
-      async (size) => {
-        const result = await commands.startDebug(config, size);
-        if (result.status === "error") return result;
-        if (result.data.type === "needsTrust") return { status: "ok", data: result.data };
-        this.debugSessions.set(result.data.run.id, result.data.session);
-        this.host.debugStarted(result.data.session);
-        return { status: "ok", data: { type: "started", run: result.data.run } };
-      },
+      this.debugCall((size) => commands.startDebug(config, size)),
       { tests: false },
     );
+  }
+
+  /** Debugs the test block at zero-based `line` of a pane (the gutter's debug icon). */
+  debugAt(pane: EditorPane, line: number | null): void {
+    const docId = pane.doc.docId;
+    void this.launch(
+      this.debugCall((size) => commands.debugAt(docId, line, size)),
+      { tests: true },
+    );
+  }
+
+  /**
+   * A start-debug command as a run launch: the run belongs to its session
+   * (so Stop ends the session) and the host hears about the session.
+   */
+  private debugCall(start: (size: TerminalSize) => Promise<IpcResult<StartDebug>>): Launch {
+    return async (size) => {
+      const result = await start(size);
+      if (result.status === "error") return result;
+      if (result.data.type === "needsTrust") return { status: "ok", data: result.data };
+      this.debugSessions.set(result.data.run.id, result.data.session);
+      this.host.debugStarted(result.data.session);
+      return { status: "ok", data: { type: "started", run: result.data.run } };
+    };
   }
 
   /** Runs a run action. */

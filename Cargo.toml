@@ -33,6 +33,7 @@ ferrule-dap-client = { path = "crates/dap-client" }
 ferrule-cdp-client = { path = "crates/cdp-client" }
 ferrule-git = { path = "crates/git" }
 ferrule-local-history = { path = "crates/local-history" }
+ferrule-http-client = { path = "crates/http-client" }
 # Without default features: only the app enables the native backend
 # (its "native" feature), so every other crate builds without it.
 ferrule-terminal = { path = "crates/terminal", default-features = false }
