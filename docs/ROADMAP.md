@@ -909,6 +909,14 @@ slices 8 and 9 only need the fake backend from slice 5.
    variables expand lazily; a watch can be added and updates on the next
    stop; the console evaluates and shows results; library frames are
    dimmed; inline values are either done or listed here as not done.
+   _Status (M5b-9):_ call stack, variables (lazy, 100 at a time), watches,
+   console and the toolbar are done. **Not done: inline values** (the value
+   of a variable shown after its line in the editor while paused). They need
+   the variable names of a line from Rust and a decoration in the editor;
+   until then values are read in the Variables pane, in watches or by
+   evaluating in the console. Also not done: console output of the program
+   (`console.*` through the inspector, the `Console` event of the design) and
+   "add to watches" from a variable row.
 10. **M5b-10 Debug a single test from the gutter.** _Needs:_ 5, 8.
     _Files:_ `crates/run-debug/src/command.rs` (debug flags per framework),
     `crates/core/src/runs.rs`, `crates/core/src/debug.rs`, `src/` (a debug
