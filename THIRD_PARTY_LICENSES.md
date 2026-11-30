@@ -56,11 +56,12 @@ None. No third-party source code is copied into this repository.
 
 ## JavaScript: runtime dependencies (bundled into the app)
 
-| Package                                                                                                                                                                             | License           |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `@tauri-apps/api`                                                                                                                                                                   | Apache-2.0 OR MIT |
-| `@tauri-apps/plugin-dialog`                                                                                                                                                         | Apache-2.0 OR MIT |
-| `@codemirror/view`, `@codemirror/state`, `@codemirror/collab`, `@codemirror/commands`, `@codemirror/language` (folding UI), `@codemirror/autocomplete` (auto-closing brackets only) | MIT               |
+| Package                                                                                                                                                                             | License                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `@tauri-apps/api`                                                                                                                                                                   | Apache-2.0 OR MIT                  |
+| `@tauri-apps/plugin-dialog`                                                                                                                                                         | Apache-2.0 OR MIT                  |
+| `@codemirror/view`, `@codemirror/state`, `@codemirror/collab`, `@codemirror/commands`, `@codemirror/language` (folding UI), `@codemirror/autocomplete` (auto-closing brackets only) | MIT                                |
+| `lucide-static` (1.77.0)                                                                                                                                                            | ISC (some icons MIT, from Feather) | UI icons, imported as raw SVG so only the allowlisted ones are bundled; license texts below |
 
 ## JavaScript: development tools (not distributed)
 
@@ -183,6 +184,94 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Icons
+
+The allowlist of every icon in the product is `src/ui/icons.allowlist.json`;
+`src/ui/icons/icons.test.ts` fails on an icon that is not on it, on an
+allowlisted file without its license header, and on a missing entry here.
+
+**UI icons: `lucide-static` 1.77.0** (https://github.com/lucide-icons/lucide).
+Used unmodified as inline SVG (imported with `?raw` from
+`node_modules/lucide-static/icons/`; the used names are the `lucide.icons` list
+of the allowlist). Copyright (c) 2026 Lucide Icons and Contributors, ISC
+License; icons derived from Feather are MIT, Copyright (c) 2013-present Cole
+Bemis. The package's license file, in full:
+
+```text
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+**File-type icons: original artwork.** The files in `src/ui/ferrule/` were
+drawn for this project and are licensed with the project under Apache-2.0
+(each file carries a copyright and license header). They are badges and simple
+shapes in our own palette (`src/ui/icons/icons.css`).
+
+**Icons from JetBrains' open-source repositories: none copied.** The design
+spec allows file-type icons from `JetBrains/intellij-community`
+(`platform/icons/src/expui`). Following its license procedure, at commit
+`aac269f41b10472bda9c45d90d87ea9e3bdb87a7` (2026-11-21):
+
+- The SVG files in `platform/icons/src/expui/fileTypes/` carry the header
+  `Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source
+code is governed by the Apache 2.0 license.`
+- The repository's root `LICENSE.txt` at that commit is no longer the Apache
+  License text but "JetBrains Open-Source Build Terms, Version 1.3" (effective
+  June 15, 2026), which governs the open-source _builds_ of IntelliJ IDEA and
+  PyCharm and refers to Apache-2.0 for the source. `NOTICE.txt` names IntelliJ
+  IDEA and JetBrains s.r.o.; there is no license file in `platform/icons/`,
+  and the directory's `icon-robots.txt` is build metadata, not a license.
+- The set has no icons for JSX, TSX, SCSS, LESS, Svelte, lock or dotenv files,
+  so own artwork is needed for those anyway.
+
+Because the repository-level terms changed and are not an icon license, the
+legal answer for these paths is not clear enough to copy anything, so no
+JetBrains icon is in this repository. Nothing prevents adding some later: the
+allowlist format already has a `thirdParty` section (upstream, pinned commit,
+path, license, modified flag) and the test checks each entry's header and its
+record in this file, once the maintainer confirms the license.
 
 ## Artwork
 
