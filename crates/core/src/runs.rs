@@ -774,6 +774,32 @@ impl Session {
         line: Option<u32>,
         size: ipc::TerminalSize,
     ) -> Result<ipc::StartRun, IpcError> {
+        let config = self.config_at(doc_id, line)?;
+        self.start_run(config_to_ipc(config), size).await
+    }
+
+    /// Like [`Session::run_at`], under the debugger: the test block at
+    /// `line` (or the file) is debugged, with breakpoints in the test and in
+    /// the code under test. A framework or version that cannot keep its
+    /// tests in the debugged process is refused before anything starts.
+    ///
+    /// # Errors
+    /// A document that is not open, a run that cannot be debugged, or one
+    /// that cannot start.
+    pub async fn debug_at(
+        &self,
+        doc_id: DocId,
+        line: Option<u32>,
+        size: ipc::TerminalSize,
+    ) -> Result<ipc::StartDebug, IpcError> {
+        let config = self.config_at(doc_id, line)?;
+        self.start_debug(config_to_ipc(config), size).await
+    }
+
+    /// What running (or debugging) `line` of a document means: the innermost
+    /// test block containing it, the test file, or (not a test file) the
+    /// file with Node.
+    fn config_at(&self, doc_id: DocId, line: Option<u32>) -> Result<RunConfig, IpcError> {
         let (text, _, rel) = self.doc_text(doc_id)?;
         let root = self.runtime()?.project.root().to_path_buf();
         let path = root.join(&rel);
@@ -829,7 +855,7 @@ impl Session {
                 package_manager: None,
             },
         };
-        self.start_run(config_to_ipc(config), size).await
+        Ok(config)
     }
 
     /// The test blocks of a document with their last statuses (running
@@ -922,15 +948,14 @@ fn start(
         which: &ferrule_lsp_client::find_on_path,
         os: rd::Os::current(),
     };
-    let mut command = rd::command_line(&config, root, report.as_deref(), &tools)
-        .map_err(|err| IpcError::new(IpcErrorKind::InvalidArgument, err.to_string()))?;
-    if let Some(port) = inspect_port {
-        // Always an explicit loopback address, never the bare flag (which
-        // listens on the fixed port 9229).
-        command
-            .args
-            .insert(0, format!("--inspect-brk=127.0.0.1:{port}"));
+    // A debug run gets the inspector (Node's own flag, or the framework's for
+    // tests that run in a worker) on an explicit loopback port; a run that
+    // cannot be debugged is refused here, before anything has started.
+    let command = match inspect_port {
+        Some(port) => rd::debug_command_line(&config, root, report.as_deref(), &tools, port),
+        None => rd::command_line(&config, root, report.as_deref(), &tools),
     }
+    .map_err(|err| IpcError::new(IpcErrorKind::InvalidArgument, err.to_string()))?;
     let shown = command.display();
     if !trusted {
         return Ok(ipc::StartRun::NeedsTrust {

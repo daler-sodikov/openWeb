@@ -1084,6 +1084,10 @@ export class Workbench implements PaneHost, DocHost {
     this.runs.runAt(pane, line);
   }
 
+  debugTest(pane: EditorPane, line: number): void {
+    this.runs.debugAt(pane, line);
+  }
+
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void {
     this.git.showHunk(pane, hunk, event);
   }
