@@ -18,6 +18,8 @@ use crate::session::{Session, blocking, lock};
 #[derive(Default)]
 pub(crate) struct Packages {
     pub(crate) model: Mutex<Option<PackageModel>>,
+    /// The flag that cancels the `outdated` check in progress.
+    pub(crate) outdated: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 impl Packages {

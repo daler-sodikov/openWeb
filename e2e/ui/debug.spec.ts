@@ -403,12 +403,13 @@ test.describe("debugging a test from the gutter", () => {
     await resumeUntil(page, "expect(add(1, 2))");
     // Both breakpoints are verified once their scripts are loaded.
     await expect(markers(page).first()).toHaveAttribute("data-state", "verified");
-    // Next stop: the code under test. Vite rewrites src/math.ts, and stops are
-    // not yet mapped back through source maps (ROADMAP, M5b-7), so the marked
-    // line is the generated one: the file and the pause are what is checked.
+    // Next stop: the code under test. Vite rewrites src/math.ts, so Node
+    // reports a generated line (index 3); the stop is mapped back through
+    // the source map to the real `return a + b;` (B-T24).
     await page.keyboard.press(keys.resume);
     await expect(activeTab(page)).toHaveAttribute("data-path", "src/math.ts");
     await expect(page.getByTestId("execution-line")).toHaveCount(1);
+    await expect(page.getByTestId("execution-line")).toContainText("return a + b;");
     // The last stop: the test passes and the program ends.
     await page.keyboard.press(keys.resume);
     await expect(page.getByTestId("run-status")).toContainText("Exit code 0", {

@@ -24,9 +24,11 @@ ferrule-lang-markdown.workspace = true
 ferrule-indexer.workspace = true
 ferrule-search.workspace = true
 ferrule-lsp-client.workspace = true
+ferrule-process.workspace = true
 ferrule-dap-client.workspace = true
 ferrule-git.workspace = true
 ferrule-local-history.workspace = true
+ferrule-http-client.workspace = true
 ferrule-terminal.workspace = true
 ferrule-run-debug.workspace = true
 ferrule-cdp-client.workspace = true
@@ -55,7 +57,7 @@ ferrule-cdp-client = { workspace = true, features = ["testing"] }
 ferrule-terminal = { workspace = true, features = ["testing", "native"] }
 ferrule-run-debug = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 
 [lints]
 workspace = true
