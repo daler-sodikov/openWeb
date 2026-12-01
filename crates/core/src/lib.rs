@@ -12,6 +12,7 @@ mod edits;
 mod events;
 mod git;
 mod git_remote;
+mod git_stash;
 mod history;
 mod hover_html;
 mod http_lang;

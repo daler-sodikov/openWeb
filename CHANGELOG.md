@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T05: stash)
+
+- Stash in `ferrule-git` and core: `git_stash_push` (with a message; untracked
+  files when asked; unsaved documents are saved first so the stash has them),
+  `git_stash_list`, `git_stash_files`, `git_stash_diff` (a file against the
+  commit the stash was made on, with the same typed rows as the HEAD diff),
+  `git_stash_apply`, `git_stash_pop` and `git_stash_drop`.
+- A stash is named by its commit id, never by `stash@{n}`: positions shift when
+  another stash is made or dropped, so the position the user saw can mean
+  another stash later. The id is looked up again at call time; a stash that is
+  gone is `notFound`, and anything that is not a full object id is refused
+  before it reaches git.
+- Applying or popping is refused while a document the stash would change has
+  unsaved edits (nothing runs). Git itself refuses over saved local changes
+  (`The stash would overwrite local changes ...`). A conflict is left in the
+  files, listed by `git_conflicts`, and the stash is kept (also on pop).
+  Nothing to stash is an error, not an empty stash.
+- The Commit window has a Stashes section: a message field, an Untracked
+  checkbox and Stash; the list (each stash expands to its files, double-click a
+  file for its diff in the existing diff view) with Apply, Pop and Drop. Drop
+  asks "Drop this stash?" first.
+- New failure kinds in `ferrule-git`: `Conflicts`, `NothingToStash`,
+  `StashNotFound`.
+- Tests: `crates/git/tests/stash.rs`, `crates/core/tests/integration/git_stash.rs`,
+  `src/git/stash-section.test.ts` and the Playwright test `e2e/ui/stash.spec.ts`.
+- Not done: stashing selected files only, `--keep-index`, branch from a stash,
+  and showing a stash's conflicts inline; the list is not paged (a project
+  rarely has more than a few dozen stashes).
+
 ### Changed (B-T19: faster CI)
 
 - One full run per change: `push` only runs for `main`, `m5a`, `m6` and `v*`

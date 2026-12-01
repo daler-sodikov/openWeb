@@ -14,6 +14,7 @@ mod error;
 mod log;
 mod remote;
 mod repo;
+mod stash;
 mod status;
 
 pub use blame::{BlameLine, parse_blame};
@@ -32,4 +33,5 @@ pub use remote::{
     PullMode, RemoteError, RemoteFailureKind, RemoteOp, RemoteProgress, RemoteSummary, redact,
 };
 pub use repo::{ConflictFile, Git, Repo};
+pub use stash::{Stash, StashFile, StashFileKind, parse_name_status, parse_stash_list};
 pub use status::{BranchInfo, Change, FileStatus, RepoStatus, StatusKind, parse_status};

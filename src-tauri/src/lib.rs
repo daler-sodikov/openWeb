@@ -24,14 +24,14 @@ use ferrule_ipc::{
     CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
     DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
     EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
-    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStatus,
-    Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
-    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
-    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
-    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
-    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
-    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
-    UsageResults, WorkspaceEditResult,
+    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStash,
+    GitStashFile, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
+    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
+    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
+    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
+    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
+    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
+    TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -858,6 +858,67 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// Stashes the working changes (saving unsaved documents first).
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_push(
+    session: SessionState<'_>,
+    message: Option<String>,
+    include_untracked: bool,
+) -> Result<(), IpcError> {
+    session.git_stash_push(message, include_untracked).await
+}
+
+/// The stashes, newest first.
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_list(session: SessionState<'_>) -> Result<Vec<GitStash>, IpcError> {
+    session.git_stash_list().await
+}
+
+/// The project files a stash holds.
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_files(
+    session: SessionState<'_>,
+    id: String,
+) -> Result<Vec<GitStashFile>, IpcError> {
+    session.git_stash_files(id).await
+}
+
+/// One file of a stash against the commit it was made on.
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_diff(
+    session: SessionState<'_>,
+    id: String,
+    path: String,
+    mode: GitDiffMode,
+) -> Result<GitDiff, IpcError> {
+    session.git_stash_diff(id, path, mode).await
+}
+
+/// Applies a stash and keeps it.
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_apply(session: SessionState<'_>, id: String) -> Result<(), IpcError> {
+    session.git_stash_apply(id).await
+}
+
+/// Applies a stash and drops it.
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_pop(session: SessionState<'_>, id: String) -> Result<(), IpcError> {
+    session.git_stash_pop(id).await
+}
+
+/// Drops a stash (the view has asked the user).
+#[tauri::command]
+#[specta::specta]
+async fn git_stash_drop(session: SessionState<'_>, id: String) -> Result<(), IpcError> {
+    session.git_stash_drop(id).await
+}
+
 /// The last commit's message (for Amend).
 #[tauri::command]
 #[specta::specta]
@@ -1250,6 +1311,13 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_unstage,
             git_commit,
             git_last_commit_message,
+            git_stash_push,
+            git_stash_list,
+            git_stash_files,
+            git_stash_diff,
+            git_stash_apply,
+            git_stash_pop,
+            git_stash_drop,
             run_configurations,
             save_run_configuration,
             delete_run_configuration,

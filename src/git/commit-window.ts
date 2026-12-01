@@ -4,6 +4,7 @@
 import { commands, type GitFile, type GitStatus } from "../ipc/bindings";
 import { errorMessage, unwrap } from "../ipc/result";
 import { VirtualList } from "../ui/virtual-list";
+import { StashSection } from "./stash-section";
 
 const ROW = 22;
 
@@ -39,6 +40,7 @@ export function commitRows(status: GitStatus): CommitRow[] {
 
 export interface CommitHost {
   showDiff(path: string): void;
+  showStashDiff(id: string, path: string): void;
   openFile(path: string): void;
   notify(message: string): void;
 }
@@ -51,6 +53,7 @@ export class CommitWindow {
   private readonly amend = document.createElement("input");
   private readonly commitButton = document.createElement("button");
   private readonly error = document.createElement("div");
+  private readonly stashes: StashSection;
   private status: GitStatus | null = null;
   private busy = false;
 
@@ -122,7 +125,15 @@ export class CommitWindow {
     this.error.dataset.testid = "commit-error";
     this.error.setAttribute("role", "alert");
     this.error.hidden = true;
-    form.append(this.message, actions, this.error);
+    this.stashes = new StashSection({
+      showDiff: (id, path) => {
+        this.host.showStashDiff(id, path);
+      },
+      notify: (message) => {
+        this.host.notify(message);
+      },
+    });
+    form.append(this.message, actions, this.error, this.stashes.element);
 
     const body = document.createElement("div");
     body.className = "commit-body";
@@ -141,13 +152,19 @@ export class CommitWindow {
     this.element.hidden = !show;
     if (show) {
       this.render();
+      void this.stashes.refresh();
       this.message.focus();
     }
   }
 
   update(status: GitStatus): void {
     this.status = status;
-    if (this.visible) this.render();
+    if (this.visible) {
+      this.render();
+      // A stash, a pop or a checkout changes the status; other changes of
+      // the stash list (a drop) are followed by the section's own refresh.
+      this.stashes.refreshSoon();
+    }
   }
 
   /** Files that will be committed (checked). */

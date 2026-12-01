@@ -1662,6 +1662,22 @@ input:-webkit-autofill {
   display: none;
 }
 
+/* Stashes section of the Commit window */
+.stash-list {
+  height: var(--fr-stash-list-height, 150px);
+  flex: none;
+}
+.stash-message {
+  flex: 1;
+  min-height: 0;
+}
+.stash-row {
+  padding-left: 8px;
+}
+.stash-toggle {
+  cursor: pointer;
+}
+
 /* Git log */
 .log-row {
   display: grid;
