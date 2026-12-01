@@ -492,7 +492,13 @@ test("a cancelled drag puts the panel back and stores nothing", async ({ page, p
   const idPromise = handle.evaluate(
     (el) =>
       new Promise<number>((resolve) => {
-        el.addEventListener("pointermove", (event) => resolve(event.pointerId), { once: true });
+        el.addEventListener(
+          "pointermove",
+          (event) => {
+            resolve((event as PointerEvent).pointerId);
+          },
+          { once: true },
+        );
       }),
   );
   await dragAndHold(page, handle, 100);
