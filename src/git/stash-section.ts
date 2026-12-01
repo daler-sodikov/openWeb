@@ -7,7 +7,6 @@ import { errorMessage, unwrap } from "../ipc/result";
 import { VirtualList } from "../ui/virtual-list";
 
 const ROW = 24;
-const LIST_HEIGHT = "150px";
 
 export type StashRow =
   | { kind: "stash"; stash: GitStash; expanded: boolean; confirming: boolean }
@@ -99,9 +98,7 @@ export class StashSection {
     const form = document.createElement("div");
     form.className = "commit-actions";
     this.message.type = "text";
-    this.message.className = "commit-message";
-    this.message.style.minHeight = "0";
-    this.message.style.flex = "1";
+    this.message.className = "commit-message stash-message";
     this.message.dataset.testid = "stash-message";
     this.message.placeholder = "Stash message";
     this.message.setAttribute("aria-label", "Stash message");
@@ -130,7 +127,7 @@ export class StashSection {
       () => undefined,
       "stash-rows",
     );
-    this.list.element.style.height = LIST_HEIGHT;
+    this.list.element.classList.add("stash-list");
     this.empty.className = "tool-window-empty";
     this.empty.dataset.testid = "stash-empty";
     this.empty.textContent = "No stashes.";
@@ -222,14 +219,13 @@ export class StashSection {
     }
     const { stash } = row;
     const summary = stashSummary(stash);
-    el.className = "commit-file";
+    el.className = "commit-file stash-row";
     el.dataset.testid = "stash-row";
     el.dataset.id = stash.id;
-    el.style.paddingLeft = "8px";
     const arrow = document.createElement("span");
     arrow.textContent = row.expanded ? "▾" : "▸";
     arrow.dataset.testid = "stash-toggle";
-    arrow.style.cursor = "pointer";
+    arrow.className = "stash-toggle";
     arrow.setAttribute("aria-label", row.expanded ? "Hide files" : "Show files");
     arrow.addEventListener("mousedown", (event) => {
       event.stopPropagation();
