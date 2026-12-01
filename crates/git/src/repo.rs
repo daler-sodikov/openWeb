@@ -23,10 +23,10 @@ pub struct Git {
 }
 
 /// Output of a finished command.
-struct Output {
-    ok: bool,
-    stdout: Vec<u8>,
-    stderr: String,
+pub(crate) struct Output {
+    pub(crate) ok: bool,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: String,
 }
 
 impl Git {
@@ -62,7 +62,11 @@ impl Git {
         cmd
     }
 
-    fn output(&self, mut cmd: Command, stdin: Option<&[u8]>) -> Result<Output, GitError> {
+    pub(crate) fn output(
+        &self,
+        mut cmd: Command,
+        stdin: Option<&[u8]>,
+    ) -> Result<Output, GitError> {
         let not_installed = |err: std::io::Error| GitError::NotInstalled {
             program: self.program.display().to_string(),
             message: err.to_string(),
@@ -141,7 +145,7 @@ pub struct Repo {
     prefix: String,
 }
 
-fn failed(out: &Output) -> GitError {
+pub(crate) fn failed(out: &Output) -> GitError {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let text = if out.stderr.trim().is_empty() {
         stdout.trim().to_owned()
@@ -215,7 +219,7 @@ impl Repo {
         self.show(&format!("HEAD:{path}"))
     }
 
-    fn show(&self, spec: &str) -> Result<Option<String>, GitError> {
+    pub(crate) fn show(&self, spec: &str) -> Result<Option<String>, GitError> {
         match self.run(&["show", spec]) {
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(GitError::Failed { .. }) => Ok(None),

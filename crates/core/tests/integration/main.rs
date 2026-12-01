@@ -9,6 +9,7 @@ mod cleanup;
 mod debug;
 mod git;
 mod git_remote;
+mod git_stash;
 mod http_lang;
 
 mod history;

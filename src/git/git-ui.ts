@@ -48,6 +48,9 @@ export class GitUi {
       showDiff: (path) => {
         this.showDiff(path);
       },
+      showStashDiff: (id, path) => {
+        this.host.showPopup(new DiffView(path, (mode) => commands.gitStashDiff(id, path, mode)));
+      },
       openFile: (path) => {
         host.openFile(path);
       },
