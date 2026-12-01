@@ -60,11 +60,6 @@ pub(crate) fn classify(output: &str) -> FailureKind {
         FailureKind::MissingIdentity
     } else if has("CONFLICT (") || has("Automatic merge failed") {
         FailureKind::Conflicts
-    } else if has("nothing to commit")
-        || has("no changes added to commit")
-        || has("nothing added to commit")
-    {
-        FailureKind::NothingToCommit
     } else if has("would be overwritten by checkout")
         || has("would be overwritten by switch")
         || has("Your local changes to the following files would be overwritten")
@@ -72,6 +67,11 @@ pub(crate) fn classify(output: &str) -> FailureKind {
         || has("already exists, no checkout")
     {
         FailureKind::LocalChanges
+    } else if has("nothing to commit")
+        || has("no changes added to commit")
+        || has("nothing added to commit")
+    {
+        FailureKind::NothingToCommit
     } else if has("is not fully merged") {
         FailureKind::NotMerged
     } else if has("already exists") {
@@ -116,6 +116,14 @@ mod tests {
         assert_eq!(
             classify(
                 "error: The following untracked working tree files would be overwritten by merge:\n\tn.txt"
+            ),
+            FailureKind::LocalChanges
+        );
+        // Git prints the working tree status after refusing, which says
+        // "no changes added to commit": the refusal is what counts.
+        assert_eq!(
+            classify(
+                "error: Your local changes to the following files would be overwritten by merge:\n\ta.txt\nAborting\nOn branch main\nno changes added to commit (use \"git add\")"
             ),
             FailureKind::LocalChanges
         );

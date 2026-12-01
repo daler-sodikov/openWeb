@@ -9,7 +9,7 @@
 //! never another stash.
 
 use crate::error::{FailureKind, GitError};
-use crate::repo::Repo;
+use crate::repo::{Repo, failed};
 
 /// A stash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +126,23 @@ fn not_found(id: &str) -> GitError {
 }
 
 impl Repo {
+    /// Runs a `git stash` subcommand. Every other command of this crate runs
+    /// with `GIT_LITERAL_PATHSPECS=1` so that file names are never read as
+    /// patterns, but `git stash` builds pathspecs of its own, and with them
+    /// literal it saves the untracked files and then leaves them in the work
+    /// tree. The paths handed to stash commands here are ids and positions,
+    /// never user file names, so the variable is not needed.
+    fn run_stash(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        let mut cmd = self.git.command(&self.root, args);
+        cmd.env_remove("GIT_LITERAL_PATHSPECS");
+        let out = self.git.output(cmd, None)?;
+        if out.ok {
+            Ok(out.stdout)
+        } else {
+            Err(failed(&out))
+        }
+    }
+
     /// Stashes the working changes (staged and unstaged), with `message`, and
     /// with the untracked files when asked. The working tree is clean after.
     ///
@@ -144,7 +161,7 @@ impl Repo {
         if let Some(message) = message {
             args.extend(["-m", message]);
         }
-        let out = String::from_utf8_lossy(&self.run(&args)?).into_owned();
+        let out = String::from_utf8_lossy(&self.run_stash(&args)?).into_owned();
         // Git says so and still exits with 0.
         if out.contains("No local changes to save") {
             return Err(GitError::Failed {
@@ -232,7 +249,7 @@ impl Repo {
     /// kept either way.
     pub fn stash_apply(&self, id: &str) -> Result<(), GitError> {
         let at = self.stash_ref(id)?;
-        self.run(&["stash", "apply", &at])?;
+        self.run_stash(&["stash", "apply", &at])?;
         Ok(())
     }
 
@@ -240,7 +257,7 @@ impl Repo {
     /// nothing is lost.
     pub fn stash_pop(&self, id: &str) -> Result<(), GitError> {
         let at = self.stash_ref(id)?;
-        self.run(&["stash", "pop", &at])?;
+        self.run_stash(&["stash", "pop", &at])?;
         Ok(())
     }
 
@@ -248,7 +265,7 @@ impl Repo {
     /// garbage collection, but not through any list.
     pub fn stash_drop(&self, id: &str) -> Result<(), GitError> {
         let at = self.stash_ref(id)?;
-        self.run(&["stash", "drop", &at])?;
+        self.run_stash(&["stash", "drop", &at])?;
         Ok(())
     }
 }

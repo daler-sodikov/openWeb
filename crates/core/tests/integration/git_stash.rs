@@ -64,6 +64,9 @@ async fn open(dir: &Path, project: &Path) -> Arc<Session> {
     s.open_project(project.to_string_lossy().into_owned())
         .await
         .unwrap();
+    // Git is looked for in the background; the status answers once it has
+    // been (a repository or not), as the other Git tests wait.
+    s.git_status().await.unwrap();
     s
 }
 
