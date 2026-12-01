@@ -11,6 +11,7 @@ mod debug;
 mod edits;
 mod events;
 mod git;
+mod git_graph;
 mod git_remote;
 mod git_stash;
 mod history;

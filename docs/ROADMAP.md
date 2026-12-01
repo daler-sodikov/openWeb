@@ -1032,6 +1032,7 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- Commit graph: lanes, labels, branch and author filters and paging are done (P3R-T06). Open: the perf run and all new tests have not been run; date order can show a lane left open when commit dates run backwards; deep pages without a commit-graph file cost about 300 ms at 100 000 commits.
 - Git stash: push (message, untracked), list, files, diff, apply, pop and drop
   are done in `crates/git`, `core` and the Commit window (P3R-T05). Known gaps:
   no partial stash (selected files), `--keep-index` or branch-from-stash; the

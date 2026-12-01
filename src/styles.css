@@ -79,6 +79,16 @@
   --fr-diff-deleted-bg: rgb(220 90 80 / 18%);
   --fr-diff-word-added: rgb(80 170 90 / 42%);
   --fr-diff-word-deleted: rgb(220 90 80 / 42%);
+
+  /* Commit graph lanes (they repeat after eight). */
+  --fr-graph-0: #6fa8f7;
+  --fr-graph-1: #7fc77f;
+  --fr-graph-2: #e8836f;
+  --fr-graph-3: #d9a441;
+  --fr-graph-4: #b78be6;
+  --fr-graph-5: #4fc3c3;
+  --fr-graph-6: #e07ab0;
+  --fr-graph-7: #a8b36a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -148,6 +158,14 @@
     --fr-diff-deleted-bg: rgb(200 60 50 / 14%);
     --fr-diff-word-added: rgb(60 150 70 / 36%);
     --fr-diff-word-deleted: rgb(200 60 50 / 32%);
+    --fr-graph-0: #1d5fbf;
+    --fr-graph-1: #2f7d32;
+    --fr-graph-2: #a6402b;
+    --fr-graph-3: #8a6410;
+    --fr-graph-4: #6a3fa8;
+    --fr-graph-5: #1b7a7a;
+    --fr-graph-6: #a8386f;
+    --fr-graph-7: #5d6a22;
   }
 }
 
@@ -1699,6 +1717,95 @@ input:-webkit-autofill {
 }
 .log-id {
   font-family: var(--fr-font-code);
+}
+
+/* Commit graph in the Git log */
+.log-row.has-graph {
+  grid-template-columns: auto minmax(0, 1fr) 160px 170px 80px;
+  align-items: center;
+}
+.log-graph {
+  display: block;
+  flex: none;
+}
+.graph-line {
+  fill: none;
+  stroke-width: 1.6;
+}
+.graph-dot {
+  stroke: var(--fr-surface);
+  stroke-width: 1;
+}
+.graph-merge {
+  fill: var(--fr-surface);
+  stroke-width: 1.6;
+}
+.graph-lane-0 {
+  stroke: var(--fr-graph-0);
+  fill: var(--fr-graph-0);
+}
+.graph-lane-1 {
+  stroke: var(--fr-graph-1);
+  fill: var(--fr-graph-1);
+}
+.graph-lane-2 {
+  stroke: var(--fr-graph-2);
+  fill: var(--fr-graph-2);
+}
+.graph-lane-3 {
+  stroke: var(--fr-graph-3);
+  fill: var(--fr-graph-3);
+}
+.graph-lane-4 {
+  stroke: var(--fr-graph-4);
+  fill: var(--fr-graph-4);
+}
+.graph-lane-5 {
+  stroke: var(--fr-graph-5);
+  fill: var(--fr-graph-5);
+}
+.graph-lane-6 {
+  stroke: var(--fr-graph-6);
+  fill: var(--fr-graph-6);
+}
+.graph-lane-7 {
+  stroke: var(--fr-graph-7);
+  fill: var(--fr-graph-7);
+}
+.graph-line.graph-lane-0,
+.graph-line.graph-lane-1,
+.graph-line.graph-lane-2,
+.graph-line.graph-lane-3,
+.graph-line.graph-lane-4,
+.graph-line.graph-lane-5,
+.graph-line.graph-lane-6,
+.graph-line.graph-lane-7 {
+  fill: none;
+}
+.graph-dot.graph-merge {
+  fill: var(--fr-surface);
+}
+.log-ref {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--fr-border);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.log-ref-head {
+  color: var(--fr-git-modified);
+  font-weight: 600;
+}
+.log-ref-branch {
+  color: var(--fr-git-added);
+}
+.log-ref-remote {
+  color: var(--fr-git-untracked);
+}
+.log-ref-tag {
+  color: var(--fr-git-ignored);
 }
 
 /* Branches */
