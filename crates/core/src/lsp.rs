@@ -53,6 +53,8 @@ pub(crate) struct LanguageService {
 
 struct Inner {
     supervisor: Option<(u64, Supervisor)>,
+    /// The project was closed: no server may start any more.
+    closed: bool,
     next_instance: u64,
     status: ipc::ServerStatus,
     program: Option<PathBuf>,
@@ -124,6 +126,7 @@ impl LanguageService {
             session,
             inner: Mutex::new(Inner {
                 supervisor: None,
+                closed: false,
                 next_instance: 0,
                 status: ipc::ServerStatus {
                     name: def.name.to_owned(),
@@ -349,7 +352,7 @@ impl LanguageService {
     pub fn ensure_started(self: &Arc<Self>) {
         let status = {
             let mut inner = lock(&self.inner);
-            if inner.supervisor.is_some() {
+            if inner.supervisor.is_some() || inner.closed {
                 return;
             }
             match self.locate() {
@@ -543,6 +546,23 @@ impl LanguageService {
     /// Stops the server; resolves when it is gone.
     pub fn stop(&self) -> impl Future<Output = ()> + Send + 'static {
         let supervisor = lock(&self.inner).supervisor.take();
+        async move {
+            if let Some((_, supervisor)) = supervisor {
+                supervisor.stop().await;
+            }
+        }
+    }
+
+    /// Stops the server for good (the project is closing): like
+    /// [`LspService::stop`], and a start that has not reached the server
+    /// yet (`ensure_started` runs on a blocking task) will not spawn one
+    /// afterwards, so nothing starts in the closed project's folder.
+    pub fn shut_down(&self) -> impl Future<Output = ()> + Send + 'static {
+        let supervisor = {
+            let mut inner = lock(&self.inner);
+            inner.closed = true;
+            inner.supervisor.take()
+        };
         async move {
             if let Some((_, supervisor)) = supervisor {
                 supervisor.stop().await;

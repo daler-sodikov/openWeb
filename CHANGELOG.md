@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T30: a language server could start after the project was closed)
+
+- Opening a TypeScript file starts its language server on a background task.
+  If the project was closed before that task reached the server,
+  `close_project` found nothing to stop, reported nothing running, and the
+  server was then started in the closed project's folder (an untracked
+  process that keeps the folder in use, which Windows refuses to delete).
+  Closing now marks the language server service closed first, so a start
+  that comes later does nothing.
+
 ### Changed (B-T19: faster CI)
 
 - One full run per change: `push` only runs for `main`, `m5a`, `m6` and `v*`
