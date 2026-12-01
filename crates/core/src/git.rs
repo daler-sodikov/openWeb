@@ -64,7 +64,7 @@ pub(crate) struct GitState {
     discovered: tokio::sync::watch::Sender<bool>,
 }
 
-fn git_error(err: GitError) -> IpcError {
+pub(crate) fn git_error(err: GitError) -> IpcError {
     match err {
         GitError::NotInstalled { .. } => IpcError::new(IpcErrorKind::Io, err.to_string()),
         GitError::Parse(_) => IpcError::new(IpcErrorKind::Internal, err.to_string()),
@@ -81,7 +81,12 @@ fn git_error(err: GitError) -> IpcError {
                 FailureKind::LocalChanges => format!(
                     "Checkout would overwrite local changes; commit or roll them back first.\n{message}"
                 ),
-                FailureKind::NotMerged | FailureKind::BranchExists | FailureKind::Other => message,
+                FailureKind::Conflicts
+                | FailureKind::NothingToStash
+                | FailureKind::StashNotFound
+                | FailureKind::NotMerged
+                | FailureKind::BranchExists
+                | FailureKind::Other => message,
             };
             IpcError::new(IpcErrorKind::Conflict, text)
         }
@@ -147,7 +152,7 @@ fn kind_to_ipc(kind: StatusKind) -> ipc::GitFileKind {
 }
 
 /// Repository path to project path (`None` outside the project).
-fn to_project(prefix: &str, path: &str) -> Option<String> {
+pub(crate) fn to_project(prefix: &str, path: &str) -> Option<String> {
     if prefix.is_empty() {
         return Some(path.to_owned());
     }
@@ -159,7 +164,7 @@ fn to_project(prefix: &str, path: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn to_repo(prefix: &str, path: &str) -> String {
+pub(crate) fn to_repo(prefix: &str, path: &str) -> String {
     if prefix.is_empty() {
         path.to_owned()
     } else {
@@ -457,12 +462,51 @@ fn line_to_ipc(row: DiffRow) -> ipc::GitDiffLine {
 }
 
 /// Seconds since the epoch as sent over IPC (u32 lasts until 2106).
-fn seconds(time: i64) -> u32 {
+/// A diff of two texts, ready to draw, in the mode asked for.
+pub(crate) fn diff_of_texts(
+    path: String,
+    old_label: String,
+    new_label: String,
+    old: &str,
+    new: &str,
+    mode: ipc::GitDiffMode,
+) -> ipc::GitDiff {
+    let hunks = to_u32(ferrule_git::diff_lines(old, new).len());
+    let (unified, split) = match mode {
+        ipc::GitDiffMode::Unified => (
+            ferrule_git::unified_rows(old, new)
+                .into_iter()
+                .map(line_to_ipc)
+                .collect(),
+            Vec::new(),
+        ),
+        ipc::GitDiffMode::SideBySide => (
+            Vec::new(),
+            ferrule_git::split_rows(old, new)
+                .into_iter()
+                .map(|r| ipc::GitSplitRow {
+                    left: r.left.map(line_to_ipc),
+                    right: r.right.map(line_to_ipc),
+                })
+                .collect(),
+        ),
+    };
+    ipc::GitDiff {
+        path,
+        old_label,
+        new_label,
+        unified,
+        split,
+        hunks,
+    }
+}
+
+pub(crate) fn seconds(time: i64) -> u32 {
     u32::try_from(time.max(0)).unwrap_or(u32::MAX)
 }
 
 impl Session {
-    fn git(&self) -> Result<Arc<GitState>, IpcError> {
+    pub(crate) fn git(&self) -> Result<Arc<GitState>, IpcError> {
         Ok(self.runtime()?.git.clone())
     }
 
@@ -631,34 +675,7 @@ impl Session {
                 (Some(_), false) => "Working tree".to_owned(),
             };
             let (old, new) = (old.unwrap_or_default(), new.unwrap_or_default());
-            let hunks = to_u32(ferrule_git::diff_lines(&old, &new).len());
-            let (unified, split) = match mode {
-                ipc::GitDiffMode::Unified => (
-                    ferrule_git::unified_rows(&old, &new)
-                        .into_iter()
-                        .map(line_to_ipc)
-                        .collect(),
-                    Vec::new(),
-                ),
-                ipc::GitDiffMode::SideBySide => (
-                    Vec::new(),
-                    ferrule_git::split_rows(&old, &new)
-                        .into_iter()
-                        .map(|r| ipc::GitSplitRow {
-                            left: r.left.map(line_to_ipc),
-                            right: r.right.map(line_to_ipc),
-                        })
-                        .collect(),
-                ),
-            };
-            Ok(ipc::GitDiff {
-                path,
-                old_label,
-                new_label,
-                unified,
-                split,
-                hunks,
-            })
+            Ok(diff_of_texts(path, old_label, new_label, &old, &new, mode))
         })
         .await
     }

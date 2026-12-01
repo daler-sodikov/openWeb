@@ -1367,6 +1367,33 @@ pub struct GitDiff {
     pub hunks: u32,
 }
 
+/// A stash (`git stash`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStash {
+    /// The stash commit's id. Every stash command takes it, not a position:
+    /// positions shift when another stash is made or dropped.
+    pub id: String,
+    /// The position now, newest first (only for showing).
+    pub index: u32,
+    /// The branch it was made on, when known.
+    pub branch: String,
+    /// The message, or git's own text naming the commit it was made on.
+    pub message: String,
+    /// When it was made, seconds since the epoch.
+    pub time: u32,
+}
+
+/// A project file in a stash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStashFile {
+    /// Project-relative path.
+    pub path: String,
+    /// `modified`, `added`, `deleted` or `untracked`.
+    pub kind: GitFileKind,
+}
+
 /// Who last changed a line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

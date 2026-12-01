@@ -215,7 +215,7 @@ impl Repo {
         self.show(&format!("HEAD:{path}"))
     }
 
-    fn show(&self, spec: &str) -> Result<Option<String>, GitError> {
+    pub(crate) fn show(&self, spec: &str) -> Result<Option<String>, GitError> {
         match self.run(&["show", spec]) {
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(GitError::Failed { .. }) => Ok(None),

@@ -1,5 +1,6 @@
-// Diff of a file against HEAD: side-by-side or unified rows from Rust,
-// virtualized, with word-level highlights.
+// Diff of a file against HEAD (or, with a loader, against anything Rust can
+// diff, such as a stash): side-by-side or unified rows from Rust, virtualized,
+// with word-level highlights.
 import {
   commands,
   type GitDiff,
@@ -44,6 +45,9 @@ function cell(line: GitDiffLine | null | undefined, side: "old" | "new"): HTMLEl
   return el;
 }
 
+/** Where the rows come from: Rust, for a mode. */
+export type DiffLoader = (mode: GitDiffMode) => ReturnType<typeof commands.gitDiff>;
+
 export class DiffView extends Popup {
   private readonly title = document.createElement("div");
   private readonly labels = document.createElement("div");
@@ -52,7 +56,10 @@ export class DiffView extends Popup {
   private readonly modeButton = document.createElement("button");
   private mode = lastMode;
 
-  constructor(private readonly path: string) {
+  constructor(
+    path: string,
+    private readonly loader: DiffLoader = (mode) => commands.gitDiff(path, mode),
+  ) {
     super("diff-view", "diff-view", `Diff of ${path}`);
     this.element.tabIndex = -1;
     const header = document.createElement("div");
@@ -84,7 +91,7 @@ export class DiffView extends Popup {
     this.modeButton.textContent = this.mode === "sideBySide" ? "Unified" : "Side by Side";
     this.element.dataset.mode = this.mode;
     try {
-      this.render(unwrap(await commands.gitDiff(this.path, this.mode)));
+      this.render(unwrap(await this.loader(this.mode)));
     } catch (error: unknown) {
       this.message.textContent = errorMessage(error);
     }

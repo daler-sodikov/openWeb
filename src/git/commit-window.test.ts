@@ -19,6 +19,7 @@ const { CommitWindow } = await import("./commit-window");
 function setUp() {
   const window = new CommitWindow({
     showDiff: () => undefined,
+    showStashDiff: () => undefined,
     openFile: () => undefined,
     notify: () => undefined,
   });

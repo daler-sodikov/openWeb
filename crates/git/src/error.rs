@@ -15,6 +15,12 @@ pub enum FailureKind {
     NotMerged,
     /// A branch with that name exists.
     BranchExists,
+    /// An apply or pop stopped on conflicts, left in the files.
+    Conflicts,
+    /// `stash push` found nothing to save.
+    NothingToStash,
+    /// The stash is gone (dropped or popped since it was listed).
+    StashNotFound,
     /// Anything else.
     Other,
 }
@@ -52,6 +58,8 @@ pub(crate) fn classify(output: &str) -> FailureKind {
         || has("unable to auto-detect email address")
     {
         FailureKind::MissingIdentity
+    } else if has("CONFLICT (") || has("Automatic merge failed") {
+        FailureKind::Conflicts
     } else if has("nothing to commit")
         || has("no changes added to commit")
         || has("nothing added to commit")
@@ -60,6 +68,8 @@ pub(crate) fn classify(output: &str) -> FailureKind {
     } else if has("would be overwritten by checkout")
         || has("would be overwritten by switch")
         || has("Your local changes to the following files would be overwritten")
+        || has("untracked working tree files would be overwritten")
+        || has("already exists, no checkout")
     {
         FailureKind::LocalChanges
     } else if has("is not fully merged") {
@@ -98,6 +108,16 @@ mod tests {
         assert_eq!(
             classify("fatal: a branch named 'x' already exists"),
             FailureKind::BranchExists
+        );
+        assert_eq!(
+            classify("CONFLICT (content): Merge conflict in a.txt"),
+            FailureKind::Conflicts
+        );
+        assert_eq!(
+            classify(
+                "error: The following untracked working tree files would be overwritten by merge:\n\tn.txt"
+            ),
+            FailureKind::LocalChanges
         );
         assert_eq!(classify("fatal: bad revision"), FailureKind::Other);
     }

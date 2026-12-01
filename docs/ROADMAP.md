@@ -1032,6 +1032,13 @@ the spec and gets its own done-when when it starts.
 
 ## After M5 (feature scope phases 3 and 4)
 
+- Git stash: push (message, untracked), list, files, diff, apply, pop and drop
+  are done in `crates/git`, `core` and the Commit window (P3R-T05). Known gaps:
+  no partial stash (selected files), `--keep-index` or branch-from-stash; the
+  stash list is read whole (not paged); the section's list has a fixed height of
+  150 px (set in the view, since styles belong to M6); after apply or pop open
+  editors reload through the usual file watcher path. Open: macOS and Windows
+  runs, conflicts shown inline after a pop (the Commit window lists them).
 - Bookmarks: model, storage, following every edit path, re-anchoring after
   external changes, mnemonics and next/previous are done (`crates/project`,
   `core`, P3R-T09). The session methods `bookmark_*` are not registered as Tauri
