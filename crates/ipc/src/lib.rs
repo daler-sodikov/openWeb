@@ -2225,6 +2225,17 @@ pub struct HistoryContent {
     pub text: Option<String>,
 }
 
+/// What a local-history diff compares a revision with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryDiffAgainst {
+    /// The text of the open document now: what changed since the revision.
+    Current,
+    /// The revision before it, of the same file: what the revision changed
+    /// (a file's first revision is shown as all added).
+    Previous,
+}
+
 /// What `local_history_snapshot` did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

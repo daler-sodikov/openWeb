@@ -25,13 +25,14 @@ use ferrule_ipc::{
     DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
     EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
     GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStash,
-    GitStashFile, GitStatus, Highlights, HistoryContent, HistoryRevision, HistorySnapshot,
-    HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION,
-    ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget,
-    ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab,
-    ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell,
-    TerminalInfo, TerminalKey, TerminalLink, TerminalList, TerminalSelectionKind, TerminalSize,
-    TestBlocks, TestTarget, TextSearch, TraceSample, UsageResults, WorkspaceEditResult,
+    GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst, HistoryRevision,
+    HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
+    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
+    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
+    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
+    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
+    UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -879,6 +880,21 @@ async fn local_history_read(
     session.local_history_read(id).await
 }
 
+/// A revision against the current text or the previous revision.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_diff(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    revision_id: u32,
+    against: HistoryDiffAgainst,
+    mode: GitDiffMode,
+) -> Result<GitDiff, IpcError> {
+    session
+        .local_history_diff(doc_id, revision_id, against, mode)
+        .await
+}
+
 /// Takes a labelled snapshot of an open document.
 #[tauri::command]
 #[specta::specta]
@@ -1366,6 +1382,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stash_drop,
             local_history_list,
             local_history_read,
+            local_history_diff,
             local_history_snapshot,
             local_history_restore,
             run_configurations,
