@@ -1137,4 +1137,7 @@ the spec and gets its own done-when when it starts.
   diff with current/previous, Revert as one undo step, Put Label. Open: entry
   from the tree for a folder (M6 tree chrome), labelling an existing revision
   (a label is a new manual snapshot), the Playwright test
-  `e2e/ui/history.spec.ts` was written but not run by the author.
+  `e2e/ui/history.spec.ts` was written but not run by the author. The History
+  window lists once when it opens, so opening it within milliseconds of a save
+  (the snapshot is queued for the history worker) can show one revision fewer;
+  the spec waits for the stored revisions instead.
