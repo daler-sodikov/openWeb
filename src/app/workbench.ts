@@ -1038,7 +1038,13 @@ export class Workbench implements PaneHost, DocHost {
       },
     );
     this.statusBar.setFile(
-      pane ? { indentUnit: pane.doc.indentUnit, tabWidth: pane.doc.tabWidth } : null,
+      pane
+        ? {
+            indentUnit: pane.doc.indentUnit,
+            tabWidth: pane.doc.tabWidth,
+            lineSeparator: pane.doc.lineSeparator,
+          }
+        : null,
     );
   }
 

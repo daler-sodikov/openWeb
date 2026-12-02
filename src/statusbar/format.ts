@@ -1,4 +1,5 @@
 // Text of the status bar items that are plain facts about the open file.
+import type { LineSeparator } from "../ipc/bindings";
 
 /**
  * The only encoding Ferrule reads and writes: a file that is not valid UTF-8
@@ -27,4 +28,25 @@ export function indentLabel(unit: string, tabWidth: number): IndentLabel {
     return { text, title: `Indent with ${text}` };
   }
   return { text: "Indent", title: "Mixed indentation unit" };
+}
+
+/** What the line separator item shows. */
+export interface SeparatorLabel {
+  text: string;
+  title: string;
+}
+
+/**
+ * The status bar label for a line separator. The separator itself comes from
+ * Rust (`OpenedDocument.lineSeparator`); nothing here looks at the text.
+ */
+export function lineSeparatorLabel(separator: LineSeparator): SeparatorLabel {
+  switch (separator) {
+    case "lf":
+      return { text: "LF", title: "Line separator: LF (Unix and macOS)" };
+    case "crLf":
+      return { text: "CRLF", title: "Line separator: CRLF (Windows)" };
+    case "cr":
+      return { text: "CR", title: "Line separator: CR (classic Mac)" };
+  }
 }

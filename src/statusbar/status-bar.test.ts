@@ -55,6 +55,7 @@ describe("StatusBar", () => {
       "status-language",
       "status-state",
       "status-position",
+      "status-line-separator",
       "status-encoding",
       "status-indent",
       "status-server",
@@ -73,18 +74,23 @@ describe("StatusBar", () => {
     expect(byId("status-encoding")?.hidden).toBe(true);
     expect(byId("status-indent")?.hidden).toBe(true);
 
-    status.setFile({ indentUnit: "  ", tabWidth: 2 });
+    status.setFile({ indentUnit: "  ", tabWidth: 2, lineSeparator: "lf" });
+    expect(byId("status-line-separator")?.hidden).toBe(false);
+    expect(byId("status-line-separator")?.textContent).toBe("LF");
     expect(byId("status-encoding")?.hidden).toBe(false);
     expect(byId("status-encoding")?.textContent).toBe("UTF-8");
     expect(byId("status-indent")?.hidden).toBe(false);
     expect(byId("status-indent")?.textContent).toBe("2 spaces");
     expect(byId("status-indent")?.title).toBe("Indent with 2 spaces");
 
-    status.setFile({ indentUnit: "\t", tabWidth: 4 });
+    status.setFile({ indentUnit: "\t", tabWidth: 4, lineSeparator: "crLf" });
+    expect(byId("status-line-separator")?.textContent).toBe("CRLF");
+    expect(byId("status-line-separator")?.title).toBe("Line separator: CRLF (Windows)");
     expect(byId("status-indent")?.textContent).toBe("Tabs (4)");
     expect(byId("status-indent")?.title).toBe("Indent with tabs, tab width 4");
 
     status.setFile(null);
+    expect(byId("status-line-separator")?.hidden).toBe(true);
     expect(byId("status-encoding")?.hidden).toBe(true);
     expect(byId("status-indent")?.hidden).toBe(true);
   });
