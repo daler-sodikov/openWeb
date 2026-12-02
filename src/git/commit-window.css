@@ -13,3 +13,14 @@
   min-height: 0;
   overflow-y: auto;
 }
+/*
+ * The form scrolls, so its children must not shrink to fit (the error line has
+ * its own overflow and would collapse to nothing). Only the message field
+ * gives way.
+ */
+.tool-window.commit .commit-form > * {
+  flex-shrink: 0;
+}
+.tool-window.commit .commit-form > .commit-message {
+  flex-shrink: 1;
+}
