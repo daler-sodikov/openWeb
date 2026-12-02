@@ -41,8 +41,9 @@ import { overlayOpen } from "../menu/overlays";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
-import { TopBar, type TopBarHost } from "../topbar/top-bar";
+import { appliedTheme, setTheme } from "../theme/theme";
 import { renderTabBar } from "../tabs/tab-bar";
+import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
 import { chordMatches, formatChord } from "../ui/keys";
@@ -243,6 +244,10 @@ export class Workbench implements PaneHost, DocHost {
       },
       toggleToolWindow: (id) => {
         this.layout.toggle(id);
+      },
+      theme: () => appliedTheme(),
+      setTheme: (preference) => {
+        setTheme(preference);
       },
       search: () => {
         this.runAction("searchEverywhere");

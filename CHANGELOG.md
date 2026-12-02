@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (M6-6: popups and theme switch)
+
+- Search, navigation, find and replace, rename, usages, code actions, chooser,
+  hover, diagnostics, completion and signature help use the shared theme colors
+  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
+  same token palette; legacy popup and panel measurements are centralized in
+  the UI tokens.
+- View > Theme offers System, Dark and Light. The selected preference persists
+  in the webview, System follows the operating system, and forced themes update
+  the editor and the rest of the workbench together.
+- A style check now covers the legacy popup, editor tooltip, and tool panel
+  styles alongside the shared primitives, rejecting hardcoded colors and pixel
+  measurements.
+
 ### Added (M6-4b: line separator in the status bar)
 
 Tests written, not run: CI and local runs are frozen until 7 December 2026.
@@ -634,7 +648,11 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   terms changed and are not an icon license (reasons and the pinned commit in
   `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
 
-### Added (M6-3: islands shell and resizable workspace)
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
 
 - The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
   `src/styles/layout.css`). A stripe at the left edge has one button per tool

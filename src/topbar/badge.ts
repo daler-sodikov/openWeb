@@ -8,7 +8,7 @@ export const BADGE_COLORS = 6;
 /** Up to two letters: the first of the first two words, or the first two letters of one word. */
 export function projectInitials(name: string): string {
   const words = name.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
-  const [first, second] = words.map((word) => [...word]);
+  const [first, second] = words.map((word) => Array.from(word));
   if (!first) return "";
   const letters = second ? [first[0], second[0]] : first.slice(0, 2);
   return letters.join("").toUpperCase();

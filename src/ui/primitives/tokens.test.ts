@@ -174,4 +174,19 @@ describe("component styles", () => {
       if (name !== "dom.ts") expect(code, name).not.toMatch(/\.style\./);
     }
   });
+
+  it("keeps popup and tool-window styles on shared color and size tokens", () => {
+    const sources = [
+      { name: "styles.css", file: path.join(process.cwd(), "src/styles.css") },
+      { name: "editor/chrome.css", file: path.join(process.cwd(), "src/editor/chrome.css") },
+      { name: "editor/theme.ts", file: path.join(process.cwd(), "src/editor/theme.ts") },
+    ];
+    for (const { name, file } of sources) {
+      const text = fs.readFileSync(file, "utf8");
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      expect(code, name).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(code, name).not.toMatch(/\brgba?\(|\bhsla?\(/);
+      expect(code, name).not.toMatch(/(?<![A-Za-z0-9_$}])\d+(?:\.\d+)?px\b/);
+    }
+  });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { KeyAction } from "../ipc/bindings";
+import type { ThemePreference } from "../theme/theme";
 import { mnemonicOf } from "../ui/primitives";
 import {
   MENUS,
@@ -90,17 +91,24 @@ const NOTHING: MenuState = {
   running: false,
 };
 
-function fakeHost(state: Partial<MenuState> = {}, shortcuts: Record<string, string> = {}) {
+function fakeHost(
+  state: Partial<MenuState> = {},
+  shortcuts: Record<string, string> = {},
+  theme: ThemePreference = "system",
+) {
   const run = vi.fn<(action: KeyAction) => void>();
   const toggleToolWindow = vi.fn<(id: "project") => void>();
+  const setTheme = vi.fn<(preference: ThemePreference) => void>();
   const host: MenuHost = {
     shortcutFor: (action) => shortcuts[action] ?? "",
     toolWindowShortcut: () => "Alt+1",
     state: () => ({ ...OPEN, ...state }),
     run,
     toggleToolWindow,
+    theme: () => theme,
+    setTheme,
   };
-  return { host, run, toggleToolWindow };
+  return { host, run, toggleToolWindow, setTheme };
 }
 
 /** Every list of entries of a menu: the menu itself and each submenu. */
@@ -295,6 +303,34 @@ describe("resolveEntries", () => {
       resolveEntries(edit, fakeHost(state).host).find((i) => i.label === "&Find");
     expect(find({ hasProject: false })?.disabled).toBe(true);
     expect(find({})?.disabled).toBe(false);
+  });
+
+  it("lists the three themes in View, with a check on the one in use, and applies the one chosen", () => {
+    const view = MENUS.find((m) => m.id === "view")?.entries ?? [];
+    for (const current of ["system", "dark", "light"] as const) {
+      const { host, setTheme } = fakeHost({}, {}, current);
+      const submenu = resolveEntries(view, host).find((i) => i.label === "Th&eme")?.submenu ?? [];
+      expect(submenu.map((i) => i.testId)).toEqual([
+        "menu-theme-system",
+        "menu-theme-dark",
+        "menu-theme-light",
+      ]);
+      expect(submenu.map((i) => i.checked)).toEqual([
+        current === "system",
+        current === "dark",
+        current === "light",
+      ]);
+      submenu.find((i) => i.testId === "menu-theme-light")?.onSelect?.();
+      expect(setTheme).toHaveBeenCalledExactlyOnceWith("light");
+    }
+  });
+
+  it("has the theme choices enabled with no folder and no file (a view setting, not a project action)", () => {
+    const { host } = fakeHost({ hasProject: false, hasEditor: false });
+    const view = MENUS.find((m) => m.id === "view")?.entries ?? [];
+    const theme = resolveEntries(view, host).find((i) => i.label === "Th&eme");
+    expect(theme?.disabled).toBe(false);
+    expect(theme?.submenu?.every((i) => !i.disabled)).toBe(true);
   });
 
   it("drops a submenu that has no entries, and the separator it leaves behind", () => {

@@ -192,10 +192,9 @@ export function renderTabBar(bar: HTMLElement, options: TabBarOptions): void {
       .find((node) => node.dataset.path === hadFocus)
       ?.focus({ preventScroll: true });
   }
-  const reveal =
-    previous === undefined ||
-    previous.activePath !== activePath ||
-    options.tabs.length > previous.count;
+  // `activePath` is a path or null, never undefined, so a missing `previous`
+  // also counts as a different active tab.
+  const reveal = previous?.activePath !== activePath || options.tabs.length > previous.count;
   shown.set(bar, { scrollLeft: strip.scrollLeft, activePath, count: options.tabs.length });
   strip.addEventListener("scroll", () => {
     const state = shown.get(bar);
