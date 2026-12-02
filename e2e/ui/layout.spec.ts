@@ -382,10 +382,10 @@ test("nothing is clipped at the left window edge", async ({ page, project }) => 
   for (const id of ["app-name", "stripe-project", "region-left"]) {
     expect((await box(page.getByTestId(id))).x).toBeGreaterThanOrEqual(0);
   }
-  // No text element of the toolbar, stripe or tree panel starts left of the window.
+  // No text element of the top bar, stripe or tree panel starts left of the window.
   const cut = await page.evaluate(() => {
     const out: string[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>(".toolbar *, .stripe *, .sidebar *")) {
+    for (const el of document.querySelectorAll<HTMLElement>(".topbar *, .stripe *, .sidebar *")) {
       if (![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE)) continue;
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.left < 0) out.push(el.className);

@@ -36,18 +36,7 @@ body {
   overflow: clip;
 }
 
-.islands > .toolbar {
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border-bottom: 0;
-  background: transparent;
-}
-
-/* Keeps its own background: the legacy status colors are only readable
-   (4.5:1) on it, not on the frame. M6-4 restyles the bar. */
-.islands > .status {
-  border-top: 0;
-  padding: var(--ui-space-1) var(--ui-space-3);
-}
+/* The top bar and the status bar are styled in topbar.css and statusbar.css (M6-4). */
 
 .islands-middle {
   /* Defaults until src/layout sets the remembered sizes. */
