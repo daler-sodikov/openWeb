@@ -358,6 +358,7 @@ pub enum KeyAction {
     ShowDiff,
     ToggleBlame,
     RollbackHunk,
+    ShowHistory,
     Run,
     RunContext,
     StopRun,
