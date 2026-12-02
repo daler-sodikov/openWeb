@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T16: fetch, pull and push UI)
+
+- `git_outgoing` (own commit): the commits a push would send, `@{upstream}..HEAD`,
+  newest first, at most 200, from local data only. A branch without upstream (or
+  whose remote-tracking branch was never fetched) reports `hasUpstream: false`.
+- Tauri commands `git_fetch`, `git_pull`, `git_push`, `git_remote_cancel` and
+  `git_outgoing` (thin wrappers) and the `git-remote-progress-event` and
+  `git-remote-finished-event` events.
+- Status bar: Fetch, Pull and Push buttons, `↑ahead ↓behind` counts taken from
+  the status Rust already has (they change only after an explicit fetch, a pull
+  or a push; no automatic fetch), a progress line with Cancel while one runs
+  (one at a time, the buttons are disabled), and an error line with git's own
+  message that stays until clicked. Pull merges.
+- Push opens a dialog with the commits to be pushed; a branch without upstream
+  says so and Push then creates and tracks the remote branch after that
+  confirmation. Nothing ever starts on its own.
+- Not done: Git menu entries and keymap actions for the three operations. The
+  action list lives in `ferrule-settings`, outside this task; see the ROADMAP.
+
 ### Added (P3R-T05: stash)
 
 - Stash in `ferrule-git` and core: `git_stash_push` (with a message; untracked

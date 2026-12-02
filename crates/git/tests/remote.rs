@@ -404,3 +404,26 @@ fn a_run_cancelled_before_it_starts_runs_nothing() {
     assert_eq!(error.kind, K::Cancelled);
     assert_ne!(git(&f.work, &["rev-parse", "origin/main"]), f.remote_main());
 }
+
+#[test]
+fn outgoing_lists_the_unpushed_commits_newest_first_and_nothing_once_pushed() {
+    let f = Fixture::new();
+    let repo = f.repo();
+    assert_eq!(repo.outgoing(50).unwrap(), Some(Vec::new()));
+    commit(&f.work, "b.txt", "b\n", "Add b");
+    commit(&f.work, "c.txt", "c\n", "Add c");
+    let outgoing = repo.outgoing(50).unwrap().unwrap();
+    let subjects: Vec<&str> = outgoing.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["Add c", "Add b"]);
+    assert_eq!(repo.outgoing(1).unwrap().unwrap().len(), 1);
+    run(&repo, push(false)).unwrap();
+    assert_eq!(repo.outgoing(50).unwrap(), Some(Vec::new()));
+}
+
+#[test]
+fn outgoing_is_none_without_an_upstream() {
+    let f = Fixture::new();
+    git(&f.work, &["checkout", "-q", "-b", "topic"]);
+    commit(&f.work, "t.txt", "t\n", "Topic");
+    assert_eq!(f.repo().outgoing(50).unwrap(), None);
+}

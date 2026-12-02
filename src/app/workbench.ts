@@ -264,6 +264,7 @@ export class Workbench implements PaneHost, DocHost {
       this.statusNotice,
       this.statusProblems,
       this.git.branch,
+      this.git.remote.element,
       this.statusPosition,
       this.statusIndex,
       this.statusServer,
@@ -350,6 +351,7 @@ export class Workbench implements PaneHost, DocHost {
       await events.terminalExitedEvent.listen((event) => {
         this.terminal.onExited(event.payload);
       });
+      await this.git.remote.listen();
       await events.gitStatusEvent.listen((event) => {
         this.git.onStatus(event.payload);
       });

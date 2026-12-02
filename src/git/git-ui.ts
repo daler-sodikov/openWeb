@@ -11,6 +11,7 @@ import { DiffView } from "./diff-view";
 import { hunkAt } from "./gutter";
 import { HunkPopup } from "./hunk-popup";
 import { LogWindow } from "./log-window";
+import { RemoteUi } from "./remote-ui";
 import { branchLabel, GitStatusModel, isNewer, type TreeGitClass } from "./status";
 
 export const GIT_ACTIONS: ReadonlySet<KeyAction> = new Set<KeyAction>([
@@ -40,6 +41,8 @@ export class GitUi {
   readonly commit: CommitWindow;
   readonly log: LogWindow;
   readonly branch = document.createElement("button");
+  /** Fetch, pull and push, with the ahead and behind counts. */
+  readonly remote: RemoteUi;
   /** Generation of the status shown (-1: none yet). */
   private shown = -1;
 
@@ -56,6 +59,14 @@ export class GitUi {
       },
       notify: (message) => {
         host.notify(message);
+      },
+    });
+    this.remote = new RemoteUi({
+      notify: (message) => {
+        host.notify(message);
+      },
+      showPopup: (popup) => {
+        host.showPopup(popup);
       },
     });
     this.log = new LogWindow(() => host.activePane()?.doc.path ?? null);
@@ -101,6 +112,7 @@ export class GitUi {
     this.shown = -1;
     this.branch.hidden = true;
     this.branch.textContent = "";
+    this.remote.reset();
     this.commit.update(none);
     this.commit.toggle(false);
     this.log.element.hidden = true;
@@ -112,6 +124,7 @@ export class GitUi {
     this.model.update(status);
     this.host.redrawTree();
     this.commit.update(status);
+    this.remote.onStatus(status);
     // Nothing until there is a real branch or commit (no "detached" with
     // an empty name while the repository is still being looked for).
     const name = branchLabel(status);
