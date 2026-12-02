@@ -261,7 +261,7 @@ impl ProjectRuntime {
             Err(_) => still_running.push("runs (closing failed)".to_owned()),
         }
         // Waits for the server and the processes it started.
-        if tokio::time::timeout(CLOSE_WAIT, self.lsp.stop())
+        if tokio::time::timeout(CLOSE_WAIT, self.lsp.shut_down())
             .await
             .is_err()
         {

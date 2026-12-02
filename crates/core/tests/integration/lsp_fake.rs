@@ -107,6 +107,15 @@ where
     panic!("timed out waiting for {what}");
 }
 
+/// How many times a server has reported `Ready` since the fixture began.
+fn ready_count(f: &Fixture) -> usize {
+    f.events
+        .server_states()
+        .iter()
+        .filter(|state| **state == ServerStateKind::Ready)
+        .count()
+}
+
 async fn ready(f: &Fixture) {
     eventually("the server to be ready", || async {
         f.events.server_states().contains(&ServerStateKind::Ready)
@@ -539,6 +548,7 @@ async fn closing_the_project_stops_its_language_server() {
             .is_empty()
     );
     // Reopening restores the unsaved text from the recovery file.
+    let ready_before = ready_count(&f);
     f.session
         .open_project(f.root.to_string_lossy().into_owned())
         .await
@@ -547,7 +557,30 @@ async fn closing_the_project_stops_its_language_server() {
     assert!(reopened.restored);
     assert_eq!(reopened.text, "// x\nlet a = 1;\n");
     // With the server running again, closing leaves nothing in the folder.
-    ready(&f).await;
+    // The events of the first server are still recorded, so wait for a
+    // `Ready` that came after the reopen: closing while the new server is
+    // still starting is a different case from the one under test.
+    eventually("the restarted server to be ready", || async {
+        ready_count(&f) > ready_before
+    })
+    .await;
     let report = f.session.close_project().await.unwrap();
+    crate::cleanup::remove_project_dir(&f.root, &report.still_running);
+}
+
+/// `open_document` starts the server on a blocking task the editor never
+/// waits for, so it can still be on its way when the project is closed.
+/// Nothing may then start in the closed project's folder.
+#[tokio::test]
+async fn closing_before_the_server_has_started_leaves_nothing_running() {
+    let Some(server) = fake_server() else { return };
+    let f = fixture(&server, &[("a.ts", "let a = 1;\n")]).await;
+    f.session.open_document("a.ts".into()).await.unwrap();
+    let report = f.session.close_project().await.unwrap();
+    assert!(
+        report.still_running.is_empty(),
+        "{:?}",
+        report.still_running
+    );
     crate::cleanup::remove_project_dir(&f.root, &report.still_running);
 }

@@ -45,6 +45,16 @@ All notable changes to this project are documented here. The format follows
 - Not done: Git menu entries and keymap actions for the three operations. The
   action list lives in `ferrule-settings`, outside this task; see the ROADMAP.
 
+### Fixed (B-T30: a language server could start after the project was closed)
+
+- Opening a TypeScript file starts its language server on a background task.
+  If the project was closed before that task reached the server,
+  `close_project` found nothing to stop, reported nothing running, and the
+  server was then started in the closed project's folder (an untracked
+  process that keeps the folder in use, which Windows refuses to delete).
+  Closing now marks the language server service closed first, so a start
+  that comes later does nothing.
+
 ### Added (P3R-T05: stash)
 
 - Stash in `ferrule-git` and core: `git_stash_push` (with a message; untracked
