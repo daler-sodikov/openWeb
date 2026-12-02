@@ -34,9 +34,11 @@ import { GotoLine, RecentFiles } from "../popup/simple-popups";
 import { UsagesPopup } from "../popup/usages";
 import { GIT_ACTIONS, GitUi } from "../git/git-ui";
 import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
+import { IslandsLayout } from "../layout";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { TerminalWindow } from "../terminal/window";
 import { TreeView } from "../tree/tree-view";
+import { uiIcon, type UiIconName } from "../ui/icons";
 import { chordMatches, formatChord } from "../ui/keys";
 import { ProblemsPanel } from "./problems";
 
@@ -91,6 +93,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly git: GitUi;
   private readonly runs: RunUi;
   private readonly debug: DebugUi;
+  private readonly layout: IslandsLayout;
   private serverStatus: ServerStatus | null = null;
   readonly mac: boolean;
   private readonly doubleShift = new DoubleTapDetector("Shift");
@@ -141,7 +144,6 @@ export class Workbench implements PaneHost, DocHost {
     };
     const editorArea = el("div", "editor-area");
     editorArea.append(this.groupsEl, this.welcome);
-    const main = el("section", "main");
     this.terminal = new TerminalWindow({
       mac: this.mac,
       notify: (message) => {
@@ -234,18 +236,6 @@ export class Workbench implements PaneHost, DocHost {
       shortcutFor: (action) => this.shortcutFor(action),
     });
     toolbar.append(this.runs.toolbar);
-    main.append(
-      editorArea,
-      this.problems.element,
-      this.terminal.element,
-      this.runs.window.element,
-      this.debug.window.element,
-      this.git.commit.element,
-      this.git.log.element,
-    );
-
-    const body = el("div", "body");
-    body.append(sidebar, main);
 
     const status = el("footer", "status", "status-bar");
     this.statusServer.type = "button";
@@ -272,9 +262,15 @@ export class Workbench implements PaneHost, DocHost {
       this.statusState,
     );
 
-    const shell = el("div", "workbench");
-    shell.append(toolbar, body, status);
-    root.replaceChildren(shell);
+    this.layout = new IslandsLayout({
+      toolbar,
+      status,
+      editor: editorArea,
+      groups: this.groupsEl,
+      mac: this.mac,
+    });
+    this.registerToolWindows(sidebar);
+    root.replaceChildren(this.layout.element);
     this.updateChrome();
     this.installGlobalKeys();
     void this.listenToBackend();
@@ -1067,6 +1063,55 @@ export class Workbench implements PaneHost, DocHost {
       hint.textContent = "Use Open Folder… or start the app with a folder path.";
     }
     this.welcome.replaceChildren(title, hint);
+  }
+
+  /** Lists every tool window with the layout (stripe buttons, sizes, collapse). */
+  private registerToolWindows(sidebar: HTMLElement): void {
+    this.layout.register({
+      id: "project",
+      title: "Project",
+      side: "left",
+      stripe: "left",
+      element: sidebar,
+      glyph: "P",
+      icon: uiIcon("folder-tree"),
+      shortcut: this.mac ? "⌘1" : "Alt+1",
+      chord: this.mac ? "Mod-1" : "Alt-1",
+      restoreState: true,
+    });
+    const bottom = (
+      id: string,
+      title: string,
+      glyph: string,
+      icon: UiIconName,
+      element: HTMLElement,
+      action: KeyAction,
+      stripe: "left" | "bottom" = "left",
+    ): void => {
+      this.layout.register({
+        id,
+        title,
+        side: "bottom",
+        stripe,
+        element,
+        glyph,
+        icon: uiIcon(icon),
+        shortcut: this.shortcutFor(action),
+        open: () => {
+          this.runAction(action);
+        },
+        close: () => {
+          element.hidden = true;
+          this.active?.view.focus();
+        },
+      });
+    };
+    bottom("problems", "Problems", "!", "triangle-alert", this.problems.element, "toggleProblems");
+    bottom("terminal", "Terminal", ">_", "terminal", this.terminal.element, "toggleTerminal");
+    bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
+    bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
+    bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
+    bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
   /** Bottom tool windows share the space: showing one hides the others. */

@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-3: islands shell and resizable workspace)
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe buttons show icons (folder tree, alert, terminal,
+  check, branch, play) from the icon set of M6-2; their name is the label.
+  Alt+1 does nothing while a text field (a popup's search box, the run
+  chooser) has the keyboard.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits). Escape during a drag,
+  or a pointer the system cancels, puts the panel back to the size it had when
+  the drag began and stores nothing. A handle's reported value (`aria-valuenow`,
+  min and max) follows every drag, key press and reset, the editor groups' handle
+  included.
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights. The smallest window (640 x 400) and the narrowest editor group (160)
+  are written once in `layout.css`; a test compares the window minimum with
+  `src-tauri/tauri.conf.json`.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
+
 ### Added (P3R-T17: local history UI)
 
 - Show History (action `showHistory`, no default key; find it in Search
@@ -54,6 +93,7 @@ All notable changes to this project are documented here. The format follows
   process that keeps the folder in use, which Windows refuses to delete).
   Closing now marks the language server service closed first, so a start
   that comes later does nothing.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
@@ -466,6 +506,7 @@ All notable changes to this project are documented here. The format follows
   logged. Checked against the real Vitest 3.2.7, 4.1.12 and 5.1.1.
 - New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
   `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
+
 ### Added (M6-2: icon system and license allowlist)
 
 - UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,

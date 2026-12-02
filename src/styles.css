@@ -229,12 +229,6 @@ button {
   color: var(--fr-text-muted);
 }
 
-.body {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  min-height: 0;
-}
-
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -301,14 +295,6 @@ button {
 
 .tree-directory .tree-label {
   font-weight: 500;
-}
-
-.main {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  min-width: 0;
-  min-height: 0;
-  position: relative;
 }
 
 .editor-area {
@@ -1150,7 +1136,6 @@ button {
 .tool-window {
   display: flex;
   flex-direction: column;
-  height: 220px;
   min-height: 0;
   border-top: 1px solid var(--fr-border);
   background: var(--fr-surface);
@@ -1298,10 +1283,7 @@ input:-webkit-autofill {
   caret-color: var(--fr-text);
 }
 
-/* Terminal tool window */
-.terminal {
-  height: 260px;
-}
+/* Terminal tool window (sized by the layout) */
 .terminal-header-start {
   display: flex;
   align-items: center;

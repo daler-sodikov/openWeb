@@ -1087,6 +1087,30 @@ dependencies):
   `tokens.css`; the old `--fr-*` light theme follows only the OS until
   migrated, so a forced theme is checked screen by screen in M6-6.
 
+### M6-3 follow-ups (open, found in the review of #31)
+
+- **Layout state is in `localStorage`, on purpose.** Sizes, collapsed windows
+  and the split ratio are view state, so the webview keeps them (key
+  `ferrule.layout.v1.<window>`). They are not per project, and the dev server
+  (`localhost`) and the Tauri origin have separate stores. Settings move to
+  Rust in P4P-T04 (SET-1); the layout state moves with them then.
+- **No teardown.** `IslandsLayout` never removes its capture `keydown`
+  listener, `ResizeObserver` or the `MutationObserver` it makes per tool
+  window, and `current` (`currentLayout()`) is a module global. Fine for one
+  window; a second `Workbench` (tests, a second window) needs a `destroy()`.
+- **`:has()` carries the show/hide logic** of regions and handles. It works on
+  current WebView2 and WKWebView; the oldest webkit2gtk we support on Linux
+  has not been checked, and there is no fallback.
+- **`currentLayout()` exists for the tests.** The right-dock e2e imports
+  `/src/layout/index.ts` through the Vite dev server, so it runs against
+  `bun tauri dev`/the dev server only, not a built bundle. A real second tool
+  window (the Debug window) replaces it when it lands.
+- **A cancelled drag writes the start size back as an explicit size** (not
+  in storage; in memory until the next save), so a panel that was at its
+  default no longer follows a changed default. Harmless today.
+- **Test gaps:** `browserStorage()` when storage throws; the layout is not
+  exercised with two `Workbench` instances.
+
 ## After M5 (feature scope phases 3 and 4)
 
 - Commit graph: lanes, labels, branch and author filters and paging are done (P3R-T06). Open: the perf run and all new tests have not been run; date order can show a lane left open when commit dates run backwards; deep pages without a commit-graph file cost about 300 ms at 100 000 commits.
