@@ -2631,6 +2631,17 @@ pub struct GitPushRequest {
     pub set_upstream: bool,
 }
 
+/// The commits a push would send (`git_outgoing`), from local data only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitOutgoing {
+    /// Whether the branch has an upstream whose remote-tracking branch
+    /// exists. Without one `commits` is empty and a push needs confirming.
+    pub has_upstream: bool,
+    /// Commits of `HEAD` the upstream lacks, newest first (at most 200).
+    pub commits: Vec<GitCommit>,
+}
+
 /// A remote operation was started; progress and the end arrive as events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
