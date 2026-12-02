@@ -2,6 +2,7 @@
 // status bar branch, gutter refresh) and the Git actions.
 import type { DocModel } from "../editor/doc-model";
 import type { EditorPane } from "../editor/editor-pane";
+import { HistoryUi } from "../history/history-ui";
 import { commands, type GitHunk, type GitStatus, type KeyAction } from "../ipc/bindings";
 import { errorMessage } from "../ipc/result";
 import type { Popup } from "../popup/popup";
@@ -22,6 +23,7 @@ export const GIT_ACTIONS: ReadonlySet<KeyAction> = new Set<KeyAction>([
   "showDiff",
   "toggleBlame",
   "rollbackHunk",
+  "showHistory",
 ]);
 
 export interface GitHost {
@@ -41,6 +43,8 @@ export class GitUi {
   readonly model = new GitStatusModel();
   readonly commit: CommitWindow;
   readonly log: LogWindow;
+  /** Show History (local history), reached through the same actions. */
+  private readonly history: HistoryUi;
   readonly branch = document.createElement("button");
   /** Fetch, pull and push, with the ahead and behind counts. */
   readonly remote: RemoteUi;
@@ -71,6 +75,22 @@ export class GitUi {
       },
       showPopup: (popup) => {
         host.showPopup(popup);
+      },
+    });
+    this.history = new HistoryUi({
+      notify: (message) => {
+        host.notify(message);
+      },
+      showPopup: (popup) => {
+        host.showPopup(popup);
+      },
+      activePane: () => host.activePane(),
+      docs: () => host.docs(),
+      openFile: (path) => {
+        host.openFile(path);
+      },
+      showDiff: (path, load) => {
+        host.showPopup(new DiffView(path, load));
       },
     });
     this.log = new LogWindow(() => host.activePane()?.doc.path ?? null);
@@ -179,6 +199,9 @@ export class GitUi {
             }),
           );
         }
+        return;
+      case "showHistory":
+        this.history.run(action);
         return;
       case "showDiff":
         if (pane && this.available()) this.showDiff(pane.doc.path);

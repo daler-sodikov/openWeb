@@ -358,6 +358,7 @@ pub enum KeyAction {
     ShowDiff,
     ToggleBlame,
     RollbackHunk,
+    ShowHistory,
     Run,
     RunContext,
     StopRun,
@@ -2222,6 +2223,17 @@ pub struct HistoryContent {
     pub revision: HistoryRevision,
     /// Its text (line endings as `\n`); `None` if it is not UTF-8 text.
     pub text: Option<String>,
+}
+
+/// What a local-history diff compares a revision with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryDiffAgainst {
+    /// The text of the open document now: what changed since the revision.
+    Current,
+    /// The revision before it, of the same file: what the revision changed
+    /// (a file's first revision is shown as all added).
+    Previous,
 }
 
 /// What `local_history_snapshot` did.
