@@ -64,6 +64,8 @@ test("push with the dialog, fetch, pull, a rejected push and cancel", async ({ p
   await expect(page.getByTestId("remote-counts")).toBeHidden({ timeout: 15_000 });
 
   // Someone else pushes. Behind is only known after an explicit fetch.
+  // The clone predates the app's push; catch up first, like a real teammate.
+  git(other, "pull", "--rebase", "-q");
   commitFile(other, "theirs.txt", "Their commit");
   git(other, "push", "-q", "origin", "main");
   await expect(page.getByTestId("remote-counts")).toBeHidden();
