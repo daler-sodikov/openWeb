@@ -1050,10 +1050,13 @@ the spec and gets its own done-when when it starts.
   windows on one project would overwrite each other's file. Open: macOS and
   Windows runs.
 - Git fetch, pull and push: done in `crates/git` and `core` (P3R-T04), on an
-  explicit command only, with typed events and cancel. The session methods
-  `git_fetch`, `git_pull`, `git_push` and `git_remote_cancel` are not registered
-  as Tauri commands yet and there is no UI; both belong to the fetch/pull/push
-  UI task (P3R-T16). Known gaps: no timeout (the user cancels), a pull cancelled
+  explicit command only, with typed events and cancel. The status bar UI
+  (Fetch, Pull, Push, counts, progress, Cancel, errors, push dialog with the
+  commits to be pushed) is done (P3R-T16). Open from T16: Git menu entries and
+  keymap actions (the action list is in `ferrule-settings`), a choice of pull
+  mode (it merges), choosing the remote for a first push (it is `origin`, else
+  the only one), no styling beyond the status-bar look (M6), the Playwright test
+  `e2e/ui/remote.spec.ts` was written but not run by the author. Known gaps: no timeout (the user cancels), a pull cancelled
   half-way leaves the repository as git does, credentials only through the
   user's helper or ssh agent (no password dialog by design), a user-set
   `GIT_SSH_COMMAND` is respected as is (it may then prompt). Open: macOS/Windows

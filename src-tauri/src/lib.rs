@@ -13,9 +13,9 @@ use std::time::Duration;
 mod events;
 
 pub use events::{
-    DebugEventMessage, FsChanged, GitStatusEvent, IndexStatus, ProblemsChanged, RunFinishedEvent,
-    ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent,
-    encode as encode_event,
+    DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
+    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
+    TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -24,14 +24,15 @@ use ferrule_ipc::{
     CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
     DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
     EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
-    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitLineChanges, GitStash,
-    GitStashFile, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
-    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
-    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
-    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TraceSample, UsageResults, WorkspaceEditResult,
+    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitLineChanges,
+    GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted, GitStash, GitStashFile,
+    GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
+    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
+    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
+    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
+    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
+    UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -858,6 +859,51 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// Fetches from a remote; progress and the end arrive as events. Runs only
+/// because the user asked.
+#[tauri::command]
+#[specta::specta]
+async fn git_fetch(
+    session: SessionState<'_>,
+    request: GitFetchRequest,
+) -> Result<GitRemoteStarted, IpcError> {
+    session.git_fetch(request).await
+}
+
+/// Fetches and integrates the upstream of the current branch.
+#[tauri::command]
+#[specta::specta]
+async fn git_pull(
+    session: SessionState<'_>,
+    request: GitPullRequest,
+) -> Result<GitRemoteStarted, IpcError> {
+    session.git_pull(request).await
+}
+
+/// Pushes the current branch (never forced).
+#[tauri::command]
+#[specta::specta]
+async fn git_push(
+    session: SessionState<'_>,
+    request: GitPushRequest,
+) -> Result<GitRemoteStarted, IpcError> {
+    session.git_push(request).await
+}
+
+/// Cancels the running fetch, pull or push.
+#[tauri::command]
+#[specta::specta]
+async fn git_remote_cancel(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.git_remote_cancel(id).await
+}
+
+/// The commits a push would send, from local data.
+#[tauri::command]
+#[specta::specta]
+async fn git_outgoing(session: SessionState<'_>) -> Result<GitOutgoing, IpcError> {
+    session.git_outgoing().await
+}
+
 /// Stashes the working changes (saving unsaved documents first).
 #[tauri::command]
 #[specta::specta]
@@ -1342,6 +1388,11 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_conflict,
             git_resolve_conflict,
             git_last_commit_message,
+            git_fetch,
+            git_pull,
+            git_push,
+            git_remote_cancel,
+            git_outgoing,
             git_stash_push,
             git_stash_list,
             git_stash_files,
@@ -1391,6 +1442,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             TerminalFrameEvent,
             TerminalExitedEvent,
             GitStatusEvent,
+            GitRemoteProgressEvent,
+            GitRemoteFinishedEvent,
             RunFinishedEvent,
             DebugEventMessage
         ])

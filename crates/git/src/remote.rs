@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::error::GitError;
+use crate::log::{Commit, LOG_FORMAT, parse_log};
 use crate::repo::Repo;
 
 /// How often a running command is checked for cancellation and output.
@@ -317,6 +318,21 @@ impl Repo {
             .map(|l| l.trim().to_owned())
             .filter(|l| !l.is_empty())
             .collect())
+    }
+
+    /// The commits `git push` would send: those of `HEAD` the upstream does
+    /// not have (`@{upstream}..HEAD`), newest first, at most `limit`. `None`
+    /// when the branch has no upstream, or its remote-tracking branch does
+    /// not exist (never fetched). Reads local data only; never contacts the
+    /// remote.
+    pub fn outgoing(&self, limit: usize) -> Result<Option<Vec<Commit>>, GitError> {
+        let limit = format!("-n{limit}");
+        match self.text(&["log", LOG_FORMAT, limit.as_str(), "@{upstream}..HEAD"]) {
+            Ok(out) => Ok(Some(parse_log(&out))),
+            // No upstream, a missing remote-tracking branch, or no commits.
+            Err(GitError::Failed { .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     /// The checked-out branch, `None` when HEAD is detached.
