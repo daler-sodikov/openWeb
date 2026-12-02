@@ -26,6 +26,9 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 /// Progress lines that are only a percentage are sent at most this often.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
+/// The push dialog lists at most this many commits.
+const OUTGOING_LIMIT: usize = 200;
+
 struct Active {
     id: u32,
     operation: ipc::GitRemoteOperation,
@@ -244,6 +247,39 @@ impl Session {
                 format!("no remote operation {id} is running"),
             )),
         }
+    }
+
+    /// The commits a push would send: `@{upstream}..HEAD`, from local data.
+    /// Contacts nothing.
+    pub async fn git_outgoing(&self) -> Result<ipc::GitOutgoing, IpcError> {
+        let runtime = self.runtime()?;
+        runtime.git.discovered(Duration::from_secs(10)).await;
+        let (repo, _) = runtime.git.repo()?;
+        let commits = tokio::task::spawn_blocking(move || repo.outgoing(OUTGOING_LIMIT))
+            .await
+            .map_err(|err| IpcError::new(IpcErrorKind::Internal, err.to_string()))?
+            .map_err(crate::git::git_error)?;
+        Ok(match commits {
+            Some(commits) => ipc::GitOutgoing {
+                has_upstream: true,
+                commits: commits
+                    .into_iter()
+                    .map(|c| ipc::GitCommit {
+                        id: c.id,
+                        short_id: c.short_id,
+                        author: c.author,
+                        email: c.email,
+                        time: crate::git::seconds(c.time),
+                        subject: c.subject,
+                        parents: u32::try_from(c.parents.len()).unwrap_or(u32::MAX),
+                    })
+                    .collect(),
+            },
+            None => ipc::GitOutgoing {
+                has_upstream: false,
+                commits: Vec::new(),
+            },
+        })
     }
 
     async fn start_remote(&self, op: RemoteOp) -> Result<ipc::GitRemoteStarted, IpcError> {

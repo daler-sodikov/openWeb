@@ -198,6 +198,11 @@ exit 2
             .open_project(root.to_string_lossy().into_owned())
             .await
             .unwrap();
+        // The file watcher starts when the index is ready, after
+        // `open_project` returns. The manager runs rewrite `package.json`,
+        // and the model (built when the command starts) only learns of that
+        // from the watcher: a change made before it runs is never reported.
+        crate::packages::wait_for_index(&session).await;
         Fixture {
             session,
             events,
