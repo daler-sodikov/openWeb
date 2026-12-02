@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T15: merge conflict resolver)
+
+- Tauri commands `git_conflicts`, `git_conflict` and `git_resolve_conflict`
+  (thin wrappers over the P3R-T03 core), so the generated bindings now carry
+  the conflict types.
+- A three-pane resolver (ours, an editable result, theirs) for a conflicted
+  file: every conflict has Accept ours, Accept theirs and Accept both; typing in
+  the result settles it with that text. F7 and Shift+F7 move between conflicts,
+  Alt+1/2/3 accept ours/theirs/both for the current one, and Ctrl+Enter (Cmd on
+  macOS) marks resolved. Everything is reachable with the keyboard.
+- "Mark resolved and stage" is the one explicit step: it stays off until every
+  conflict is settled, then Rust writes the file and stages it. Nothing is
+  written before that. An open editor buffer reloads from disk through the
+  existing Rust reload; the UI keeps no copy of the file text.
+- Files the core says to resolve by hand (add/add, delete/modify, both
+  deleted, binary, malformed markers) show the reason and an Open file button
+  instead of the panes.
+- Conflicted files are marked in the project tree with a `!` badge (not only
+  the red color) and listed first in the Commit window under "Merge
+  Conflicts", with a Resolve button (also double-click and Enter on the row).
+- The resolver's styles are in `src/git/conflict-resolver.css`, on CSS
+  variables only.
+
 ### Added (P3R-T05: stash)
 
 - Stash in `ferrule-git` and core: `git_stash_push` (with a message; untracked

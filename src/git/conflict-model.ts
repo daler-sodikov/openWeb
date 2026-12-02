@@ -103,3 +103,22 @@ export function manualMessage(file: GitConflictFile): string | null {
       return "The conflict markers in this file are not in a form Ferrule can read. Fix them by hand, then stage the file.";
   }
 }
+
+/** How many lines of plain text are shown on each side of a conflict. */
+export const CONTEXT_LINES = 3;
+
+/**
+ * The part of the plain text between conflicts that is worth showing: the
+ * lines nearest the conflict on that side. `hidden` is how many lines were
+ * left out. Display only: the text sent to Rust is never taken from here.
+ */
+export function contextNear(
+  text: string,
+  side: "before" | "after",
+  keep = CONTEXT_LINES,
+): { text: string; hidden: number } {
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  if (lines.length <= keep) return { text, hidden: 0 };
+  const shown = side === "before" ? lines.slice(lines.length - keep) : lines.slice(0, keep);
+  return { text: shown.join(""), hidden: lines.length - keep };
+}

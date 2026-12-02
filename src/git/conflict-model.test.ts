@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { GitConflictFile, GitConflictHunk } from "../ipc/bindings";
-import { manualMessage, ResolverState, resolverParts } from "./conflict-model";
+import { contextNear, manualMessage, ResolverState, resolverParts } from "./conflict-model";
 
 function hunk(ours: string, theirs: string): GitConflictHunk {
   return {
@@ -119,5 +119,25 @@ describe("manualMessage", () => {
     ] as const) {
       expect(manualMessage(file({ manual }))).toMatch(/stage/i);
     }
+  });
+});
+
+describe("contextNear", () => {
+  test("keeps short text whole", () => {
+    expect(contextNear("a\nb\n", "before")).toEqual({ text: "a\nb\n", hidden: 0 });
+  });
+
+  test("keeps the lines nearest the conflict", () => {
+    const text = "1\n2\n3\n4\n5\n";
+    expect(contextNear(text, "before", 2)).toEqual({ text: "4\n5\n", hidden: 3 });
+    expect(contextNear(text, "after", 2)).toEqual({ text: "1\n2\n", hidden: 3 });
+  });
+
+  test("counts a last line without a newline", () => {
+    expect(contextNear("1\n2\n3", "before", 2)).toEqual({ text: "2\n3", hidden: 1 });
+  });
+
+  test("an empty text shows nothing", () => {
+    expect(contextNear("", "after")).toEqual({ text: "", hidden: 0 });
   });
 });

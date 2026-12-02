@@ -21,9 +21,12 @@ const LETTERS: Record<GitFile["kind"], string> = {
   ignored: "I",
 };
 
-/** Rows of the commit window: changes first, then unversioned files. */
+/** Rows of the commit window: conflicts, then changes, then unversioned files. */
 export function commitRows(status: GitStatus): CommitRow[] {
-  const tracked = status.files.filter((f) => f.kind !== "untracked" && f.kind !== "ignored");
+  const conflicted = status.files.filter((f) => f.kind === "conflicted");
+  const tracked = status.files.filter(
+    (f) => f.kind !== "untracked" && f.kind !== "ignored" && f.kind !== "conflicted",
+  );
   const untracked = status.files.filter((f) => f.kind === "untracked");
   const rows: CommitRow[] = [];
   const group = (label: string, files: GitFile[]) => {
@@ -33,6 +36,7 @@ export function commitRows(status: GitStatus): CommitRow[] {
       rows.push({ kind: "file", file });
     }
   };
+  group("Merge Conflicts", conflicted);
   group("Changes", tracked);
   group("Unversioned Files", untracked);
   return rows;
@@ -42,6 +46,8 @@ export interface CommitHost {
   showDiff(path: string): void;
   showStashDiff(id: string, path: string): void;
   openFile(path: string): void;
+  /** Opens the merge conflict resolver for a conflicted file. */
+  resolveConflict(path: string): void;
   notify(message: string): void;
 }
 
@@ -223,8 +229,25 @@ export class CommitWindow {
     name.className = "commit-path";
     name.textContent = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
     el.append(box, letter, name);
+    if (file.kind === "conflicted") {
+      const resolve = document.createElement("button");
+      resolve.type = "button";
+      resolve.className = "toolbar-button commit-resolve";
+      resolve.dataset.testid = "commit-resolve";
+      resolve.textContent = "Resolve…";
+      resolve.setAttribute("aria-label", `Resolve conflicts in ${file.path}`);
+      resolve.addEventListener("mousedown", (event) => {
+        event.stopPropagation();
+      });
+      resolve.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.host.resolveConflict(file.path);
+      });
+      el.append(resolve);
+    }
     el.addEventListener("dblclick", () => {
-      this.host.showDiff(file.path);
+      if (file.kind === "conflicted") this.host.resolveConflict(file.path);
+      else this.host.showDiff(file.path);
     });
     return el;
   }
@@ -240,6 +263,9 @@ export class CommitWindow {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
       event.preventDefault();
       this.host.showDiff(row.file.path);
+    } else if (event.key === "Enter" && row.file.kind === "conflicted") {
+      event.preventDefault();
+      this.host.resolveConflict(row.file.path);
     } else if (event.key === "Enter" || event.key === "F4") {
       event.preventDefault();
       this.host.openFile(row.file.path);
