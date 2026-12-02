@@ -466,6 +466,23 @@ All notable changes to this project are documented here. The format follows
   logged. Checked against the real Vitest 3.2.7, 4.1.12 and 5.1.1.
 - New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
   `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
 
 ### Security
 
@@ -597,6 +614,28 @@ is not part of the single-test feature below.
   set through the source map (`.js.map` next to the compiled file or an
   inline map), also for a script that loads later: it stays unverified until
   the script loads, and stops the first time its code runs.
+  `cargo deny` fail on every branch; this is the same change as on `m5a`
+  (B-T20), applied to `m6`. Only `Cargo.lock` changes.
+
+### Added (M6-1: design tokens, fonts and shared primitives)
+
+- `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
+  properties: dark colors from the design spec, an equally complete light
+  theme (WCAG AA text contrast, unit-tested for both), a 4px spacing scale,
+  radii, shadows, control sizes and layers. The theme follows the OS;
+  `data-theme="dark"` or `"light"` on `<html>` forces one.
+- Bundled fonts (Latin subset, SIL OFL 1.1, licenses recorded): Inter for the
+  UI and JetBrains Mono for code, loaded from our own origin.
+- Shared UI primitives in `src/ui/primitives/`: button, icon button, input,
+  tab, tree row, list row, menu (separators, shortcuts, mnemonics,
+  submenus), tooltip, panel header, status bar item and dialog (focus trap,
+  Esc, Enter), with keyboard behavior and unit tests. A test rejects
+  hardcoded colors and pixel sizes in them.
+- Demo: run `bun run dev`, open `http://localhost:1420/?primitives` (add
+  `&theme=light` for the light theme) and you see every primitive in its
+  states; Tab through the dialog to check the focus trap.
+- The M6 plan (slices, branching, verification, risks) is in
+  `docs/ROADMAP.md`. Existing screens are unchanged.
 
 ### Added (M5b-7: frames, variables, evaluate and watches)
 

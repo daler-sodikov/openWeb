@@ -1,0 +1,196 @@
+/*
+ * Ferrule design tokens (docs/M6-DESIGN.md). Dark is the default; the light
+ * theme follows the OS unless `data-theme` on <html> says otherwise
+ * ("dark" or "light"). Components use these variables only: no hardcoded
+ * colors or sizes. The `--fr-*` variables of src/styles.css stay until the
+ * existing screens are migrated.
+ */
+
+/* Fonts are bundled (the CSP allows only our own origin). Latin subset;
+   licenses: src/assets/fonts/*-OFL.txt and THIRD_PARTY_LICENSES.md. */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2");
+}
+
+/* Colors: dark theme (final values from the design spec). */
+:root {
+  --ui-frame-bg: #222428;
+  --ui-panel-bg: #17181b;
+  --ui-editor-bg: #17181b;
+  --ui-editor-line-bg: #1d1e22;
+  --ui-border: #2e3036;
+  --ui-text: #d4d6dc;
+  --ui-text-muted: #9aa0ab;
+  --ui-text-faint: #4d525b;
+  --ui-selection-bg: #34406b;
+  --ui-hover-bg: #2d3036;
+  --ui-accent: #e8a33d;
+  --ui-on-accent: #1a1204;
+  --ui-link: #5fa0f0;
+  --ui-error: #ec7a72;
+  --ui-warning: #e3b341;
+  --ui-success: #5fb878;
+  --ui-popup-bg: #2a2c31;
+  --ui-popup-border: #3a3d44;
+  --ui-shadow-color: rgb(0 0 0 / 45%);
+  --ui-backdrop: rgb(0 0 0 / 50%);
+  color-scheme: dark;
+}
+
+/* Colors: light theme, same structure, text pairs at WCAG AA (4.5:1) or better. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ui-frame-bg: #dfe1e6;
+    --ui-panel-bg: #f8f8f9;
+    --ui-editor-bg: #ffffff;
+    --ui-editor-line-bg: #f1f2f5;
+    --ui-border: #c9ccd3;
+    --ui-text: #1d2025;
+    --ui-text-muted: #545a66;
+    --ui-text-faint: #8d939e;
+    --ui-selection-bg: #c8d6f4;
+    --ui-hover-bg: #e8eaee;
+    --ui-accent: #9a5a0c;
+    --ui-on-accent: #ffffff;
+    --ui-link: #1d5fbf;
+    --ui-error: #b3261e;
+    --ui-warning: #8a5a00;
+    --ui-success: #1d7a3d;
+    --ui-popup-bg: #ffffff;
+    --ui-popup-border: #c9ccd3;
+    --ui-shadow-color: rgb(20 24 32 / 22%);
+    --ui-backdrop: rgb(20 24 32 / 35%);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --ui-frame-bg: #dfe1e6;
+  --ui-panel-bg: #f8f8f9;
+  --ui-editor-bg: #ffffff;
+  --ui-editor-line-bg: #f1f2f5;
+  --ui-border: #c9ccd3;
+  --ui-text: #1d2025;
+  --ui-text-muted: #545a66;
+  --ui-text-faint: #8d939e;
+  --ui-selection-bg: #c8d6f4;
+  --ui-hover-bg: #e8eaee;
+  --ui-accent: #9a5a0c;
+  --ui-on-accent: #ffffff;
+  --ui-link: #1d5fbf;
+  --ui-error: #b3261e;
+  --ui-warning: #8a5a00;
+  --ui-success: #1d7a3d;
+  --ui-popup-bg: #ffffff;
+  --ui-popup-border: #c9ccd3;
+  --ui-shadow-color: rgb(20 24 32 / 22%);
+  --ui-backdrop: rgb(20 24 32 / 35%);
+  color-scheme: light;
+}
+
+/* Everything that is not a color is the same in both themes. */
+:root {
+  /* Spacing: a 4px scale. */
+  --ui-space-0: 0;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+  --ui-space-10: 40px;
+
+  /* Radii. */
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 10px;
+  --ui-radius-pill: 999px;
+
+  /* Lines and focus. */
+  --ui-border-width: 1px;
+  --ui-focus-width: 2px;
+  --ui-focus-ring: var(--ui-focus-width) solid var(--ui-accent);
+  --ui-accent-underline: 2px;
+
+  /* Shadows (layering: frame > popup > panel). */
+  --ui-shadow-sm: 0 1px 2px var(--ui-shadow-color);
+  --ui-shadow-md: 0 4px 12px var(--ui-shadow-color);
+  --ui-shadow-lg: 0 12px 32px var(--ui-shadow-color);
+
+  /* Sizes of controls. */
+  --ui-control-height: 28px;
+  --ui-control-height-sm: 22px;
+  --ui-icon-size: 16px;
+  --ui-row-height: 24px;
+  --ui-indent: 16px;
+  --ui-menu-min-width: 200px;
+  --ui-dialog-min-width: 360px;
+  --ui-dialog-max-width: 640px;
+  --ui-tooltip-max-width: 280px;
+  --ui-dot-size: 8px;
+
+  /* Fonts. */
+  --ui-font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  --ui-font-code:
+    "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", "DejaVu Sans Mono", Menlo,
+    Consolas, monospace;
+  --ui-font-size: 13px;
+  --ui-font-size-sm: 12px;
+  --ui-font-size-title: 14px;
+  --ui-font-weight-medium: 500;
+  --ui-font-weight-strong: 600;
+  --ui-line-height: 1.4;
+
+  /* Layers. */
+  --ui-z-popup: 1000;
+  --ui-z-dialog: 1100;
+  --ui-z-tooltip: 1200;
+
+  /* Motion. */
+  --ui-transition: 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ui-transition: 0s;
+  }
+}
