@@ -1123,11 +1123,17 @@ the spec and gets its own done-when when it starts.
   runs of the TLS tests), npm dependency panel, local history, TODO,
   bookmarks, problems view
 - Git merge conflicts: model and resolution in `crates/git` plus core and IPC
-  types done (P3R-T03). Open: Tauri command wiring for `git_conflicts`,
-  `git_conflict`, `git_resolve_conflict` and the resolver UI (P3R-T15); the
-  new tests were only compiled and clippy-checked, not run (CI is paused until
-  2026-12-07); open editor buffers are not yet reloaded after a resolution is
-  written; `conflict-marker-size` other than 7 is treated as malformed.
+  types done (P3R-T03); Tauri commands and the three-pane resolver done
+  (P3R-T15: Commit window and tree markers, per-conflict accept ours/theirs/
+  both, editable result, Alt+Up/Down navigation, explicit "Mark resolved and stage",
+  open buffers reloaded through the existing Rust reload). Open: the T03 tests
+  and the T15 Playwright spec (`e2e/ui/conflict.spec.ts`) were only compiled
+  and linted by their author and are run by the tester (CI is paused until
+  2026-12-07); the resolver is a modal dialog and does not show the base text
+  of diff3 conflicts; a plain context of three lines is shown between
+  conflicts, not the whole file; a file that still has conflicts after
+  Resolve (another process changed it) is read again only by reopening the
+  resolver; `conflict-marker-size` other than 7 is treated as malformed.
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes
 - WASM plugin API (`wit/`, `plugin-host`)

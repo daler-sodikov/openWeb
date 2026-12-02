@@ -7,6 +7,7 @@ import { errorMessage } from "../ipc/result";
 import type { Popup } from "../popup/popup";
 import { BranchesPopup } from "./branches-popup";
 import { CommitWindow } from "./commit-window";
+import { ConflictResolver } from "./conflict-resolver";
 import { DiffView } from "./diff-view";
 import { hunkAt } from "./gutter";
 import { HunkPopup } from "./hunk-popup";
@@ -56,6 +57,9 @@ export class GitUi {
       },
       openFile: (path) => {
         host.openFile(path);
+      },
+      resolveConflict: (path) => {
+        this.resolveConflict(path);
       },
       notify: (message) => {
         host.notify(message);
@@ -197,6 +201,28 @@ export class GitUi {
 
   showDiff(path: string): void {
     this.host.showPopup(new DiffView(path));
+  }
+
+  /** Opens the three-pane resolver for a conflicted file. */
+  resolveConflict(path: string): void {
+    if (!this.available()) return;
+    const resolver = new ConflictResolver(path, {
+      notify: (message) => {
+        this.host.notify(message);
+      },
+      openFile: (file) => {
+        this.host.openFile(file);
+      },
+      reloadOpen: (file) => {
+        // An open buffer follows the file on disk: Rust reloads it.
+        for (const doc of this.host.docs()) {
+          if (doc.path === file) void doc.onDiskChange();
+        }
+        void commands.gitRefresh();
+      },
+    });
+    this.host.showPopup(resolver);
+    void resolver.load();
   }
 
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void {

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { GitFile } from "../ipc/bindings";
+
 // The window's only IPC call in this test: the last commit message, held
 // until the test releases it.
 let release: (message: string) => void = () => undefined;
@@ -14,13 +16,14 @@ vi.mock("../ipc/bindings", () => ({
   },
 }));
 
-const { CommitWindow } = await import("./commit-window");
+const { CommitWindow, commitRows } = await import("./commit-window");
 
 function setUp() {
   const window = new CommitWindow({
     showDiff: () => undefined,
     showStashDiff: () => undefined,
     openFile: () => undefined,
+    resolveConflict: () => undefined,
     notify: () => undefined,
   });
   document.body.append(window.element);
@@ -63,5 +66,37 @@ describe("Amend", () => {
     release("Last message");
     await settle();
     expect(message.value).toBe("");
+  });
+});
+
+describe("commitRows", () => {
+  it("lists merge conflicts first, in their own group", () => {
+    const file = (path: string, kind: GitFile["kind"]): GitFile => ({
+      path,
+      origPath: null,
+      kind,
+      staged: false,
+      unstaged: true,
+    });
+    const rows = commitRows({
+      unavailable: null,
+      branch: "main",
+      head: "abc",
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      files: [file("b.ts", "modified"), file("a.ts", "conflicted"), file("c.ts", "untracked")],
+      changedDirs: [],
+      ignoredDirs: [],
+      generation: 1,
+    });
+    expect(rows.map((r) => (r.kind === "group" ? r.label : r.file.path))).toEqual([
+      "Merge Conflicts",
+      "a.ts",
+      "Changes",
+      "b.ts",
+      "Unversioned Files",
+      "c.ts",
+    ]);
   });
 });
