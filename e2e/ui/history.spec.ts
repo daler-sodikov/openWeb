@@ -21,8 +21,8 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
   const original = await editorText(page);
 
   // Edit and save three times.
-  await caretToStart(page);
   for (const word of ["one ", "two ", "three "]) {
+    await caretToStart(page);
     await page.keyboard.type(word);
     await page.keyboard.press("ControlOrMeta+s");
     await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).not.toHaveAttribute(
@@ -35,7 +35,7 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
 
   await runAction(page, "Show History");
   const rows = page.getByTestId("history-row");
-  await expect(page.getByTestId("history-popup")).toBeVisible();
+  await expect(page.getByTestId("history")).toBeVisible();
   await expect(rows).toHaveCount(3, { timeout: 15_000 });
   await expect(page.getByTestId("history-message")).toHaveText("3 revisions");
 
@@ -54,7 +54,7 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
 
   // The history is still there (or open it again) and the diff with the
   // previous revision of the second one shows what that save added.
-  if ((await page.getByTestId("history-popup").count()) === 0) {
+  if ((await page.getByTestId("history").count()) === 0) {
     await runAction(page, "Show History");
     await expect(rows).toHaveCount(3);
   }
@@ -64,7 +64,7 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
   await expect(diff).toBeVisible();
   await expect(diff).toContainText("two");
   await page.keyboard.press("Escape");
-  if ((await page.getByTestId("history-popup").count()) === 0) {
+  if ((await page.getByTestId("history").count()) === 0) {
     await runAction(page, "Show History");
     await expect(rows).toHaveCount(3);
   }
@@ -88,7 +88,7 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
   await page.getByTestId("history-revert").focus();
   await expect(page.getByTestId("history-revert")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("history-popup")).toHaveCount(0);
+  await expect(page.getByTestId("history")).toHaveCount(0);
   await expect.poll(() => editorText(page), { timeout: 15_000 }).toBe(`one ${original}`);
 
   // One undo step brings the text before the revert back.
