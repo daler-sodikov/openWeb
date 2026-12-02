@@ -1,0 +1,191 @@
+/* Merge conflict resolver (P3R-T15). Colors come from the theme variables;
+   sizes are the variables below, so the M6 design pass can retune them. */
+:root {
+  --cr-gap: 8px;
+  --cr-pad: 12px;
+  --cr-radius: 4px;
+  --cr-code-size: 12px;
+  --cr-code-line: 1.5;
+  --cr-rows: 6lh;
+  --cr-width: min(1200px, 96vw);
+  --cr-height: 82vh;
+  --cr-focus-ring: 2px;
+}
+
+.popup.conflict-resolver {
+  width: var(--cr-width);
+  max-height: var(--cr-height);
+  height: var(--cr-height);
+}
+
+.cr-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-gap);
+  align-items: center;
+  padding: var(--cr-gap) var(--cr-pad);
+  border-bottom: 1px solid var(--fr-border);
+}
+
+.cr-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-status {
+  color: var(--fr-text-muted);
+}
+
+.cr-error {
+  padding: var(--cr-gap) var(--cr-pad);
+  color: var(--fr-danger);
+  white-space: pre-wrap;
+}
+
+.cr-error[hidden] {
+  display: none;
+}
+
+.cr-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--cr-gap);
+  min-height: 0;
+  padding: var(--cr-gap) var(--cr-pad);
+  overflow: auto;
+}
+
+.cr-message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-gap);
+  align-items: flex-start;
+  padding: var(--cr-pad);
+}
+
+.cr-context {
+  margin: 0;
+  color: var(--fr-text-muted);
+  font-family: var(--fr-font-code);
+  font-size: var(--cr-code-size);
+  line-height: var(--cr-code-line);
+  white-space: pre-wrap;
+}
+
+.cr-skipped {
+  color: var(--fr-text-muted);
+  font-size: var(--cr-code-size);
+  font-style: italic;
+}
+
+.cr-hunk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-gap);
+  padding: var(--cr-gap);
+  border: 1px solid var(--fr-border);
+  border-radius: var(--cr-radius);
+}
+
+.cr-hunk.current {
+  border-color: var(--fr-accent);
+}
+
+.cr-hunk:focus-visible {
+  outline: var(--cr-focus-ring) solid var(--fr-accent);
+}
+
+.cr-hunk[data-resolved="true"] {
+  border-color: var(--fr-git-added);
+}
+
+.cr-hunk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-gap);
+  align-items: center;
+}
+
+.cr-hunk-title {
+  flex: 1 1 auto;
+  color: var(--fr-text-muted);
+  font-size: var(--cr-code-size);
+}
+
+.cr-panes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cr-gap);
+}
+
+.cr-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cr-pane-label {
+  padding-bottom: calc(var(--cr-gap) / 2);
+  color: var(--fr-text-muted);
+  font-size: var(--cr-code-size);
+}
+
+.cr-text {
+  box-sizing: border-box;
+  min-height: var(--cr-rows);
+  margin: 0;
+  padding: calc(var(--cr-gap) / 2) var(--cr-gap);
+  overflow: auto;
+  border: 1px solid var(--fr-border);
+  border-radius: var(--cr-radius);
+  background: var(--fr-bg);
+  color: var(--fr-text);
+  font-family: var(--fr-font-code);
+  font-size: var(--cr-code-size);
+  line-height: var(--cr-code-line);
+  white-space: pre;
+}
+
+.cr-ours .cr-text {
+  background: var(--fr-diff-added-bg);
+}
+
+.cr-theirs .cr-text {
+  background: var(--fr-diff-deleted-bg);
+}
+
+textarea.cr-text {
+  flex: 1 1 auto;
+  resize: vertical;
+}
+
+textarea.cr-text:focus-visible {
+  outline: var(--cr-focus-ring) solid var(--fr-accent);
+}
+
+.cr-hunk button[aria-pressed="true"] {
+  border-color: var(--fr-accent);
+  background: var(--fr-selection);
+}
+
+.cr-header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The tree and the Commit window mark conflicted files with more than a
+   color. */
+.tree-badge {
+  margin-left: var(--cr-gap);
+  color: var(--fr-git-conflicted);
+  font-weight: 700;
+}
+
+.commit-resolve {
+  margin-left: auto;
+}

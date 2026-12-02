@@ -975,6 +975,34 @@ async fn git_graph_page(
     session.git_graph_page(request).await
 }
 
+/// Project files in a merge conflict.
+#[tauri::command]
+#[specta::specta]
+async fn git_conflicts(session: SessionState<'_>) -> Result<Vec<String>, IpcError> {
+    session.git_conflicts().await
+}
+
+/// One conflicted file: its sides and hunks.
+#[tauri::command]
+#[specta::specta]
+async fn git_conflict(
+    session: SessionState<'_>,
+    path: String,
+) -> Result<ferrule_ipc::GitConflictFile, IpcError> {
+    session.git_conflict(path).await
+}
+
+/// Writes a conflicted file with one resolution per hunk (not staged).
+#[tauri::command]
+#[specta::specta]
+async fn git_resolve_conflict(
+    session: SessionState<'_>,
+    path: String,
+    resolutions: Vec<ferrule_ipc::GitConflictResolution>,
+) -> Result<(), IpcError> {
+    session.git_resolve_conflict(path, resolutions).await
+}
+
 /// The last commit's message (for Amend).
 #[tauri::command]
 #[specta::specta]
@@ -1366,6 +1394,9 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stage,
             git_unstage,
             git_commit,
+            git_conflicts,
+            git_conflict,
+            git_resolve_conflict,
             git_last_commit_message,
             git_fetch,
             git_pull,
