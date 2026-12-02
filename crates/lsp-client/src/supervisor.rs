@@ -787,6 +787,47 @@ async fn spawn_and_initialize(shared: &Arc<Shared>) -> Result<Started, LspError>
     let tree = child.id().and_then(ProcessTree::group);
     #[cfg(windows)]
     let tree = child.raw_handle().and_then(ProcessTree::job);
+    match initialize(shared, &mut child).await {
+        Ok((conn, result)) => Ok(Started {
+            conn,
+            child,
+            tree,
+            result,
+        }),
+        Err(err) => {
+            // Stopped (or failed) before the server answered: the process
+            // must be gone when this returns, not merely signalled. Dropping
+            // the child only sends the kill, so a project closed in that
+            // moment would be closed with a server still in its folder.
+            abandon(&shared.config.name, &mut child, tree.as_ref()).await;
+            Err(err)
+        }
+    }
+}
+
+/// How long an abandoned server gets to exit after it was killed.
+const ABANDON_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Ends a server that never finished starting: kills it, waits (bounded) for
+/// the exit, and ends what is left of its process tree.
+async fn abandon(name: &str, child: &mut Child, tree: Option<&ProcessTree>) {
+    // `kill` signals and then waits for the exit, which is what makes the
+    // process gone and not just on its way out.
+    if tokio::time::timeout(ABANDON_TIMEOUT, child.kill())
+        .await
+        .is_err()
+    {
+        tracing::warn!(server = %name, "a server that did not finish starting is slow to exit");
+    }
+    end_tree(name, tree).await;
+}
+
+/// Connects to the spawned server and runs the `initialize` handshake.
+async fn initialize(
+    shared: &Arc<Shared>,
+    child: &mut Child,
+) -> Result<(Connection, InitializeResult), LspError> {
+    let config = &shared.config;
     let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -820,12 +861,7 @@ async fn spawn_and_initialize(shared: &Arc<Shared>) -> Result<Started, LspError>
         )));
     }
     conn.notify::<Initialized>(InitializedParams {})?;
-    Ok(Started {
-        conn,
-        child,
-        tree,
-        result,
-    })
+    Ok((conn, result))
 }
 
 async fn shutdown(conn: &Connection, child: &mut Child) {
