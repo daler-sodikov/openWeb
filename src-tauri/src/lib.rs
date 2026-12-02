@@ -24,15 +24,15 @@ use ferrule_ipc::{
     CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
     DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
     EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
-    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitLineChanges,
-    GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted, GitStash, GitStashFile,
-    GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
-    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
-    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
-    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
-    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
-    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
-    UsageResults, WorkspaceEditResult,
+    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
+    GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
+    GitStash, GitStashFile, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind,
+    NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
+    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
+    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
+    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
+    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
+    TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -965,6 +965,16 @@ async fn git_stash_drop(session: SessionState<'_>, id: String) -> Result<(), Ipc
     session.git_stash_drop(id).await
 }
 
+/// One page of the commit graph: commits with the lanes to draw.
+#[tauri::command]
+#[specta::specta]
+async fn git_graph_page(
+    session: SessionState<'_>,
+    request: GitGraphRequest,
+) -> Result<GitGraphPage, IpcError> {
+    session.git_graph_page(request).await
+}
+
 /// The last commit's message (for Amend).
 #[tauri::command]
 #[specta::specta]
@@ -1362,6 +1372,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_push,
             git_remote_cancel,
             git_outgoing,
+            git_graph_page,
             git_stash_push,
             git_stash_list,
             git_stash_files,

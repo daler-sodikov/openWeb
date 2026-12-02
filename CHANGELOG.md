@@ -34,6 +34,12 @@ All notable changes to this project are documented here. The format follows
   process that keeps the folder in use, which Windows refuses to delete).
   Closing now marks the language server service closed first, so a start
   that comes later does nothing.
+### Added (P3R-T06: commit graph in the History window)
+
+- `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
+- Session API `git_graph_page` (typed IPC): pages of commits with branch, tag and HEAD labels, a branch filter (current, all, one branch) and an author filter (plain text, no graph lines). The cursor carries the lanes, so the server keeps nothing; one overlapping commit detects a changed history (`stale`). Date order is used unless a commit-graph file exists, because `--topo-order` walks the whole history first (about 520 ms before the first page at 100 000 commits, measured with plain git).
+- The Git Log window draws the lanes as SVG, loads pages while scrolling, and has branch and author filters. The per-file history is unchanged.
+- Tests written, not run by the author: `crates/git/tests/graph.rs`, `crates/core/tests/integration/git_graph.rs`, `src/git/graph.test.ts`, `e2e/ui/graph.spec.ts`. Perf check: `cargo run -p ferrule-perf --release --bin git_graph`.
 
 ### Added (P3R-T05: stash)
 

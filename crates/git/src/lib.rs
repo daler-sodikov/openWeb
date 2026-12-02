@@ -11,6 +11,7 @@ mod branches;
 mod conflict;
 mod diff;
 mod error;
+mod graph;
 mod log;
 mod remote;
 mod repo;
@@ -28,6 +29,10 @@ pub use diff::{
     split_rows, unified_rows, word_ranges,
 };
 pub use error::{FailureKind, GitError};
+pub use graph::{
+    Decoration, DecorationKind, GRAPH_FORMAT, GraphCommit, GraphLogQuery, GraphRev, LaneRow, Lanes,
+    assign_lanes, parse_graph_log,
+};
 pub use log::{Commit, LOG_FORMAT, parse_log};
 pub use remote::{
     PullMode, RemoteError, RemoteFailureKind, RemoteOp, RemoteProgress, RemoteSummary, redact,

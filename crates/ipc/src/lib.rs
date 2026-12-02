@@ -1394,6 +1394,124 @@ pub struct GitStashFile {
     pub kind: GitFileKind,
 }
 
+/// Which history the commit graph lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum GitGraphRev {
+    /// The history of the checked-out commit.
+    Current,
+    /// Every branch, remote branch and tag.
+    All,
+    /// One local or remote-tracking branch.
+    #[serde(rename_all = "camelCase")]
+    Branch {
+        /// The branch's short name (`main`, `origin/main`).
+        name: String,
+    },
+}
+
+/// Where the next page of the graph starts. Opaque to the view: it is
+/// handed back as it came. It carries the lanes the previous page ended with,
+/// so the server keeps nothing between requests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphCursor {
+    /// Commits listed so far.
+    pub skip: u32,
+    /// The last commit listed, to notice that the history changed.
+    pub last_id: String,
+    /// What each lane waits for (`null`: a free lane).
+    pub lanes: Vec<Option<String>>,
+}
+
+/// A page of the commit graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphRequest {
+    /// Which history.
+    pub rev: GitGraphRev,
+    /// Only commits whose author contains this text (not a pattern, case
+    /// does not matter). With a filter the list has no graph lines: commits
+    /// are not next to their parents any more.
+    pub author: Option<String>,
+    /// `None` for the first page, else the `next` of the page before.
+    pub cursor: Option<GitGraphCursor>,
+    /// Rows wanted (1 to 1000).
+    pub limit: u32,
+}
+
+/// What a name on a commit is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitRefKind {
+    /// The checked-out commit.
+    Head,
+    /// A local branch.
+    Branch,
+    /// A remote-tracking branch.
+    Remote,
+    /// A tag.
+    Tag,
+}
+
+/// A branch, tag or HEAD on a commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRefLabel {
+    /// The short name.
+    pub name: String,
+    /// What it is.
+    pub kind: GitRefKind,
+}
+
+/// A commit of the graph with the lines to draw beside it. A row is drawn in
+/// two halves, the top (from the row above) and the bottom (to the row below).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphRow {
+    /// Full id.
+    pub id: String,
+    /// Abbreviated id.
+    pub short_id: String,
+    /// Author name.
+    pub author: String,
+    /// Author email.
+    pub email: String,
+    /// Commit time, seconds since the epoch.
+    pub time: u32,
+    /// First line of the message.
+    pub subject: String,
+    /// Number of parents (more than one: a merge).
+    pub parents: u32,
+    /// Branches, tags and HEAD on it.
+    pub refs: Vec<GitRefLabel>,
+    /// Column of the commit's dot.
+    pub lane: u32,
+    /// Columns whose line goes straight through the row.
+    pub passing: Vec<u32>,
+    /// Columns at the top whose lines end at the commit.
+    pub incoming: Vec<u32>,
+    /// Columns at the bottom that start at the commit (its parents).
+    pub outgoing: Vec<u32>,
+    /// Columns the row needs.
+    pub width: u32,
+}
+
+/// A page of the commit graph (`git_graph_page`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphPage {
+    /// The commits of the page, newest first.
+    pub rows: Vec<GitGraphRow>,
+    /// Where the next page starts; `None` at the end of the history.
+    pub next: Option<GitGraphCursor>,
+    /// The history changed since the cursor was made: start again from the
+    /// first page. `rows` is empty.
+    pub stale: bool,
+    /// Whether the rows carry graph lines (not with an author filter).
+    pub graph: bool,
+}
+
 /// Who last changed a line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
