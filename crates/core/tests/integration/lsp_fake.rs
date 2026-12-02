@@ -584,3 +584,49 @@ async fn closing_before_the_server_has_started_leaves_nothing_running() {
     );
     crate::cleanup::remove_project_dir(&f.root, &report.still_running);
 }
+
+/// A server that never answers `initialize` is still starting when the
+/// project is closed. Stopping it used to only signal the process (it was
+/// dropped), so it could still exist when `close_project` returned. It must
+/// be gone: a process left in the folder keeps it in use.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn closing_while_the_server_is_still_starting_leaves_no_process() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scripts = tempfile::tempdir().unwrap();
+    let script = scripts.path().join("never-ready.sh");
+    let pidfile = scripts.path().join("pid");
+    // Records its pid, then waits without ever reading `initialize`.
+    std::fs::write(
+        &script,
+        "#!/bin/sh\necho $$ > \"$(dirname \"$0\")/pid\"\nexec sleep 60\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let f = fixture(&script, &[("a.ts", "let a = 1;\n")]).await;
+    f.session.open_document("a.ts".into()).await.unwrap();
+    // Spawned, and with the `initialize` reply still pending.
+    eventually("the server to be spawned", || async {
+        std::fs::read_to_string(&pidfile).is_ok_and(|t| t.trim().parse::<u32>().is_ok())
+    })
+    .await;
+    let pid: u32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+
+    let report = f.session.close_project().await.unwrap();
+    assert!(
+        report.still_running.is_empty(),
+        "{:?}",
+        report.still_running
+    );
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "the server (pid {pid}) still exists after close_project"
+    );
+    crate::cleanup::remove_project_dir(&f.root, &report.still_running);
+}
