@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "../ipc/bindings";
-import { flattenTree, visibleRange } from "./tree-model";
+import { flattenTree, isLibraryRoot, visibleRange } from "./tree-model";
 
 const dir = (path: string): DirEntry => ({
   name: path.split("/").pop() ?? path,
@@ -55,5 +55,39 @@ describe("visibleRange", () => {
     expect(visibleRange(2000, 100, 20, 1000, 2)).toEqual({ start: 98, end: 107 });
     expect(visibleRange(19_990, 100, 20, 1000, 2)).toEqual({ start: 997, end: 1000 });
     expect(visibleRange(0, 100, 20, 0)).toEqual({ start: 0, end: 0 });
+  });
+});
+
+describe("the project root row", () => {
+  const entries = [dir("node_modules"), dir("src"), file("a.ts")];
+  const kids = new Map<string, DirEntry[]>([["src", [file("src/b.ts")]]]);
+
+  it("comes first, is open, and pushes every row one level in", () => {
+    const rows = flattenTree(entries, kids, new Set(["src"]), { name: "app", path: "/work/app" });
+    expect(rows.map((r) => [r.entry.path, r.depth, r.root === true])).toEqual([
+      ["", 0, true],
+      ["node_modules", 1, false],
+      ["src", 1, false],
+      ["src/b.ts", 2, false],
+      ["a.ts", 1, false],
+    ]);
+    expect(rows[0]?.expanded).toBe(true);
+    expect(rows[0]?.entry.name).toBe("app");
+  });
+
+  it("is absent when no project is given", () => {
+    const rows = flattenTree(entries, kids, new Set());
+    expect(rows.some((r) => r.root)).toBe(false);
+    expect(rows[0]?.depth).toBe(0);
+  });
+});
+
+describe("isLibraryRoot", () => {
+  const row = (entry: DirEntry) => ({ entry, depth: 1, expanded: false });
+  it("is true for the top-level node_modules only", () => {
+    expect(isLibraryRoot(row(dir("node_modules")))).toBe(true);
+    expect(isLibraryRoot(row(dir("packages/a/node_modules")))).toBe(false);
+    expect(isLibraryRoot(row(file("node_modules")))).toBe(false);
+    expect(isLibraryRoot(row(dir("src")))).toBe(false);
   });
 });

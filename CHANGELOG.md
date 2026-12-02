@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-5: project tree and editor chrome)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- Project tree: a root row with the project name and its path (muted), chevron
+  icons, file-type and folder icons, indent guides, greyed ignored entries and
+  a "library root" label on `node_modules`. Still virtualized (rows are placed
+  by index; the root row is part of the same list).
+- Tabs (`src/tabs/`): file icon, a close button that shows on hover, a dot for
+  a modified document (the X replaces it on hover), a scrolling strip with an
+  "all tabs" menu when the tabs do not fit, and a split button with a real
+  icon. The test ids the end-to-end tests read (`tab`, `tab-close`,
+  `tab-dirty`, `split-right`) are unchanged.
+- Editor: fold chevrons in the gutter, a current-line highlight from the
+  tokens, indent guides, an inspection widget at the top right with the error
+  and warning counts of the language server, and diagnostic markers along the
+  scrollbar. Counting and placing only; the diagnostics are Rust's.
+- Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
+  Files, Find in Files, Find Action) with the real shortcuts from the keymap,
+  right-aligned; an action without a binding is not listed.
+- Review fixes: the tree keeps the keyboard after a click (its rows are not
+  focusable; Right, Left and Enter act once) and says which row is current with
+  `aria-activedescendant`; a modified tab shows its dot even when it is not
+  active or hovered; the tab strip is the tablist, with Left, Right, Home and
+  End between tabs, and a rebuild keeps its scroll position and focus; the
+  inspection widget only redraws when its numbers or markers change; greyed
+  tree rows use the muted text color (AA); the row height is read from
+  `--ui-row-height`; the sizes in the new CSS are tokens. Tests written, not
+  run.
+- Unit tests for the tree model, the tab model, the chrome model and the hint
+  list; Playwright tests in `e2e/ui/chrome.spec.ts`.
+
 ### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
 
 - The top bar (`src/topbar/`) shows the product name, the main menu, the open
@@ -566,10 +598,62 @@ All notable changes to this project are documented here. The format follows
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
   for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
   `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch; this is the same change as on `m5a`
+  (B-T20), applied to `m6`. Only `Cargo.lock` changes.
+
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
+
+### Added (M6-3: islands shell and resizable workspace)
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe labels are plain text until the icon set (M6-2) lands.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits).
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
+
   `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
   code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
   back and never calls `origin()` or handles `blob:` URLs; whether Tauri's own
   use of `url` reaches `origin()` was not checked.
+
 - `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
   (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
   both crates are in the lockfile and `cargo deny` fails without them.
