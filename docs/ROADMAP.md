@@ -1125,7 +1125,7 @@ the spec and gets its own done-when when it starts.
 - Git merge conflicts: model and resolution in `crates/git` plus core and IPC
   types done (P3R-T03); Tauri commands and the three-pane resolver done
   (P3R-T15: Commit window and tree markers, per-conflict accept ours/theirs/
-  both, editable result, F7 navigation, explicit "Mark resolved and stage",
+  both, editable result, Alt+Up/Down navigation, explicit "Mark resolved and stage",
   open buffers reloaded through the existing Rust reload). Open: the T03 tests
   and the T15 Playwright spec (`e2e/ui/conflict.spec.ts`) were only compiled
   and linted by their author and are run by the tester (CI is paused until

@@ -124,17 +124,19 @@ describe("ConflictResolver", () => {
     expect(calls[0]).toContain(JSON.stringify({ choice: "edited", text: "mine\n" }));
   });
 
-  it("moves between conflicts with F7 and Shift+F7, and settles with Alt+1", async () => {
+  it("moves between conflicts with Alt+Down and Alt+Up, and settles with Alt+1", async () => {
     const { resolver, q, area } = await open();
     expect(q("cr-status").textContent).toContain("Conflict 1 of 2");
-    resolver.element.dispatchEvent(new KeyboardEvent("keydown", { key: "F7", bubbles: true }));
+    resolver.element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }),
+    );
     expect(q("cr-status").textContent).toContain("Conflict 2 of 2");
     resolver.element.dispatchEvent(
       new KeyboardEvent("keydown", { key: "1", code: "Digit1", altKey: true, bubbles: true }),
     );
     expect(area("cr-result", 1).value).toBe("a2\n");
     resolver.element.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "F7", shiftKey: true, bubbles: true }),
+      new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }),
     );
     expect(q("cr-status").textContent).toContain("Conflict 1 of 2");
   });

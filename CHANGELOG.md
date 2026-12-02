@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format follows
   the conflict types.
 - A three-pane resolver (ours, an editable result, theirs) for a conflicted
   file: every conflict has Accept ours, Accept theirs and Accept both; typing in
-  the result settles it with that text. F7 and Shift+F7 move between conflicts,
+  the result settles it with that text. Alt+Down and Alt+Up move between conflicts (not F7, which is Step Into),
   Alt+1/2/3 accept ours/theirs/both for the current one, and Ctrl+Enter (Cmd on
   macOS) marks resolved. Everything is reachable with the keyboard.
 - "Mark resolved and stage" is the one explicit step: it stays off until every

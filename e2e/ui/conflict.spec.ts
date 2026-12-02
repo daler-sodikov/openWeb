@@ -85,8 +85,8 @@ test("resolve two conflicts differently, mark resolved and stage", async ({ page
   await expect(hunks.nth(0).getByTestId("cr-result")).toHaveValue(/main 4/);
   await expect(resolver.getByTestId("cr-resolve")).toBeDisabled();
 
-  // The second with the keyboard only: F7 moves to it, Alt+2 takes theirs.
-  await page.keyboard.press("F7");
+  // The second with the keyboard only: Alt+Down moves to it, Alt+2 takes theirs.
+  await page.keyboard.press("Alt+ArrowDown");
   await expect(resolver.getByTestId("cr-status")).toContainText("Conflict 2 of 2");
   await page.keyboard.press("Alt+2");
   await expect(hunks.nth(1).getByTestId("cr-result")).toHaveValue(/feature 20/);

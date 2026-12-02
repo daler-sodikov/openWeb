@@ -76,11 +76,11 @@ export class ConflictResolver extends Popup {
     this.previous = button("Previous conflict", "cr-previous", () => {
       this.go(-1);
     });
-    this.previous.title = "Previous conflict (Shift+F7)";
+    this.previous.title = "Previous conflict (Alt+Up)";
     this.next = button("Next conflict", "cr-next", () => {
       this.go(1);
     });
-    this.next.title = "Next conflict (F7)";
+    this.next.title = "Next conflict (Alt+Down)";
     this.resolve = button("Mark resolved and stage", "cr-resolve", () => {
       void this.markResolved();
     });
@@ -328,9 +328,11 @@ export class ConflictResolver extends Popup {
   private onKey(event: KeyboardEvent): void {
     const state = this.state;
     if (!state) return;
-    if (event.key === "F7") {
+    // Not F7: the workbench binds it (Step Into) in the capture phase, so a
+    // dialog never sees it. Alt+1/2/3, Alt+Up/Down and Ctrl+Enter are free.
+    if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      this.go(event.shiftKey ? -1 : 1);
+      this.go(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.altKey && ["Digit1", "Digit2", "Digit3"].includes(event.code)) {
       event.preventDefault();
       const side = (["ours", "theirs", "both"] as const)[Number(event.code.slice(-1)) - 1];
