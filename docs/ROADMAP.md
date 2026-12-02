@@ -1129,3 +1129,9 @@ the spec and gets its own done-when when it starts.
 - Settings UI, keymap editor, themes
 - WASM plugin API (`wit/`, `plugin-host`)
 - Auto-update, i18n, accessibility review
+
+- Local history UI (P3R-T17): Show History for the active file or the project,
+  diff with current/previous, Revert as one undo step, Put Label. Open: entry
+  from the tree for a folder (M6 tree chrome), labelling an existing revision
+  (a label is a new manual snapshot), the Playwright test
+  `e2e/ui/history.spec.ts` was written but not run by the author.

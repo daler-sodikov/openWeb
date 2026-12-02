@@ -628,6 +628,24 @@ export class DocModel {
     }, delay);
   }
 
+  /** Puts a local-history revision into the buffer as one undo step. */
+  restoreRevision(revisionId: number): Promise<void> {
+    return this.enqueue(async () => {
+      await this.pushAll();
+      const result = unwrap(
+        await commands.localHistoryRestore(this.docId, revisionId, getSyncedVersion(this.hub)),
+      );
+      this.applyBackendEdits(result.updates);
+      this.setStatus(result.status);
+    });
+  }
+
+  /** Takes a labelled snapshot of the current text (what is shown, saved or not). */
+  async putLabel(label: string): Promise<void> {
+    await this.flush();
+    unwrap(await commands.localHistorySnapshot(this.docId, label));
+  }
+
   /** Rolls a hunk back to the index text, as one undo step. */
   async rollback(hunk: GitHunk): Promise<void> {
     let version = 0;
