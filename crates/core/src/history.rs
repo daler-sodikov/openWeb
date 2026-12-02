@@ -172,6 +172,76 @@ impl Session {
         .await
     }
 
+    /// A revision of an open document's file against the document's current
+    /// text, or against the revision before it, as rows ready to draw. The
+    /// first revision has no previous one and is shown as all added.
+    pub async fn local_history_diff(
+        &self,
+        doc_id: DocId,
+        revision_id: u32,
+        against: ipc::HistoryDiffAgainst,
+        mode: ipc::GitDiffMode,
+    ) -> Result<ipc::GitDiff, IpcError> {
+        let store = self.history_store()?;
+        let handle = self.doc(doc_id)?;
+        blocking(move || {
+            let id = u64::from(revision_id);
+            let revision = store.revision(id).ok_or_else(|| {
+                IpcError::new(IpcErrorKind::NotFound, format!("no revision {revision_id}"))
+            })?;
+            if revision.path != handle.rel_path {
+                return Err(IpcError::new(
+                    IpcErrorKind::InvalidArgument,
+                    "that revision belongs to another file",
+                ));
+            }
+            let text_of = |revision: &Revision| -> Result<String, IpcError> {
+                let bytes = store.read(revision.id).map_err(|e| history_error(&e))?;
+                let decoded = ferrule_vfs::decode(&bytes)
+                    .map_err(|e| IpcError::new(IpcErrorKind::InvalidArgument, e.to_string()))?;
+                Ok(decoded.text.replace("\r\n", "\n"))
+            };
+            let name = |revision: &Revision| match &revision.label {
+                Some(label) => format!("Revision {} ({label})", revision.id),
+                None => format!("Revision {}", revision.id),
+            };
+            let this = text_of(&revision)?;
+            let (old_label, old, new_label, new) = match against {
+                ipc::HistoryDiffAgainst::Current => {
+                    let current = handle.lock()?.doc.text().replace("\r\n", "\n");
+                    (name(&revision), this, "Current text".to_owned(), current)
+                }
+                ipc::HistoryDiffAgainst::Previous => {
+                    let previous = store
+                        .list_file(&revision.path)
+                        .into_iter()
+                        .skip_while(|r| r.id != revision.id)
+                        .nth(1);
+                    match previous {
+                        Some(previous) => {
+                            (name(&previous), text_of(&previous)?, name(&revision), this)
+                        }
+                        None => (
+                            "(no earlier revision)".to_owned(),
+                            String::new(),
+                            name(&revision),
+                            this,
+                        ),
+                    }
+                }
+            };
+            Ok(crate::git::diff_of_texts(
+                revision.path.clone(),
+                old_label,
+                new_label,
+                &old,
+                &new,
+                mode,
+            ))
+        })
+        .await
+    }
+
     /// Takes a snapshot of an open document's current text on request, with
     /// an optional label (kept even if the text equals the latest revision).
     pub async fn local_history_snapshot(

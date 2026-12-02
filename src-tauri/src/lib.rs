@@ -26,8 +26,9 @@ use ferrule_ipc::{
     EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
     GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
     GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
-    GitStash, GitStashFile, GitStatus, Highlights, HoverResult, IpcError, KeyBinding, NavKind,
-    NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
+    GitStash, GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst,
+    HistoryRevision, HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
+    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
     RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
     RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
     StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
@@ -859,6 +860,67 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// The local-history revisions of a file, or of a folder, newest first.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_list(
+    session: SessionState<'_>,
+    path: String,
+    folder: bool,
+) -> Result<Vec<HistoryRevision>, IpcError> {
+    session.local_history_list(path, folder).await
+}
+
+/// The text of a local-history revision.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_read(
+    session: SessionState<'_>,
+    id: u32,
+) -> Result<HistoryContent, IpcError> {
+    session.local_history_read(id).await
+}
+
+/// A revision against the current text or the previous revision.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_diff(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    revision_id: u32,
+    against: HistoryDiffAgainst,
+    mode: GitDiffMode,
+) -> Result<GitDiff, IpcError> {
+    session
+        .local_history_diff(doc_id, revision_id, against, mode)
+        .await
+}
+
+/// Takes a labelled snapshot of an open document.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_snapshot(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    label: Option<String>,
+) -> Result<HistorySnapshot, IpcError> {
+    session.local_history_snapshot(doc_id, label).await
+}
+
+/// Puts a revision into the document as one undo step.
+#[tauri::command]
+#[specta::specta]
+async fn local_history_restore(
+    session: SessionState<'_>,
+    doc_id: DocId,
+    revision_id: u32,
+    version: u32,
+) -> Result<DocumentReload, IpcError> {
+    session
+        .local_history_restore(doc_id, revision_id, version)
+        .await
+}
+
 /// Fetches from a remote; progress and the end arrive as events. Runs only
 /// because the user asked.
 #[tauri::command]
@@ -1411,6 +1473,11 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stash_apply,
             git_stash_pop,
             git_stash_drop,
+            local_history_list,
+            local_history_read,
+            local_history_diff,
+            local_history_snapshot,
+            local_history_restore,
             run_configurations,
             save_run_configuration,
             delete_run_configuration,

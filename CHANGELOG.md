@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T17: local history UI)
+
+- Show History (action `showHistory`, no default key; find it in Search
+  Everywhere): the local history of the active file, or of the whole project
+  when no file is open. A virtualized list of revisions with time, label (or
+  why it was taken) and size. Up/Down and Enter (diff with the current text);
+  every button is reachable by Tab.
+- Diff with Current and Diff with Previous reuse the existing diff view. The
+  rows come from Rust (`local_history_diff`, with `HistoryDiffAgainst`); a
+  file's first revision has no previous one and is shown as all added (the
+  window says so instead of opening an empty diff).
+- Revert puts the revision into the buffer as one undo step
+  (`local_history_restore`; the replaced text is snapshotted first). Put Label
+  takes a labelled snapshot of the current text.
+- Tauri commands `local_history_list`, `local_history_read`,
+  `local_history_snapshot`, `local_history_restore` and `local_history_diff`.
+- Not done: a folder's history from the tree (the tree chrome is in the M6
+  work), a Revert/Diff for a revision of a file that is not open opens the
+  file first.
+
 ### Added (P3R-T16: fetch, pull and push UI)
 
 - `git_outgoing` (own commit): the commits a push would send, `@{upstream}..HEAD`,
