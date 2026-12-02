@@ -3,7 +3,17 @@
 // undo step, all reachable from the keyboard.
 import type { Page } from "@playwright/test";
 
-import { caretToStart, editor, editorText, expect, keys, openApp, openFile, test } from "./harness";
+import {
+  backend,
+  caretToStart,
+  editor,
+  editorText,
+  expect,
+  keys,
+  openApp,
+  openFile,
+  test,
+} from "./harness";
 
 async function runAction(page: Page, name: string): Promise<void> {
   await page.keyboard.press(keys.gotoAction);
@@ -32,6 +42,21 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
   }
   const current = await editorText(page);
   expect(current.startsWith("three two one ")).toBe(true);
+
+  // A save only queues its snapshot for the history worker, and the window
+  // lists once when it opens. Wait until the store has all three revisions.
+  await expect
+    .poll(
+      async () =>
+        (
+          (await backend("local_history_list", {
+            path: "src/utils/format.ts",
+            folder: false,
+          })) as unknown[]
+        ).length,
+      { timeout: 15_000 },
+    )
+    .toBe(3);
 
   await runAction(page, "Show History");
   const rows = page.getByTestId("history-row");
