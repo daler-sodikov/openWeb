@@ -4,6 +4,7 @@
 import { commands, type GitFile, type GitStatus } from "../ipc/bindings";
 import { errorMessage, unwrap } from "../ipc/result";
 import { VirtualList } from "../ui/virtual-list";
+import "./commit-window.css";
 import { StashSection } from "./stash-section";
 
 const ROW = 22;
