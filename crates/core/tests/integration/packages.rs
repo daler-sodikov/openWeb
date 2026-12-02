@@ -198,7 +198,14 @@ async fn switching_the_lock_file_changes_the_manager() {
     fs::write(root.join("pnpm-lock.yaml"), "").unwrap();
     let model = model_where(&session, |m| m.manager == Some(PackageManager::Pnpm)).await;
     assert_eq!(model.lockfile.as_deref(), Some("pnpm-lock.yaml"));
-    assert!(events.packages_changed().iter().any(|c| c.manager_changed));
+    // The model is updated under its lock and the event is emitted after
+    // that, so the model can show the new manager a moment before the event
+    // exists. Wait for the event instead of reading it once.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !events.packages_changed().iter().any(|c| c.manager_changed) {
+        assert!(Instant::now() < deadline, "no manager_changed event");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[tokio::test]
