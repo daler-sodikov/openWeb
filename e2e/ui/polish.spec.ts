@@ -45,7 +45,8 @@ test("breadcrumbs follow the caret and navigate", async ({ page, project }) => {
   await page.keyboard.press(keys.gotoLine);
   await page.getByTestId("goto-line-input").fill("14:8");
   await page.keyboard.press("Enter");
-  const crumbs = page.locator(".editor-host:not([hidden]) [data-testid='crumb']");
+  // The breadcrumbs live in the status bar (M6-4), not under the editor.
+  const crumbs = page.getByTestId("status-bar").getByTestId("crumb");
   await expect(crumbs).toHaveText(["App", "main", "Counter"]);
   await crumbs.first().click();
   await expect(page.getByTestId("status-position")).toHaveText("9:8");

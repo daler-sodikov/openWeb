@@ -1070,6 +1070,26 @@ Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land
 - The tree and the tab strip are keyboard-complete for the arrows, Home, End,
   Enter and Space; type-ahead (typing a name to jump to it) is not done.
 
+### M6-4 follow-ups (from the review of MUD-T04)
+
+Small, none blocks M6. The dead legacy CSS is MUD-T06.
+
+- Derive the menu's enablement (`NEEDS_EDITOR`, `CHANGES_TEXT` in
+  `src/menu/model.ts`) and the guards of `Workbench.runAction` from one table,
+  so adding an action cannot make them disagree. Today a comment points at it.
+- `renderLabel` in `menu-bar.ts` is a copy of the private one in the menu
+  primitive; export that one.
+- The file name in the breadcrumbs should shrink last (it shrinks like the
+  other segments now), and a cut segment should have a `title` with its full
+  text.
+- The Edit menu has no Cut, Copy, Paste or Select All: CodeMirror handles the
+  keys, and menu entries need clipboard actions in the keymap first.
+- `updateBreadcrumbs()` rebuilds the breadcrumbs and the file facts on every
+  chrome update; skip it when nothing changed.
+- `TopBar.dispose()` and `MenuBar.dispose()` are never called: the workbench
+  has no teardown (it lives as long as the window). Call them when it gets one.
+- Alt alone (press and release) does not focus the menu bar; F10 does.
+
 ## After M5 (feature scope phases 3 and 4)
 
 - HTTP client (`.http` files), npm dependency panel, local history, TODO,

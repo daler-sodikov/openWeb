@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
+
+- The top bar (`src/topbar/`) shows the product name, the main menu, the open
+  project (a small badge with its initials in a color taken from its name, and
+  its name), the run toolbar and a Search Everywhere icon that names the real
+  shortcut. The old "Open Folder…" button is now File > Open Folder…. There is
+  no settings icon: no settings action exists yet, and a button that does
+  nothing is not shown.
+- The main menu (`src/menu/`): File, Edit, View, Navigate, Code, Refactor, Run,
+  Tools, Git, Window and Help, with submenus, separators, right-aligned
+  shortcuts and mnemonics (Alt+letter opens a menu on Linux and Windows; Left
+  and Right move between menus; hovering another title switches while one is
+  open). Every item runs a real action, and its shortcut text comes from the
+  keymap the backend serves, so a changed binding shows up in the menu. An item
+  whose action cannot run now (no folder, no open file, a read-only library
+  file) is disabled; actions that are not built yet (the Debug window, Extract
+  refactorings) have no item.
+- The status bar (`src/statusbar/`) now holds the breadcrumbs on the left
+  (project, folders, file, then the scopes around the caret; the scopes move the
+  caret, the path is text). They replace the separate bar under each editor,
+  which is removed. On the right: line:col, encoding, indentation (from
+  EditorConfig or detected) and the TypeScript server state, next to the
+  existing language, saved or modified, problem counts and Git branch.
+- Keyboard (from review): Alt+letter no longer opens a menu while a popup or a
+  dialog is open; Home and End jump to the first and last menu; F10 (Linux and
+  Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
+  disabled while nothing runs. Tests written, not run (CI is frozen until
+  7 December 2026).
+- Not shown: the line separator. The backend normalizes it away when it opens a
+  file and does not tell the view which one the file had, so a label would be a
+  guess; it needs a field on the opened document from Rust first.
+- Demo: run `bun tauri dev` and open a folder. You see the menu bar at the top;
+  press Alt+F (Linux and Windows) or click File and read each shortcut; open a
+  `.tsx` file, put the caret inside a component and read the path and scopes at
+  the bottom left, the position, UTF-8 and indentation on the right.
+
 ### Added (M6-3: islands shell and resizable workspace)
 
 - The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
