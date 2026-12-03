@@ -1,0 +1,83 @@
+/*
+ * Colors of the file-type icons we draw ourselves (src/ui/ferrule/), one
+ * palette per theme, chosen so every icon reaches 3:1 against the panel,
+ * editor, popup, hover and selection backgrounds of src/styles/tokens.css and
+ * its letters reach 4.5:1 on their badge (icons.test.ts checks both). The
+ * theme rules mirror tokens.css: dark by default, light by the OS, and
+ * `data-theme` forces either.
+ */
+:root {
+  --ui-icon-js: #e8c33a;
+  --ui-icon-ts: #4c9be8;
+  --ui-icon-react: #52c7e0;
+  --ui-icon-json: #b48ae0;
+  --ui-icon-markdown: #8e9bb0;
+  --ui-icon-css: #3fb8b0;
+  --ui-icon-scss: #e072a8;
+  --ui-icon-less: #7d9cea;
+  --ui-icon-html: #ec8a4a;
+  --ui-icon-vue: #4fbf8a;
+  --ui-icon-svelte: #f2703f;
+  --ui-icon-yaml: #e47a93;
+  --ui-icon-config: #8f96a3;
+  --ui-icon-env: #c0ad3e;
+  --ui-icon-lock: #8f96a3;
+  --ui-icon-default: #9aa0ab;
+  --ui-icon-folder: #8aa4c8;
+  --ui-icon-on-badge: #17181b;
+  --ui-icon-stroke: 1.75;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ui-icon-js: #8a6a00;
+    --ui-icon-ts: #1f66b3;
+    --ui-icon-react: #0b7a8f;
+    --ui-icon-json: #7a45b0;
+    --ui-icon-markdown: #55627a;
+    --ui-icon-css: #0c7a74;
+    --ui-icon-scss: #b02d6e;
+    --ui-icon-less: #2f55b3;
+    --ui-icon-html: #b24d0c;
+    --ui-icon-vue: #1d7a54;
+    --ui-icon-svelte: #b83a0b;
+    --ui-icon-yaml: #a02c48;
+    --ui-icon-config: #565d6b;
+    --ui-icon-env: #6e6200;
+    --ui-icon-lock: #565d6b;
+    --ui-icon-default: #565d6b;
+    --ui-icon-folder: #4a6a9a;
+    --ui-icon-on-badge: #ffffff;
+  }
+}
+:root[data-theme="light"] {
+  --ui-icon-js: #8a6a00;
+  --ui-icon-ts: #1f66b3;
+  --ui-icon-react: #0b7a8f;
+  --ui-icon-json: #7a45b0;
+  --ui-icon-markdown: #55627a;
+  --ui-icon-css: #0c7a74;
+  --ui-icon-scss: #b02d6e;
+  --ui-icon-less: #2f55b3;
+  --ui-icon-html: #b24d0c;
+  --ui-icon-vue: #1d7a54;
+  --ui-icon-svelte: #b83a0b;
+  --ui-icon-yaml: #a02c48;
+  --ui-icon-config: #565d6b;
+  --ui-icon-env: #6e6200;
+  --ui-icon-lock: #565d6b;
+  --ui-icon-default: #565d6b;
+  --ui-icon-folder: #4a6a9a;
+  --ui-icon-on-badge: #ffffff;
+}
+
+/* Every icon is one square, sized by the token, in the text color. */
+.ui-icon {
+  flex: none;
+  width: var(--ui-icon-size, 16px);
+  height: var(--ui-icon-size, 16px);
+}
+/* Lucide line icons: a little lighter than their native 2 at this size. */
+.ui-icon-line {
+  stroke-width: var(--ui-icon-stroke);
+}

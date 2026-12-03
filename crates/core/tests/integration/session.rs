@@ -10,7 +10,7 @@ use std::time::Duration;
 use ferrule_core::{NoEvents, Session};
 use ferrule_ipc::{
     CaretDirection, ChangeTransaction, DocId, EditKind, EditorSelection, EntryKind, IpcErrorKind,
-    SelectionRange, TextEdit, TokenClass,
+    LineSeparator, SelectionRange, TextEdit, TokenClass,
 };
 
 const AUTOSAVE: Duration = Duration::from_millis(20);
@@ -319,4 +319,61 @@ fn keymap_has_every_action() {
     // (no default keys in the IntelliJ keymap). The eight debug actions all
     // have one.
     assert_eq!(ferrule_core::keymap().len(), 52);
+}
+
+/// The separator an opened document reports: the dominant style of the file,
+/// `Lf` on a tie, the same one a save writes back.
+#[tokio::test]
+async fn an_opened_document_reports_its_line_separator() {
+    let dir = project_dir();
+    let root = dir.path().join("demo");
+    let files: [(&str, &str, LineSeparator); 7] = [
+        ("lf.txt", "a\nb\nc\n", LineSeparator::Lf),
+        ("crlf.txt", "a\r\nb\r\nc\r\n", LineSeparator::CrLf),
+        // Mixed: two CRLF against one LF, then one CRLF against two LF.
+        ("mixed-crlf.txt", "a\r\nb\r\nc\n", LineSeparator::CrLf),
+        ("mixed-lf.txt", "a\r\nb\nc\n", LineSeparator::Lf),
+        // A tie goes to LF, and so does a file with no line break at all.
+        ("tie.txt", "a\r\nb\n", LineSeparator::Lf),
+        ("none.txt", "no break", LineSeparator::Lf),
+        // A lone CR is converted, and written back as the detected style.
+        ("cr.txt", "a\rb\rc\r", LineSeparator::Lf),
+    ];
+    for (name, text, _) in &files {
+        fs::write(root.join(name), text).unwrap();
+    }
+    let session = session(dir.path()).await;
+    for (name, _, expected) in files {
+        let doc = session.open_document(name.into()).await.unwrap();
+        assert_eq!(doc.line_separator, expected, "{name}");
+        // The text handed to the view always has `\n`.
+        assert!(!doc.text.contains('\r'), "{name}");
+    }
+    // The fixture of this file: CRLF.
+    let win = session.open_document("src/win.ts".into()).await.unwrap();
+    assert_eq!(win.line_separator, LineSeparator::CrLf);
+}
+
+/// An EditorConfig `end_of_line` takes effect on save, and the separator the
+/// document reports from then on is the one it was written with.
+#[tokio::test]
+async fn a_saved_document_reports_the_separator_it_was_written_with() {
+    let dir = project_dir();
+    let root = dir.path().join("demo");
+    fs::write(
+        root.join(".editorconfig"),
+        "root = true\n[*]\nend_of_line = lf\n",
+    )
+    .unwrap();
+    let session = session(dir.path()).await;
+    let doc = session.open_document("src/win.ts".into()).await.unwrap();
+    assert_eq!(doc.line_separator, LineSeparator::CrLf, "as read from disk");
+    session.save_document(doc.doc_id).await.unwrap();
+    assert_eq!(
+        fs::read(root.join("src/win.ts")).unwrap(),
+        b"let x = 1;\nlet y = 2;\n"
+    );
+    session.close_document(doc.doc_id).await.unwrap();
+    let again = session.open_document("src/win.ts".into()).await.unwrap();
+    assert_eq!(again.line_separator, LineSeparator::Lf);
 }

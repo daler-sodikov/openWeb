@@ -1,0 +1,64 @@
+/* Project tree rows (M6-5): the primitive's row, placed by index so the list
+   stays virtualized. Colors and sizes come from the design tokens. */
+.tree-spacer .tree-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: var(--ui-row-height);
+  padding-left: var(--ui-space-1);
+  padding-right: var(--ui-space-2);
+  color: var(--ui-text);
+  font-size: var(--ui-font-size);
+  user-select: none;
+}
+.tree-spacer .tree-row:hover {
+  background: var(--ui-hover-bg);
+}
+.tree-spacer .tree-row.selected,
+.tree-spacer .tree-row[aria-selected="true"] {
+  background: var(--ui-selection-bg);
+}
+.tree-spacer .tree-directory .tree-label {
+  font-weight: var(--ui-font-weight-medium);
+}
+/* Greyed, but still readable: the muted text color passes AA on the panel
+   (the faint one does not), and a selected row goes back to the normal color
+   because the selection background is darker. */
+.tree-spacer .tree-row.ignored,
+.tree-spacer .tree-row.ignored .tree-label {
+  color: var(--ui-text-muted);
+}
+.tree-spacer .tree-row.ignored.selected .tree-label,
+.tree-spacer .tree-row.ignored[aria-selected="true"] .tree-label {
+  color: var(--ui-text);
+}
+.tree-spacer .tree-row.ignored .ui-tree-icon {
+  opacity: 0.75;
+}
+.tree-spacer .tree-row .ui-tree-chevron svg {
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
+}
+/* The guides are drawn faint so deep trees stay calm. */
+.tree-spacer .tree-row .ui-tree-guide {
+  border-left-color: color-mix(in srgb, var(--ui-border) 70%, transparent);
+}
+.tree-spacer .tree-root {
+  font-weight: var(--ui-font-weight-strong);
+}
+.tree-spacer .tree-root .ui-tree-chevron {
+  visibility: hidden;
+}
+.tree-spacer .tree-root .ui-tree-suffix {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: normal;
+  text-overflow: ellipsis;
+}
+.tree-spacer .tree-row[data-library="true"] .ui-tree-suffix {
+  padding: 0 var(--ui-space-1);
+  color: var(--ui-text-muted);
+  background: var(--ui-hover-bg);
+  border-radius: var(--ui-radius-sm);
+}

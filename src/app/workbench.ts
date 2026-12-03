@@ -1,9 +1,10 @@
-// Main window layout: toolbar, project tree, editor groups (split editors),
+// Main window layout: top bar, project tree, editor groups (split editors),
 // status bar.
 import { open } from "@tauri-apps/plugin-dialog";
 
 import { DocModel, type DocHost, openDocumentAt } from "../editor/doc-model";
 import { EDITOR_ACTIONS, EditorPane, type PaneHost } from "../editor/editor-pane";
+import { renderEmptyState } from "../editor/empty-state";
 import { DoubleTapDetector } from "../editor/gesture";
 import {
   commands,
@@ -34,9 +35,17 @@ import { GotoLine, RecentFiles } from "../popup/simple-popups";
 import { UsagesPopup } from "../popup/usages";
 import { GIT_ACTIONS, GitUi } from "../git/git-ui";
 import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
+import { IslandsLayout } from "../layout";
+import type { MenuState } from "../menu/model";
+import { overlayOpen } from "../menu/overlays";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
+import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
+import { appliedTheme, setTheme } from "../theme/theme";
+import { renderTabBar } from "../tabs/tab-bar";
+import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
+import { uiIcon, type UiIconName } from "../ui/icons";
 import { chordMatches, formatChord } from "../ui/keys";
 import { ProblemsPanel } from "./problems";
 
@@ -77,8 +86,8 @@ export class Workbench implements PaneHost, DocHost {
   private readonly tree: TreeView;
   private readonly groupsEl = el("div", "editor-groups", "editor-groups");
   private readonly welcome = el("div", "welcome", "welcome");
-  private readonly projectName = el("span", "toolbar-project", "project-name");
-  private readonly statusPath = el("span", "status-path", "status-path");
+  /** Name of the open project, for the breadcrumbs. */
+  private projectLabel = "";
   private readonly statusNotice = el("span", "status-notice", "status-notice");
   private readonly statusPosition = el("span", "status-position", "status-position");
   private readonly statusLanguage = el("span", "status-language", "status-language");
@@ -91,6 +100,9 @@ export class Workbench implements PaneHost, DocHost {
   private readonly git: GitUi;
   private readonly runs: RunUi;
   private readonly debug: DebugUi;
+  private readonly layout: IslandsLayout;
+  private readonly topBar: TopBar;
+  private readonly statusBar: StatusBar;
   private serverStatus: ServerStatus | null = null;
   readonly mac: boolean;
   private readonly doubleShift = new DoubleTapDetector("Shift");
@@ -103,16 +115,6 @@ export class Workbench implements PaneHost, DocHost {
     private readonly keymap: readonly KeyBinding[],
   ) {
     this.mac = info.platform === "macos";
-    const toolbar = el("header", "toolbar");
-    const brand = el("span", "toolbar-brand", "app-name");
-    brand.textContent = info.name;
-    const openButton = el("button", "toolbar-button", "open-folder");
-    openButton.type = "button";
-    openButton.textContent = "Open Folder…";
-    openButton.addEventListener("click", () => {
-      void this.pickFolder();
-    });
-    toolbar.append(brand, openButton, this.projectName);
 
     const sidebar = el("aside", "sidebar");
     const sidebarTitle = el("div", "panel-title");
@@ -141,7 +143,6 @@ export class Workbench implements PaneHost, DocHost {
     };
     const editorArea = el("div", "editor-area");
     editorArea.append(this.groupsEl, this.welcome);
-    const main = el("section", "main");
     this.terminal = new TerminalWindow({
       mac: this.mac,
       notify: (message) => {
@@ -233,21 +234,35 @@ export class Workbench implements PaneHost, DocHost {
       },
       shortcutFor: (action) => this.shortcutFor(action),
     });
-    toolbar.append(this.runs.toolbar);
-    main.append(
-      editorArea,
-      this.problems.element,
-      this.terminal.element,
-      this.runs.window.element,
-      this.debug.window.element,
-      this.git.commit.element,
-      this.git.log.element,
-    );
 
-    const body = el("div", "body");
-    body.append(sidebar, main);
+    const topBarHost: TopBarHost = {
+      shortcutFor: (action) => this.shortcutFor(action),
+      toolWindowShortcut: () => formatChord(this.mac ? "Mod-1" : "Alt-1", this.mac),
+      state: () => this.menuState(),
+      run: (action) => {
+        this.runAction(action);
+      },
+      toggleToolWindow: (id) => {
+        this.layout.toggle(id);
+      },
+      theme: () => appliedTheme(),
+      setTheme: (preference) => {
+        setTheme(preference);
+      },
+      search: () => {
+        this.runAction("searchEverywhere");
+      },
+    };
+    this.topBar = new TopBar({
+      appName: info.name,
+      host: topBarHost,
+      mac: this.mac,
+      extras: [this.runs.toolbar],
+      // A terminal or a run's output passes Alt+letter to the program, and a
+      // popup or a dialog owns the keys while it is open.
+      keysBlocked: () => this.terminal.hasFocus() || this.runs.window.hasFocus() || overlayOpen(),
+    });
 
-    const status = el("footer", "status", "status-bar");
     this.statusServer.type = "button";
     this.statusServer.hidden = true;
     this.statusServer.addEventListener("click", () => {
@@ -259,22 +274,27 @@ export class Workbench implements PaneHost, DocHost {
       this.runAction("toggleProblems");
     });
     this.renderProblemCounts();
-    status.append(
-      this.statusPath,
-      this.statusNotice,
-      this.statusProblems,
-      this.git.branch,
-      this.git.remote.element,
-      this.statusPosition,
-      this.statusIndex,
-      this.statusServer,
-      this.statusLanguage,
-      this.statusState,
-    );
+    this.statusBar = new StatusBar({
+      notice: this.statusNotice,
+      index: this.statusIndex,
+      problems: this.statusProblems,
+      branch: this.git.branch,
+      remote: this.git.remote.element,
+      language: this.statusLanguage,
+      state: this.statusState,
+      position: this.statusPosition,
+      server: this.statusServer,
+    });
 
-    const shell = el("div", "workbench");
-    shell.append(toolbar, body, status);
-    root.replaceChildren(shell);
+    this.layout = new IslandsLayout({
+      toolbar: this.topBar.element,
+      status: this.statusBar.element,
+      editor: editorArea,
+      groups: this.groupsEl,
+      mac: this.mac,
+    });
+    this.registerToolWindows(sidebar);
+    root.replaceChildren(this.layout.element);
     this.updateChrome();
     this.installGlobalKeys();
     void this.listenToBackend();
@@ -627,13 +647,16 @@ export class Workbench implements PaneHost, DocHost {
     try {
       const project = unwrap(await commands.openProject(path));
       this.closeEverything();
-      this.projectName.textContent = project.name;
-      this.projectName.title = project.root;
+      this.projectLabel = project.name;
+      this.topBar.setProject(project.name, project.root);
       document.title = `${this.info.name} — ${project.name}`;
       this.hasProject = true;
       void this.git.load();
       void this.debug.loadBreakpoints();
-      this.tree.setRoot(unwrap(await commands.listDir("")));
+      this.tree.setRoot(unwrap(await commands.listDir("")), {
+        name: project.name,
+        path: project.root,
+      });
       this.notify("");
       this.renderWelcome(project.name);
       this.problems.setAll(unwrap(await commands.problems()));
@@ -761,6 +784,10 @@ export class Workbench implements PaneHost, DocHost {
 
   onCursor(pane: EditorPane): void {
     if (pane === this.active) this.updatePosition();
+  }
+
+  onCrumbs(pane: EditorPane): void {
+    if (pane === this.active) this.updateBreadcrumbs();
   }
 
   onStatus(): void {
@@ -972,73 +999,69 @@ export class Workbench implements PaneHost, DocHost {
         "focused",
         group === this.focusedGroup && this.groups.length > 1,
       );
-      const items: HTMLElement[] = group.panes.map((pane) => {
-        const doc = pane.doc;
-        const item = el("div", "tab", "tab");
-        item.setAttribute("role", "tab");
-        item.setAttribute("aria-selected", String(pane === group.active));
-        item.dataset.path = pane.path;
-        item.title = pane.path;
-        if (pane === group.active) item.classList.add("active");
-        if (doc.dirty) item.classList.add("dirty");
-        if (doc.readOnly) {
-          item.classList.add("read-only");
-          item.title = `${pane.path} (read-only)`;
-        }
-        const label = el("span", "tab-label", "tab-label");
-        label.textContent = pane.name;
-        if (doc.readOnly) {
-          const lock = el("span", "tab-read-only", "tab-read-only");
-          lock.textContent = "RO";
-          lock.setAttribute("aria-label", "read-only");
-          label.append(lock);
-        }
-        const marker = el("span", "tab-dirty", "tab-dirty");
-        marker.textContent = doc.dirty ? "●" : "";
-        marker.setAttribute("aria-label", doc.dirty ? "modified" : "");
-        const close = el("button", "tab-close", "tab-close");
-        close.type = "button";
-        close.textContent = "×";
-        close.setAttribute("aria-label", `Close ${pane.name}`);
-        close.addEventListener("click", (event) => {
-          event.stopPropagation();
-          this.closePane(pane);
-        });
-        item.addEventListener("mousedown", (event) => {
-          if (event.button === 1) {
-            event.preventDefault();
-            this.closePane(pane);
-          }
-        });
-        item.addEventListener("click", () => {
-          this.activate(group, pane);
-        });
-        item.append(label, marker, close);
-        return item;
-      });
-      if (group.panes.length > 0 && this.groups.length < MAX_GROUPS) {
-        const split = el("button", "tab-split", "split-right");
-        split.type = "button";
-        split.textContent = "⫿";
-        split.title = "Split Right";
-        split.setAttribute("aria-label", "Split Right");
-        split.addEventListener("click", () => {
+      renderTabBar(group.tabBar, {
+        tabs: group.panes.map((pane) => ({
+          path: pane.path,
+          name: pane.name,
+          dirty: pane.doc.dirty,
+          readOnly: pane.doc.readOnly,
+          active: pane === group.active,
+        })),
+        canSplit: this.groups.length < MAX_GROUPS,
+        onSelect: (index) => {
+          const pane = group.panes[index];
+          if (pane) this.activate(group, pane);
+        },
+        onClose: (index) => {
+          const pane = group.panes[index];
+          if (pane) this.closePane(pane);
+        },
+        onSplit: () => {
           if (group.active) this.activate(group, group.active);
           this.splitRight();
-        });
-        items.push(split);
-      }
-      group.tabBar.replaceChildren(...items);
+        },
+      });
     }
 
     const pane = this.active;
     const anyPane = this.groups.some((g) => g.panes.length > 0);
     this.welcome.hidden = anyPane;
     this.groupsEl.hidden = !anyPane;
-    this.statusPath.textContent = pane?.path ?? "";
+    this.updateBreadcrumbs();
     this.statusLanguage.textContent = pane ? (pane.doc.language ?? "Plain text") : "";
     this.statusState.textContent = pane ? (pane.doc.dirty ? "Modified" : "Saved") : "";
     this.updatePosition();
+  }
+
+  /** The breadcrumbs, encoding and indentation of the active file in the status bar. */
+  private updateBreadcrumbs(): void {
+    const pane = this.active;
+    this.statusBar.setBreadcrumbs(
+      pane ? { project: this.projectLabel, path: pane.path, scopes: pane.crumbs } : null,
+      (scope) => {
+        pane?.revealOffset(scope.offset);
+      },
+    );
+    this.statusBar.setFile(
+      pane
+        ? {
+            indentUnit: pane.doc.indentUnit,
+            tabWidth: pane.doc.tabWidth,
+            lineSeparator: pane.doc.lineSeparator,
+          }
+        : null,
+    );
+  }
+
+  /** What the main menu needs to enable or disable its items. */
+  private menuState(): MenuState {
+    const pane = this.active;
+    return {
+      hasProject: this.hasProject,
+      hasEditor: pane !== null,
+      editorReadOnly: pane?.doc.readOnly ?? false,
+      running: this.runs.window.runningId() !== null,
+    };
   }
 
   private updatePosition(): void {
@@ -1057,16 +1080,59 @@ export class Workbench implements PaneHost, DocHost {
   }
 
   private renderWelcome(projectName?: string): void {
-    const title = el("p", "welcome-title");
-    const hint = el("p", "welcome-hint");
-    if (projectName) {
-      title.textContent = projectName;
-      hint.textContent = "Select a file in the project tree to open it.";
-    } else {
-      title.textContent = "No project open";
-      hint.textContent = "Use Open Folder… or start the app with a folder path.";
-    }
-    this.welcome.replaceChildren(title, hint);
+    renderEmptyState(this.welcome, {
+      ...(projectName === undefined ? {} : { projectName }),
+      shortcutFor: (action) => this.shortcutFor(action),
+    });
+  }
+
+  /** Lists every tool window with the layout (stripe buttons, sizes, collapse). */
+  private registerToolWindows(sidebar: HTMLElement): void {
+    this.layout.register({
+      id: "project",
+      title: "Project",
+      side: "left",
+      stripe: "left",
+      element: sidebar,
+      glyph: "P",
+      icon: uiIcon("folder-tree"),
+      shortcut: this.mac ? "⌘1" : "Alt+1",
+      chord: this.mac ? "Mod-1" : "Alt-1",
+      restoreState: true,
+    });
+    const bottom = (
+      id: string,
+      title: string,
+      glyph: string,
+      icon: UiIconName,
+      element: HTMLElement,
+      action: KeyAction,
+      stripe: "left" | "bottom" = "left",
+    ): void => {
+      this.layout.register({
+        id,
+        title,
+        side: "bottom",
+        stripe,
+        element,
+        glyph,
+        icon: uiIcon(icon),
+        shortcut: this.shortcutFor(action),
+        open: () => {
+          this.runAction(action);
+        },
+        close: () => {
+          element.hidden = true;
+          this.active?.view.focus();
+        },
+      });
+    };
+    bottom("problems", "Problems", "!", "triangle-alert", this.problems.element, "toggleProblems");
+    bottom("terminal", "Terminal", ">_", "terminal", this.terminal.element, "toggleTerminal");
+    bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
+    bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
+    bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
+    bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
   /** Bottom tool windows share the space: showing one hides the others. */

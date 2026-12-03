@@ -167,6 +167,25 @@ pub struct OpenedDocument {
     pub auto_close: Vec<String>,
     /// Library code (outside the project or in `node_modules`): view only.
     pub read_only: bool,
+    /// The line separator the file is written back with (shown in the
+    /// status bar). The text above always has `\n`.
+    pub line_separator: LineSeparator,
+}
+
+/// The line separator of a file on disk. Detected in Rust, never in the view.
+///
+/// A file with both kinds reports the dominant one: `CrLf` only if it has
+/// strictly more `\r\n` than lone `\n`, otherwise `Lf` (a tie is `Lf`). That
+/// is also what a save writes, so the status bar says what will be on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LineSeparator {
+    /// `\n` (Unix, macOS).
+    Lf,
+    /// `\r\n` (Windows).
+    CrLf,
+    /// `\r` alone (classic Mac); not produced yet, see ROADMAP.md.
+    Cr,
 }
 
 /// Replace the UTF-16 range `from..to` with `insert`.

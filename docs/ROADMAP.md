@@ -951,11 +951,11 @@ slices 8 and 9 only need the fake backend from slice 5.
     recorded (or listed as open, never claimed); `du -sh target` is
     reported.
 
-## M6: UI design (not started)
+## M6: UI design (Part 1 in progress; Part 2 not approved)
 
-Spec: [M6-DESIGN.md](M6-DESIGN.md). Start only when the maintainer says
-"start M6"; Part 2 only after "continue with M6 part 2". Until then features
-are built functionally, using CSS variables where easy.
+Spec: [M6-DESIGN.md](M6-DESIGN.md). The maintainer said M6 may start in
+parallel with M5b; Part 2 only after "continue with M6 part 2". Features
+still in flight (M5b) are built functionally and migrated later.
 
 **Done when** (from the spec):
 
@@ -1029,6 +1029,156 @@ are built functionally, using CSS variables where easy.
 
 Part 2 (settings dialog, notification toasts, welcome screen) is planned in
 the spec and gets its own done-when when it starts.
+
+### M6 plan (Part 1)
+
+**Branching.** M6 work lives on the long-lived branch `m6` (from `m5a`).
+Every M6 PR targets `m6`, not `m5a`; `m6` is merged as one piece when the
+maintainer approves the result. M5b PRs keep targeting `m5a`; `m6` takes
+`m5a` in with merges, never rebases, so the M6 history stays stable.
+
+**Slices, in order** (each is one task and one PR; "needs" are hard
+dependencies):
+
+| Slice | Task    | Content                                                                                                                                          | Needs      |
+| ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| M6-1  | MUD-T01 | This plan, `tokens.css` (dark and light), bundled fonts, shared primitives with unit tests, a primitives gallery (`?primitives`) to look at them | nothing    |
+| M6-2  | MUD-T02 | Icon system: Lucide UI icons, file-type icons with the license procedure and an allowlist test, our own icons in `src/ui/ferrule/`               | M6-1       |
+| M6-3  | MUD-T03 | Islands shell: frame, rounded panels, tool window stripes, resizable and persisted workspace, minimum window size                                | M6-1       |
+| M6-4  | MUD-T04 | Top bar, main menu (real actions only), status bar with breadcrumbs                                                                              | M6-2, M6-3 |
+| M6-5  | MUD-T05 | Project tree and editor chrome (tabs, gutter, inspection widget, empty state)                                                                    | M6-2, M6-3 |
+| M6-6  | MUD-T06 | Migrate all popups and panels to the shared style, theme switch (system / dark / light)                                                          | M6-4, M6-5 |
+| M6-7  | MUD-T07 | Visual verification in dark and light, clipped-text check, typing latency re-measure (Part 3)                                                    | M6-6       |
+
+**What is verified, and how.**
+
+| What                            | How                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Token values and theme parity   | Unit test parses `tokens.css`: dark values equal the spec, both light blocks equal each other, same variable set               |
+| Contrast (WCAG AA)              | Unit test: text and muted text on panel, editor, line, popup and frame backgrounds, links and states, in dark and light        |
+| No hardcoded colors or sizes    | Unit test scans the primitives' CSS and TypeScript for hex and `rgb()` colors, `px` sizes and inline styles                    |
+| Primitive behavior and keyboard | One unit test file per primitive group (happy-dom): roles, aria state, click, Enter, Space, Esc, arrows, focus trap, mnemonics |
+| Fonts load offline              | Files are bundled under `src/assets/fonts/`; CSP stays `default-src 'self'`; the gallery run in Chromium reports them loaded   |
+| Looks right in both themes      | Screenshots of the gallery (M6-1) and of every key screen (M6-7) in dark and light, opened and compared with the written spec  |
+| Resizing, persistence           | Playwright drag, limits, reset, collapse, reload (M6-3)                                                                        |
+| Icon licenses                   | A test fails on an icon file that is not allowlisted, lacks its header, or has no `THIRD_PARTY_LICENSES.md` entry (M6-2)       |
+| Typing latency                  | `perf/` harness before and after, on a real display if available (M6-7)                                                        |
+
+**Risks.**
+
+- **Reference screenshots are not in the repo or visible to the agents.** The
+  written spec and the token values are the source of truth; any detail
+  that only a screenshot answers is asked of the maintainer (through the
+  lead) and recorded in the spec once answered.
+- **Migrating while M5b still changes screens** (Run window, gutter, Debug
+  window). Primitives use their own `ui-*` class names and `--ui-*`
+  variables, so they coexist with `--fr-*` until M6-6; M5b UI work keeps
+  using `--fr-*` and is migrated in M6-6.
+- **Paint cost.** Typing latency was 37 to 53 ms on Xvfb before M6. Shadows
+  and translucent layers over the editor are kept off the editor's own
+  surface; M6-7 profiles before and after.
+- **Fonts.** Latin subsets only (smaller files); Inter 400/500/600/700 and
+  JetBrains Mono 400/700. A file that needs other scripts falls back to the
+  system font. JetBrains Mono's ligatures are on by default; M6-5 decides
+  whether the editor turns them off.
+- **Icon licenses** (M6-2): the procedure in the spec is mandatory; where a
+  path's license is unclear we draw our own.
+- **Theme switch** (M6-6): `data-theme` on `<html>` is already honored by
+  `tokens.css`; the old `--fr-*` light theme follows only the OS until
+  migrated, so a forced theme is checked screen by screen in M6-6.
+
+### M6-3 follow-ups (open, found in the review of #31)
+
+- **Layout state is in `localStorage`, on purpose.** Sizes, collapsed windows
+  and the split ratio are view state, so the webview keeps them (key
+  `ferrule.layout.v1.<window>`). They are not per project, and the dev server
+  (`localhost`) and the Tauri origin have separate stores. Settings move to
+  Rust in P4P-T04 (SET-1); the layout state moves with them then.
+- **No teardown.** `IslandsLayout` never removes its capture `keydown`
+  listener, `ResizeObserver` or the `MutationObserver` it makes per tool
+  window, and `current` (`currentLayout()`) is a module global. Fine for one
+  window; a second `Workbench` (tests, a second window) needs a `destroy()`.
+- **`:has()` carries the show/hide logic** of regions and handles. It works on
+  current WebView2 and WKWebView; the oldest webkit2gtk we support on Linux
+  has not been checked, and there is no fallback.
+- **`currentLayout()` exists for the tests.** The right-dock e2e imports
+  `/src/layout/index.ts` through the Vite dev server, so it runs against
+  `bun tauri dev`/the dev server only, not a built bundle. A real second tool
+  window (the Debug window) replaces it when it lands.
+- **A cancelled drag writes the start size back as an explicit size** (not
+  in storage; in memory until the next save), so a panel that was at its
+  default no longer follows a changed default. Harmless today.
+- **Test gaps:** `browserStorage()` when storage throws; the layout is not
+  exercised with two `Workbench` instances.
+- **The editor minimum ignores a split editor (open).** `EDITOR_MIN.width` is
+  240 (`src/layout/model.ts`), and the right panel's maximum is "available
+  minus the left panel minus `EDITOR_MIN`". With the editor split into two
+  groups (minimum 160 each, `--isl-group-min`) the right panel can be dragged,
+  or sent to its maximum with End, until the editor is 240 wide: narrower than
+  the two groups, which then overflow and the first one cannot grow. The
+  minimum should be two group minimums plus the handle while the editor is
+  split. `e2e/ui/layout.spec.ts` ("the right and the group handles resize...")
+  avoids the state by restoring the right panel before it splits; it does not
+  cover this case.
+
+### M6-5 follow-ups (from the review of MUD-T05)
+
+Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land).
+
+- **`isLibraryRoot` is a rule in TypeScript.** Which folder is a library root
+  (`node_modules` at the top) belongs in Rust (CLAUDE.md: no logic in the
+  frontend); `DirEntry` should carry it, as it carries `ignored`.
+- **SVG icons are parsed for every row and tab.** `fileIcon` and `uiIcon`
+  parse their markup each time; a cache of templates cloned with `cloneNode`
+  would cut the work while scrolling a long tree.
+- **No `aria-setsize` / `aria-posinset` on tree rows**, so a screen reader
+  cannot say "3 of 40" for a virtualized list. Needs the sibling counts from
+  the flat rows.
+- **Test gaps:** there are no unit tests for the DOM of `renderTabBar` or
+  `TreeView` (only the models and the e2e); the inspection widget's
+  "redraw only when something changed" is not asserted; the light theme and
+  the AA contrast of the greyed rows are not measured by a test.
+- The tree and the tab strip are keyboard-complete for the arrows, Home, End,
+  Enter and Space; type-ahead (typing a name to jump to it) is not done.
+
+### M6-4 follow-ups (from the review of MUD-T04)
+
+Small, none blocks M6. The dead legacy CSS is MUD-T06.
+
+- Derive the menu's enablement (`NEEDS_EDITOR`, `CHANGES_TEXT` in
+  `src/menu/model.ts`) and the guards of `Workbench.runAction` from one table,
+  so adding an action cannot make them disagree. Today a comment points at it.
+- `renderLabel` in `menu-bar.ts` is a copy of the private one in the menu
+  primitive; export that one.
+- The file name in the breadcrumbs should shrink last (it shrinks like the
+  other segments now), and a cut segment should have a `title` with its full
+  text.
+- The Edit menu has no Cut, Copy, Paste or Select All: CodeMirror handles the
+  keys, and menu entries need clipboard actions in the keymap first.
+- `updateBreadcrumbs()` rebuilds the breadcrumbs and the file facts on every
+  chrome update; skip it when nothing changed.
+- `TopBar.dispose()` and `MenuBar.dispose()` are never called: the workbench
+  has no teardown (it lives as long as the window). Call them when it gets one.
+- Alt alone (press and release) does not focus the menu bar; F10 does.
+
+### M6-4b: line separator in the status bar (MUD-T08)
+
+Done: `OpenedDocument.lineSeparator` (`lf`, `crLf`, `cr`) comes from the
+buffer's line ending, and the status bar shows it between line:col and the
+encoding. Tests written, not run (CI frozen until 2026-12-07).
+
+Open, small:
+
+- **`cr` is never produced.** The buffer converts a lone `\r` and writes the
+  detected `\n` or `\r\n` back, so a file of lone `\r` shows `LF`, which is what
+  a save writes. Showing `CR` needs the buffer (`crates/buffer`) to keep it.
+- **The item shows the separator as it was when the document opened.** An
+  EditorConfig `end_of_line` takes effect on save and an external reload can
+  change the file's style; neither refreshes the item until the file is
+  opened again. The fix is to return the separator with the save result and
+  the reload update.
+- A click on the item (to change the separator) is not offered: nothing in
+  Rust converts a document's separator yet.
 
 ## After M5 (feature scope phases 3 and 4)
 
