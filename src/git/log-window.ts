@@ -80,7 +80,10 @@ export class LogWindow {
     this.fileButton.dataset.testid = "git-log-file";
     this.fileButton.textContent = "Current File";
     this.fileButton.addEventListener("click", () => {
-      void this.show(this.currentFile());
+      // Read when clicked: a file opened after the window was shown counts.
+      const file = this.currentFile();
+      if (file === null) this.scope.textContent = "Open a file to see its history.";
+      else void this.show(file);
     });
     this.branch.dataset.testid = "graph-branch";
     this.branch.setAttribute("aria-label", "Branch");
@@ -131,7 +134,6 @@ export class LogWindow {
   async show(path: string | null = this.path): Promise<void> {
     this.path = path;
     this.element.hidden = false;
-    this.fileButton.disabled = this.currentFile() === null;
     const graphMode = path === null;
     this.branch.hidden = !graphMode;
     this.author.hidden = !graphMode;
