@@ -211,7 +211,7 @@ test("Alt+4 shows, focuses and hides the Run window", async ({ page, project }) 
 
   // While the focus is elsewhere, Alt+4 brings the window to the front
   // instead of hiding it; the next Alt+4 hides it.
-  await page.getByTestId("project-tree").click();
+  await page.getByTestId("project-tree").focus();
   await page.keyboard.press(keys.toggleWindow);
   await expect(runWindow).toBeVisible();
   await page.keyboard.press(keys.toggleWindow);
@@ -227,8 +227,10 @@ test("Revoke Project Trust makes the next run ask again", async ({ page, project
   await expect(page.getByTestId("trust-dialog")).toHaveCount(0);
 
   // The run's output has the focus and, like a terminal, keeps typed keys
-  // for the program; Go to Action works from the rest of the window.
-  await page.getByTestId("project-tree").click();
+  // for the program; Go to Action works from the rest of the window. Focus the
+  // tree without clicking it: its middle is a row now (README.md), and
+  // clicking it opens that file, which takes the focus back from the popup.
+  await page.getByTestId("project-tree").focus();
   await page.keyboard.press(appKeys.gotoAction);
   await page.getByTestId("se-input").fill("Revoke Project Trust");
   await expect(page.locator('[data-type="action"]').first()).toContainText("Revoke Project Trust");
