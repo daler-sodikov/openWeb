@@ -18,6 +18,10 @@ impl EventSink for Quiet {
     fn emit(&self, _event: SessionEvent) {}
 }
 
+/// Git rejects tiny timestamps such as `0 +0000` ("invalid date format"); commands
+/// that do not commit pass 0 or 5, which are raised to this. Commits use later times.
+const MIN_WHEN: u64 = 1_000_000_000;
+
 fn git_as(dir: &Path, author: &str, when: u64, args: &[&str]) {
     let email = format!("{}@example.com", author.to_lowercase());
     let out = Command::new("git")
@@ -28,8 +32,11 @@ fn git_as(dir: &Path, author: &str, when: u64, args: &[&str]) {
         .env("GIT_AUTHOR_EMAIL", &email)
         .env("GIT_COMMITTER_NAME", author)
         .env("GIT_COMMITTER_EMAIL", &email)
-        .env("GIT_AUTHOR_DATE", format!("{when} +0000"))
-        .env("GIT_COMMITTER_DATE", format!("{when} +0000"))
+        .env("GIT_AUTHOR_DATE", format!("{} +0000", when.max(MIN_WHEN)))
+        .env(
+            "GIT_COMMITTER_DATE",
+            format!("{} +0000", when.max(MIN_WHEN)),
+        )
         .output()
         .unwrap();
     assert!(
