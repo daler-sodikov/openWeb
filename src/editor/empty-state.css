@@ -1,0 +1,23 @@
+/* Empty editor (M6-5): centered hint list, shortcuts right-aligned and brighter. */
+.welcome-hints {
+  display: grid;
+  gap: var(--ui-space-1);
+  width: min(var(--ui-hint-list-width), 90%);
+  margin: var(--ui-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-hint-row {
+  display: flex;
+  gap: var(--ui-space-4);
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: var(--ui-font-size);
+  color: var(--ui-text-muted);
+}
+.welcome-hint-keys {
+  font-family: var(--ui-font-ui);
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text);
+  white-space: nowrap;
+}

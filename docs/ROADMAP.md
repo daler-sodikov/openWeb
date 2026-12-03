@@ -1050,6 +1050,26 @@ dependencies):
   avoids the state by restoring the right panel before it splits; it does not
   cover this case.
 
+### M6-5 follow-ups (from the review of MUD-T05)
+
+Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land).
+
+- **`isLibraryRoot` is a rule in TypeScript.** Which folder is a library root
+  (`node_modules` at the top) belongs in Rust (CLAUDE.md: no logic in the
+  frontend); `DirEntry` should carry it, as it carries `ignored`.
+- **SVG icons are parsed for every row and tab.** `fileIcon` and `uiIcon`
+  parse their markup each time; a cache of templates cloned with `cloneNode`
+  would cut the work while scrolling a long tree.
+- **No `aria-setsize` / `aria-posinset` on tree rows**, so a screen reader
+  cannot say "3 of 40" for a virtualized list. Needs the sibling counts from
+  the flat rows.
+- **Test gaps:** there are no unit tests for the DOM of `renderTabBar` or
+  `TreeView` (only the models and the e2e); the inspection widget's
+  "redraw only when something changed" is not asserted; the light theme and
+  the AA contrast of the greyed rows are not measured by a test.
+- The tree and the tab strip are keyboard-complete for the arrows, Home, End,
+  Enter and Space; type-ahead (typing a name to jump to it) is not done.
+
 ### M6-4 follow-ups (from the review of MUD-T04)
 
 Small, none blocks M6. The dead legacy CSS is MUD-T06.

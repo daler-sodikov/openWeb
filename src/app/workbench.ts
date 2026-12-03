@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import { DocModel, type DocHost, openDocumentAt } from "../editor/doc-model";
 import { EDITOR_ACTIONS, EditorPane, type PaneHost } from "../editor/editor-pane";
+import { renderEmptyState } from "../editor/empty-state";
 import { DoubleTapDetector } from "../editor/gesture";
 import {
   commands,
@@ -39,6 +40,7 @@ import { overlayOpen } from "../menu/overlays";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
+import { renderTabBar } from "../tabs/tab-bar";
 import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
@@ -597,7 +599,10 @@ export class Workbench implements PaneHost, DocHost {
       document.title = `${this.info.name} — ${project.name}`;
       this.hasProject = true;
       void this.git.load();
-      this.tree.setRoot(unwrap(await commands.listDir("")));
+      this.tree.setRoot(unwrap(await commands.listDir("")), {
+        name: project.name,
+        path: project.root,
+      });
       this.notify("");
       this.renderWelcome(project.name);
       this.problems.setAll(unwrap(await commands.problems()));
@@ -938,63 +943,28 @@ export class Workbench implements PaneHost, DocHost {
         "focused",
         group === this.focusedGroup && this.groups.length > 1,
       );
-      const items: HTMLElement[] = group.panes.map((pane) => {
-        const doc = pane.doc;
-        const item = el("div", "tab", "tab");
-        item.setAttribute("role", "tab");
-        item.setAttribute("aria-selected", String(pane === group.active));
-        item.dataset.path = pane.path;
-        item.title = pane.path;
-        if (pane === group.active) item.classList.add("active");
-        if (doc.dirty) item.classList.add("dirty");
-        if (doc.readOnly) {
-          item.classList.add("read-only");
-          item.title = `${pane.path} (read-only)`;
-        }
-        const label = el("span", "tab-label", "tab-label");
-        label.textContent = pane.name;
-        if (doc.readOnly) {
-          const lock = el("span", "tab-read-only", "tab-read-only");
-          lock.textContent = "RO";
-          lock.setAttribute("aria-label", "read-only");
-          label.append(lock);
-        }
-        const marker = el("span", "tab-dirty", "tab-dirty");
-        marker.textContent = doc.dirty ? "●" : "";
-        marker.setAttribute("aria-label", doc.dirty ? "modified" : "");
-        const close = el("button", "tab-close", "tab-close");
-        close.type = "button";
-        close.textContent = "×";
-        close.setAttribute("aria-label", `Close ${pane.name}`);
-        close.addEventListener("click", (event) => {
-          event.stopPropagation();
-          this.closePane(pane);
-        });
-        item.addEventListener("mousedown", (event) => {
-          if (event.button === 1) {
-            event.preventDefault();
-            this.closePane(pane);
-          }
-        });
-        item.addEventListener("click", () => {
-          this.activate(group, pane);
-        });
-        item.append(label, marker, close);
-        return item;
-      });
-      if (group.panes.length > 0 && this.groups.length < MAX_GROUPS) {
-        const split = el("button", "tab-split", "split-right");
-        split.type = "button";
-        split.textContent = "⫿";
-        split.title = "Split Right";
-        split.setAttribute("aria-label", "Split Right");
-        split.addEventListener("click", () => {
+      renderTabBar(group.tabBar, {
+        tabs: group.panes.map((pane) => ({
+          path: pane.path,
+          name: pane.name,
+          dirty: pane.doc.dirty,
+          readOnly: pane.doc.readOnly,
+          active: pane === group.active,
+        })),
+        canSplit: this.groups.length < MAX_GROUPS,
+        onSelect: (index) => {
+          const pane = group.panes[index];
+          if (pane) this.activate(group, pane);
+        },
+        onClose: (index) => {
+          const pane = group.panes[index];
+          if (pane) this.closePane(pane);
+        },
+        onSplit: () => {
           if (group.active) this.activate(group, group.active);
           this.splitRight();
-        });
-        items.push(split);
-      }
-      group.tabBar.replaceChildren(...items);
+        },
+      });
     }
 
     const pane = this.active;
@@ -1054,16 +1024,10 @@ export class Workbench implements PaneHost, DocHost {
   }
 
   private renderWelcome(projectName?: string): void {
-    const title = el("p", "welcome-title");
-    const hint = el("p", "welcome-hint");
-    if (projectName) {
-      title.textContent = projectName;
-      hint.textContent = "Select a file in the project tree to open it.";
-    } else {
-      title.textContent = "No project open";
-      hint.textContent = "Use File > Open Folder… or start the app with a folder path.";
-    }
-    this.welcome.replaceChildren(title, hint);
+    renderEmptyState(this.welcome, {
+      ...(projectName === undefined ? {} : { projectName }),
+      shortcutFor: (action) => this.shortcutFor(action),
+    });
   }
 
   /** Lists every tool window with the layout (stripe buttons, sizes, collapse). */

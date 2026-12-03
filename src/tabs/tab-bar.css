@@ -1,0 +1,121 @@
+/* Tab bar of an editor group (M6-5). Tokens only. */
+.editor-group > .tabs {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--ui-control-height);
+  background: var(--ui-frame-bg);
+  border-bottom: var(--ui-border-width) solid var(--ui-border);
+}
+.tab-strip {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab-strip::-webkit-scrollbar {
+  display: none;
+}
+.tab-strip .ui-tab {
+  flex: none;
+  max-width: var(--ui-tab-max-width);
+  gap: var(--ui-space-1);
+  padding: 0 var(--ui-space-2) 0 var(--ui-space-3);
+  border-right: var(--ui-border-width) solid var(--ui-border);
+}
+.tab-strip .ui-tab[aria-selected="true"] {
+  background: var(--ui-editor-bg);
+}
+.tab-strip .ui-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-strip .ui-tab-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.tab-strip .ui-tab-close svg {
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
+}
+.tab-strip .tab-read-only {
+  margin-left: var(--ui-space-1);
+  padding: 0 var(--ui-space-1);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-xs);
+  border: var(--ui-border-width) solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+}
+/* The underline is amber in the focused group and muted in the other one. */
+.editor-groups:has(.editor-group + .editor-group)
+  .editor-group:not(.focused)
+  .ui-tab[aria-selected="true"]::after {
+  background: var(--ui-text-faint);
+}
+
+/* A modified tab shows a dot in the place of the X until it is hovered. The
+   X button is always there (so it can be clicked and reached by keyboard); the
+   dot is drawn by the button itself, and the "modified" marker element keeps
+   its text for screen readers and tests. */
+.tab-strip .ui-tab-modified .ui-tab-dot,
+.tab-strip .ui-tab-modified:hover .ui-tab-dot,
+.tab-strip .ui-tab-modified:focus-visible .ui-tab-dot {
+  display: none;
+}
+.tab-strip .ui-tab-modified .ui-tab-close,
+.tab-strip .ui-tab-modified[aria-selected="true"] .ui-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  visibility: visible;
+}
+.tab-strip .ui-tab-modified .ui-tab-close svg {
+  display: none;
+}
+.tab-strip .ui-tab-modified .ui-tab-close::before {
+  width: var(--ui-dot-size);
+  height: var(--ui-dot-size);
+  background: var(--ui-text-muted);
+  border-radius: var(--ui-radius-pill);
+  content: "";
+}
+.tab-strip .ui-tab-modified:hover .ui-tab-close svg,
+.tab-strip .ui-tab-modified .ui-tab-close:focus-visible svg {
+  display: block;
+}
+.tab-strip .ui-tab-modified:hover .ui-tab-close::before,
+.tab-strip .ui-tab-modified .ui-tab-close:focus-visible::before {
+  display: none;
+}
+
+/* The X of a tab that is not hovered is transparent, not `visibility:
+   hidden`: it stays in the layout and clickable (a test, or a keyboard user,
+   reaches it) and appears on hover, focus or when the tab is selected. */
+.tab-strip .ui-tab-close {
+  visibility: visible;
+  opacity: 0;
+}
+.tab-strip .ui-tab:hover .ui-tab-close,
+.tab-strip .ui-tab:focus-visible .ui-tab-close,
+.tab-strip .ui-tab-close:focus-visible,
+.tab-strip .ui-tab[aria-selected="true"] .ui-tab-close {
+  opacity: 1;
+}
+
+/* A modified tab's button is the dot, so it is never transparent (an inactive,
+   un-hovered tab must still say it has unsaved changes); the hover rules
+   above swap it for the X. */
+.tab-strip .ui-tab-modified .ui-tab-close {
+  opacity: 1;
+}
+
+.tab-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--ui-space-1);
+  border-left: var(--ui-border-width) solid var(--ui-border);
+}
+.tab-actions [hidden] {
+  display: none;
+}
