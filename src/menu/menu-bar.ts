@@ -58,6 +58,8 @@ export class MenuBar {
    * the user was working in.
    */
   private outside: HTMLElement | null = null;
+  /** The title whose menu the pointer opened by moving onto it (-1: none). */
+  private openedByHover = -1;
 
   constructor(options: MenuBarOptions) {
     this.specs = options.specs ?? MENUS;
@@ -90,11 +92,23 @@ export class MenuBar {
       });
       renderLabel(button, spec.label);
       button.addEventListener("click", () => {
+        // The pointer arrived on this title and opened its menu (below); the
+        // click that follows is the same gesture and must not close it again.
+        if (this.openedByHover === index) {
+          this.openedByHover = -1;
+          return;
+        }
         if (this.current?.index === index) this.close(true);
         else this.open(index);
       });
       button.addEventListener("mouseenter", () => {
-        if (this.current && this.current.index !== index) this.open(index);
+        if (this.current && this.current.index !== index) {
+          this.open(index);
+          this.openedByHover = index;
+        }
+      });
+      button.addEventListener("mouseleave", () => {
+        if (this.openedByHover === index) this.openedByHover = -1;
       });
       button.addEventListener("keydown", (event) => {
         this.onButtonKey(event, index);
@@ -133,6 +147,7 @@ export class MenuBar {
     const open = this.current;
     if (!open) return false;
     this.current = null;
+    this.openedByHover = -1;
     open.dropdown.remove();
     const button = this.buttons[open.index];
     button?.setAttribute("aria-expanded", "false");
