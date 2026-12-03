@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T36: local history never drops a snapshot)
+
+- The history worker's queue used `try_send` and dropped a snapshot (with a
+  warning) when 256 jobs were waiting. A caller now waits for room (at most
+  10 s) instead, and only a stopped worker, or one that made no room for that
+  long, loses a snapshot, with an error in the log (`record` logs it too).
+  A test submits 1,600 snapshots from four threads and checks every one is
+  stored, in order.
+- `e2e/ui/history.spec.ts` waits for each save to be stored before typing the
+  next edit; a save still waiting in Rust took the next typing with it and two
+  saves stored one text.
+
 ### Changed (M6-6: popups and theme switch)
 
 - Search, navigation, find and replace, rename, usages, code actions, chooser,

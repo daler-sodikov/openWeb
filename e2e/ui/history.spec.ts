@@ -31,14 +31,23 @@ test("history of a file: three revisions, diffs, a label, revert and undo", asyn
   const original = await editorText(page);
 
   // Edit and save three times.
+  const stored = async (): Promise<number> =>
+    (
+      (await backend("local_history_list", {
+        path: "src/utils/format.ts",
+        folder: false,
+      })) as unknown[]
+    ).length;
+  let saves = 0;
   for (const word of ["one ", "two ", "three "]) {
     await caretToStart(page);
     await page.keyboard.type(word);
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.locator('[data-testid="tab"][aria-selected="true"]')).not.toHaveAttribute(
-      "data-dirty",
-      "true",
-    );
+    saves++;
+    // The next edit starts only once this save is stored: a save still
+    // waiting in Rust would otherwise send the next typing with it, and two
+    // saves would store one text.
+    await expect.poll(stored, { timeout: 15_000 }).toBe(saves);
   }
   const current = await editorText(page);
   expect(current.startsWith("three two one ")).toBe(true);
