@@ -1284,6 +1284,11 @@ input:-webkit-autofill {
 .diff-unified .diff-number {
   min-width: 9ch;
 }
+/* On an added or deleted row the muted number is only about 4:1 on the tint. */
+.diff-added .diff-number,
+.diff-deleted .diff-number {
+  color: var(--fr-text);
+}
 .diff-sign {
   display: inline-block;
   width: 2ch;
