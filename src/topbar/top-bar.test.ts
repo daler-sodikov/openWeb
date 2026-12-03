@@ -19,6 +19,8 @@ function setup(extras: HTMLElement[] = []) {
     state: () => ({ hasProject: true, hasEditor: true, editorReadOnly: false, running: false }),
     run: vi.fn<(action: KeyAction) => void>(),
     toggleToolWindow: vi.fn(),
+    theme: () => "system",
+    setTheme: vi.fn(),
     search,
   };
   const bar = new TopBar({ appName: "Ferrule", host, mac: false, extras });

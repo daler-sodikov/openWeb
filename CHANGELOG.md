@@ -21,6 +21,43 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   separator after a save with `end_of_line = lf`. Playwright test:
   `e2e/ui/line-separator.spec.ts`.
 
+### Changed (M6-6: popups and theme switch)
+
+- Search, navigation, find and replace, rename, usages, code actions, chooser,
+  hover, diagnostics, completion and signature help use the shared theme colors
+  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
+  same token palette; legacy popup and panel measurements are centralized in
+  the UI tokens.
+- View > Theme offers System, Dark and Light. The selected preference persists
+  in the webview, System follows the operating system, and forced themes update
+  the editor and the rest of the workbench together.
+- A style check now covers the legacy popup, editor tooltip, and tool panel
+  styles alongside the shared primitives, rejecting hardcoded colors and pixel
+  measurements.
+
+### Added (M6-5: project tree and editor chrome)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- Project tree: a root row with the project name and its path (muted), chevron
+  icons, file-type and folder icons, indent guides, greyed ignored entries and
+  a "library root" label on `node_modules`. Still virtualized (rows are placed
+  by index; the root row is part of the same list).
+- Tabs (`src/tabs/`): file icon, a close button that shows on hover, a dot for
+  a modified document (the X replaces it on hover), a scrolling strip with an
+  "all tabs" menu when the tabs do not fit, and a split button with a real
+  icon. The test ids the end-to-end tests read (`tab`, `tab-close`,
+  `tab-dirty`, `split-right`) are unchanged.
+- Editor: fold chevrons in the gutter, a current-line highlight from the
+  tokens, indent guides, an inspection widget at the top right with the error
+  and warning counts of the language server, and diagnostic markers along the
+  scrollbar. Counting and placing only; the diagnostics are Rust's.
+- Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
+  Files, Find in Files, Find Action) with the real shortcuts from the keymap,
+  right-aligned; an action without a binding is not listed.
+- Unit tests for the tree model, the tab model, the chrome model and the hint
+  list; Playwright tests in `e2e/ui/chrome.spec.ts`.
+
 ### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
 
 - The top bar (`src/topbar/`) shows the product name, the main menu, the open
@@ -95,38 +132,6 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
   the Problems window up and down and the gap right of the tree left and right;
   double-click a gap to reset it, and reopen the app to see the sizes kept.
-
-### Added (M6-5: project tree and editor chrome)
-
-Tests written, not run: CI and local runs are frozen until 7 December 2026.
-
-- Project tree: a root row with the project name and its path (muted), chevron
-  icons, file-type and folder icons, indent guides, greyed ignored entries and
-  a "library root" label on `node_modules`. Still virtualized (rows are placed
-  by index; the root row is part of the same list).
-- Tabs (`src/tabs/`): file icon, a close button that shows on hover, a dot for
-  a modified document (the X replaces it on hover), a scrolling strip with an
-  "all tabs" menu when the tabs do not fit, and a split button with a real
-  icon. The test ids the end-to-end tests read (`tab`, `tab-close`,
-  `tab-dirty`, `split-right`) are unchanged.
-- Editor: fold chevrons in the gutter, a current-line highlight from the
-  tokens, indent guides, an inspection widget at the top right with the error
-  and warning counts of the language server, and diagnostic markers along the
-  scrollbar. Counting and placing only; the diagnostics are Rust's.
-- Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
-  Files, Find in Files, Find Action) with the real shortcuts from the keymap,
-  right-aligned; an action without a binding is not listed.
-- Review fixes: the tree keeps the keyboard after a click (its rows are not
-  focusable; Right, Left and Enter act once) and says which row is current with
-  `aria-activedescendant`; a modified tab shows its dot even when it is not
-  active or hovered; the tab strip is the tablist, with Left, Right, Home and
-  End between tabs, and a rebuild keeps its scroll position and focus; the
-  inspection widget only redraws when its numbers or markers change; greyed
-  tree rows use the muted text color (AA); the row height is read from
-  `--ui-row-height`; the sizes in the new CSS are tokens. Tests written, not
-  run.
-- Unit tests for the tree model, the tab model, the chrome model and the hint
-  list; Playwright tests in `e2e/ui/chrome.spec.ts`.
 
 ### Added (M6-2: icon system and license allowlist)
 

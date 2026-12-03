@@ -10,6 +10,7 @@
   padding-right: var(--ui-space-2);
   color: var(--ui-text);
   font-size: var(--ui-font-size);
+  user-select: none;
 }
 .tree-spacer .tree-row:hover {
   background: var(--ui-hover-bg);

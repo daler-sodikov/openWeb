@@ -45,7 +45,7 @@ export function renderEmptyState(
   text.className = "welcome-hint";
   if (options.projectName === undefined) {
     title.textContent = "No project open";
-    text.textContent = "Use Open Folder… or start the app with a folder path.";
+    text.textContent = "Use File > Open Folder… or start the app with a folder path.";
     target.replaceChildren(title, text);
     return;
   }

@@ -3,6 +3,7 @@
 // action that is not implemented yet (the Debug window, Extract refactorings,
 // a settings dialog) has no entry, so the menu never offers a dead item.
 import type { KeyAction } from "../ipc/bindings";
+import type { ThemePreference } from "../theme/theme";
 import type { MenuItem } from "../ui/primitives";
 
 /** One entry of a menu, before it is resolved against the keymap and the window state. */
@@ -17,6 +18,11 @@ export type MenuEntry =
   | {
       /** A tool window the layout toggles itself (Alt+1 is a layout chord, not a key action). */
       toolWindow: ToolWindowId;
+      label: string;
+    }
+  | {
+      /** One choice of the theme switch; the current one is shown with a check. */
+      theme: ThemePreference;
       label: string;
     }
   | { label: string; submenu: readonly MenuEntry[] };
@@ -90,6 +96,14 @@ export const MENUS: readonly MenuSpec[] = [
           { action: "foldExpand", label: "&Expand" },
           { action: "foldCollapseAll", label: "Collapse &All" },
           { action: "foldExpandAll", label: "E&xpand All" },
+        ],
+      },
+      {
+        label: "Th&eme",
+        submenu: [
+          { theme: "system", label: "&System" },
+          { theme: "dark", label: "&Dark" },
+          { theme: "light", label: "&Light" },
         ],
       },
       SEP,
@@ -278,6 +292,9 @@ export interface MenuHost {
   state(): MenuState;
   run(action: KeyAction): void;
   toggleToolWindow(id: ToolWindowId): void;
+  /** The theme in use now (what the check of the Theme submenu follows). */
+  theme(): ThemePreference;
+  setTheme(preference: ThemePreference): void;
 }
 
 /** Removes separators at the ends and doubled ones (after entries were dropped). */
@@ -304,6 +321,19 @@ export function resolveEntries(entries: readonly MenuEntry[], host: MenuHost): M
           // A parent whose children are all disabled is disabled too.
           const disabled = submenu.every((child) => child.separator === true || child.disabled);
           return [{ label: entry.label, submenu, disabled }];
+        }
+        if ("theme" in entry) {
+          const choice = entry.theme;
+          return [
+            {
+              label: entry.label,
+              checked: host.theme() === choice,
+              testId: `menu-theme-${choice}`,
+              onSelect: () => {
+                host.setTheme(choice);
+              },
+            },
+          ];
         }
         if ("toolWindow" in entry) {
           const id = entry.toolWindow;
@@ -341,7 +371,7 @@ export function menuActions(
   entries: readonly MenuEntry[] = MENUS.flatMap((menu) => menu.entries),
 ): KeyAction[] {
   return entries.flatMap((entry): KeyAction[] => {
-    if ("separator" in entry || "toolWindow" in entry) return [];
+    if ("separator" in entry || "toolWindow" in entry || "theme" in entry) return [];
     if ("submenu" in entry) return menuActions(entry.submenu);
     return [entry.action];
   });

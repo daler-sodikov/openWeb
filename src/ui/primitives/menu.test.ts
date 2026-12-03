@@ -28,6 +28,34 @@ describe("menu", () => {
     expect(m.textContent).toContain("Open…");
   });
 
+  it("marks the chosen item of a group with a check and keeps the labels in line", () => {
+    const onSelect = vi.fn();
+    const m = menu({
+      label: "Theme",
+      onClose: () => undefined,
+      items: [
+        { label: "&System", checked: false, onSelect },
+        { label: "&Dark", checked: true },
+        { label: "&Light", checked: false },
+      ],
+    });
+    const rows = [...m.querySelectorAll<HTMLElement>(".ui-menu-item")];
+    expect(rows.map((r) => r.getAttribute("role"))).toEqual(Array(3).fill("menuitemradio"));
+    expect(rows.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(rows.map((r) => r.querySelector(".ui-menu-check")?.textContent)).toEqual(["", "✓", ""]);
+    // The check is decoration: the name is the label.
+    expect(rows[1]?.querySelector(".ui-menu-check")?.getAttribute("aria-hidden")).toBe("true");
+    rows[0]?.click();
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("gives plain items no check column and no radio role", () => {
+    const m = menu({ label: "File", onClose: () => undefined, items: [{ label: "Open" }] });
+    expect(m.querySelector(".ui-menu-check")).toBeNull();
+    expect(m.querySelector(".ui-menu-item")?.getAttribute("role")).toBe("menuitem");
+    expect(m.querySelector(".ui-menu-item")?.hasAttribute("aria-checked")).toBe(false);
+  });
+
   it("parses mnemonics", () => {
     expect(mnemonicOf("&File")).toBe("f");
     expect(mnemonicOf("Sa&ve")).toBe("v");

@@ -173,6 +173,46 @@
   --ui-marker-height: 3px;
   --ui-hint-list-width: 320px;
 
+  /* Named measurements used by the legacy popups and tool panels while they
+     share the same palette and spacing system as the new primitives. */
+  --ui-size-1: 1px;
+  --ui-size-2: 2px;
+  --ui-size-3: 3px;
+  --ui-size-4: 4px;
+  --ui-size-5: 5px;
+  --ui-size-6: 6px;
+  --ui-size-8: 8px;
+  --ui-size-9: 9px;
+  --ui-size-10: 10px;
+  --ui-size-11: 11px;
+  --ui-size-12: 12px;
+  --ui-size-13: 13px;
+  --ui-size-16: 16px;
+  --ui-size-17: 17px;
+  --ui-size-18: 18px;
+  --ui-size-20: 20px;
+  --ui-size-22: 22px;
+  --ui-size-24: 24px;
+  --ui-size-26: 26px;
+  --ui-size-28: 28px;
+  --ui-size-60: 60px;
+  --ui-size-80: 80px;
+  --ui-size-100: 100px;
+  --ui-size-120: 120px;
+  --ui-size-160: 160px;
+  --ui-size-170: 170px;
+  --ui-size-240: 240px;
+  --ui-size-360: 360px;
+  --ui-size-520: 520px;
+  --ui-size-560: 560px;
+  --ui-size-640: 640px;
+  --ui-size-720: 720px;
+  --ui-completion-row-height: 22px;
+  --ui-completion-row-count: 10;
+  --ui-completion-list-min-width: 240px;
+  --ui-completion-info-width: 420px;
+  --ui-completion-info-height: 320px;
+
   /* Fonts. */
   --ui-font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   --ui-font-code:
