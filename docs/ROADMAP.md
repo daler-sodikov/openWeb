@@ -979,7 +979,10 @@ clippy, the release build, and the perf runs below.
 - **Idle CPU and memory with a paused session** (measured, `perf/RESULTS.md`,
   2026-12-03, Xvfb): ~730 MiB and ~26 % with no session, ~710 to 756 MiB and
   ~25 to 27 % paused. The paused session adds no measurable cost; the budgets
-  (250 MB, 5 %) are missed without it.
+  (250 MB, 5 %) are **missed, not met**, with or without a session. These
+  numbers are by John, one machine, not yet re-measured by Jim (who replaces
+  them). They count the whole process tree: the Ferrule process, WebKit's
+  processes, the language server and, when paused, the Node debuggee.
 - **CI on macOS and Windows: open.** No run of the M5b code exists on either
   platform; nothing is claimed. Open there: the Windows path-case rules of
   `file://` URLs against real Node (M5b-4), the process listing in the

@@ -88,6 +88,16 @@ What this shows:
 
 ## 2026-12-03 — M5b close-out: idle CPU and memory with a paused debug session
 
+> **Measured by John, one machine, not yet re-measured by Jim.** Not final:
+> Jim reruns the commands in the comment on PR #71 and replaces these numbers.
+>
+> **Over budget.** The `CLAUDE.md` budgets are 250 MB memory and 5 % idle CPU.
+> These runs show about 730 MiB and about 26 %, with or without a debug
+> session: **both budgets are missed, not met.** The numbers count the whole
+> process tree of the app: the Ferrule process, WebKit's web and network
+> processes, the language server and, while a session is paused, the Node
+> debuggee. Which of them causes the excess is not measured.
+
 Release build of the `m5a` head plus this change (`bun tauri build --no-bundle`),
 Xvfb (software rendering) at 1600x1000, Linux 7.3.4, 13th Gen Intel i5-1335U,
 Node v24.19.0, `typescript-language-server` on `PATH`. `ferrule-perf --only debug`
