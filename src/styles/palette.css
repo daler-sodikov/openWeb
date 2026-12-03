@@ -81,6 +81,15 @@
   --fr-diff-word-added: rgb(80 170 90 / 42%);
   --fr-diff-word-deleted: rgb(220 90 80 / 42%);
   --fr-diff-number: #b4bac4;
+  /* Commit graph lanes (P3R-T06). */
+  --fr-graph-0: #6fa8f7;
+  --fr-graph-1: #7fc77f;
+  --fr-graph-2: #e8836f;
+  --fr-graph-3: #d9a441;
+  --fr-graph-4: #b78be6;
+  --fr-graph-5: #4fc3c3;
+  --fr-graph-6: #e07ab0;
+  --fr-graph-7: #a8b36a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -136,6 +145,15 @@
     --fr-diff-word-added: rgb(60 150 70 / 36%);
     --fr-diff-word-deleted: rgb(200 60 50 / 32%);
     --fr-diff-number: var(--ui-text-muted);
+    /* Commit graph lanes (P3R-T06). */
+    --fr-graph-0: #1d5fbf;
+    --fr-graph-1: #2f7d32;
+    --fr-graph-2: #a6402b;
+    --fr-graph-3: #8a6410;
+    --fr-graph-4: #6a3fa8;
+    --fr-graph-5: #1b7a7a;
+    --fr-graph-6: #a8386f;
+    --fr-graph-7: #5d6a22;
   }
 }
 
@@ -191,4 +209,13 @@
   --fr-diff-word-added: rgb(60 150 70 / 36%);
   --fr-diff-word-deleted: rgb(200 60 50 / 32%);
   --fr-diff-number: var(--ui-text-muted);
+  /* Commit graph lanes (P3R-T06). */
+  --fr-graph-0: #1d5fbf;
+  --fr-graph-1: #2f7d32;
+  --fr-graph-2: #a6402b;
+  --fr-graph-3: #8a6410;
+  --fr-graph-4: #6a3fa8;
+  --fr-graph-5: #1b7a7a;
+  --fr-graph-6: #a8386f;
+  --fr-graph-7: #5d6a22;
 }

@@ -148,10 +148,9 @@ button {
 .debug-body {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(var(--ui-size-160), 1fr) minmax(
-      calc(var(--ui-size-22) * 10),
-      2fr
-    ) minmax(calc(var(--ui-size-22) * 10), 1.5fr);
+  grid-template-columns:
+    minmax(var(--ui-size-160), 1fr) minmax(calc(var(--ui-size-22) * 10), 2fr)
+    minmax(calc(var(--ui-size-22) * 10), 1.5fr);
   min-height: 0;
 }
 .debug-pane {
@@ -1393,6 +1392,95 @@ input:-webkit-autofill {
 }
 .log-id {
   font-family: var(--fr-font-code);
+}
+
+/* Commit graph in the Git log */
+.log-row.has-graph {
+  grid-template-columns: auto minmax(0, 1fr) var(--ui-size-160) var(--ui-size-170) var(--ui-size-80);
+  align-items: center;
+}
+.log-graph {
+  display: block;
+  flex: none;
+}
+.graph-line {
+  fill: none;
+  stroke-width: 1.6;
+}
+.graph-dot {
+  stroke: var(--fr-surface);
+  stroke-width: 1;
+}
+.graph-merge {
+  fill: var(--fr-surface);
+  stroke-width: 1.6;
+}
+.graph-lane-0 {
+  stroke: var(--fr-graph-0);
+  fill: var(--fr-graph-0);
+}
+.graph-lane-1 {
+  stroke: var(--fr-graph-1);
+  fill: var(--fr-graph-1);
+}
+.graph-lane-2 {
+  stroke: var(--fr-graph-2);
+  fill: var(--fr-graph-2);
+}
+.graph-lane-3 {
+  stroke: var(--fr-graph-3);
+  fill: var(--fr-graph-3);
+}
+.graph-lane-4 {
+  stroke: var(--fr-graph-4);
+  fill: var(--fr-graph-4);
+}
+.graph-lane-5 {
+  stroke: var(--fr-graph-5);
+  fill: var(--fr-graph-5);
+}
+.graph-lane-6 {
+  stroke: var(--fr-graph-6);
+  fill: var(--fr-graph-6);
+}
+.graph-lane-7 {
+  stroke: var(--fr-graph-7);
+  fill: var(--fr-graph-7);
+}
+.graph-line.graph-lane-0,
+.graph-line.graph-lane-1,
+.graph-line.graph-lane-2,
+.graph-line.graph-lane-3,
+.graph-line.graph-lane-4,
+.graph-line.graph-lane-5,
+.graph-line.graph-lane-6,
+.graph-line.graph-lane-7 {
+  fill: none;
+}
+.graph-dot.graph-merge {
+  fill: var(--fr-surface);
+}
+.log-ref {
+  display: inline-block;
+  margin-right: var(--ui-size-6);
+  padding: 0 var(--ui-size-5);
+  border: var(--ui-size-1) solid var(--fr-border);
+  border-radius: var(--ui-size-3);
+  font-size: var(--ui-size-11);
+  line-height: var(--ui-size-16);
+}
+.log-ref-head {
+  color: var(--fr-git-modified);
+  font-weight: 600;
+}
+.log-ref-branch {
+  color: var(--fr-git-added);
+}
+.log-ref-remote {
+  color: var(--fr-git-untracked);
+}
+.log-ref-tag {
+  color: var(--fr-git-ignored);
 }
 
 /* Branches */
