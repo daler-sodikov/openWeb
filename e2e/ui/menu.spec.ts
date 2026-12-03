@@ -182,6 +182,11 @@ test.describe("main menu", () => {
         checked++;
         if (shortcut) withShortcut++;
       }
+      // Escape closes an open submenu first (the menu stays), then the menu.
+      if ((await parents.count()) > 0) {
+        await page.keyboard.press("Escape");
+        await expect(dropdown).toBeVisible();
+      }
       await page.keyboard.press("Escape");
       await expect(dropdown).toBeHidden();
     }
@@ -274,13 +279,14 @@ test.describe("main menu", () => {
     await openFile(page, "src/App.tsx");
     await editor(page).click();
     await page.keyboard.press(keys.gotoFile);
-    await expect(page.getByTestId("popup-input")).toBeFocused();
+    // The input of Go to File is `se-input`; `popup-input` is only its CSS class.
+    await expect(page.getByTestId("se-input")).toBeFocused();
     await page.keyboard.press("Alt+e");
     await expect(page.getByTestId("menu-dropdown-edit")).toHaveCount(0);
-    await expect(page.getByTestId("popup-input")).toBeFocused();
+    await expect(page.getByTestId("se-input")).toBeFocused();
     // Closed, the same key opens the menu again.
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("popup-input")).toHaveCount(0);
+    await expect(page.getByTestId("se-input")).toHaveCount(0);
     await page.keyboard.press("Alt+e");
     await expect(page.getByTestId("menu-dropdown-edit")).toBeVisible();
   });
@@ -301,10 +307,15 @@ test.describe("main menu", () => {
     await expect(page.getByTestId("menu-bar-file")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByTestId("menu-dropdown-file")).toBeVisible();
+    // Inside an open menu End goes to its last item (File ends with Close Tab) ...
     await page.keyboard.press("End");
-    await expect(page.getByTestId("menu-dropdown-help")).toBeVisible();
+    await expect(page.getByTestId("menu-closeTab")).toBeFocused();
+    // ... and Right, on an item that is not a submenu, moves on to the next menu.
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("menu-dropdown-edit")).toBeVisible();
+    await expect(page.getByTestId("menu-dropdown-file")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("menu-dropdown-help")).toHaveCount(0);
+    await expect(page.getByTestId("menu-dropdown-edit")).toHaveCount(0);
     await page.keyboard.press("F10");
     await page.keyboard.press("Escape");
     await expect(editor(page)).toBeFocused();
