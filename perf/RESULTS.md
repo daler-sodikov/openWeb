@@ -85,3 +85,42 @@ What this shows:
   GPU desktop, macOS or Windows.
 - Not verified: that the completion popup was visible during the `code` run
   (the harness only reads pixels of the first line).
+
+## 2026-12-03 — M5b close-out: idle CPU and memory with a paused debug session
+
+Release build of the `m5a` head plus this change (`bun tauri build --no-bundle`),
+Xvfb (software rendering) at 1600x1000, Linux 7.3.4, 13th Gen Intel i5-1335U,
+Node v24.19.0, `typescript-language-server` on `PATH`. `ferrule-perf --only debug`
+generates the 1000-file project, opens `paused.js`, waits for the CPU to settle,
+measures 10 s of idle CPU and the PSS of the process tree, presses Shift+F9
+(answers the trust question with the keyboard), waits for the `node
+--inspect-brk` process, lets it sit 5 s and measures again. The window is then
+closed with the session still paused. Three runs:
+
+| Run | No session: memory (PSS) | No session: idle CPU | Paused: memory (PSS)   | Paused: idle CPU |
+| --- | ------------------------ | -------------------- | ---------------------- | ---------------- |
+| 1   | 722 MiB (RSS 1123 MiB)   | 23.4 %               | 710 MiB (RSS 1132 MiB) | 25.8 %           |
+| 2   | 731 MiB (RSS 1139 MiB)   | 27.9 %               | 753 MiB (RSS 1209 MiB) | 26.9 %           |
+| 3   | 737 MiB (RSS 1141 MiB)   | 26.0 %               | 756 MiB (RSS 1209 MiB) | 25.0 %           |
+
+In all three runs no `--inspect-brk` process was left 2 s after the window
+closed with the session paused.
+
+What this tells us (and what it does not):
+
+- **A paused session costs next to nothing.** Memory differs by -12 to +22 MiB
+  (the debuggee is a small Node process, in the process tree), and the idle CPU
+  differs by -1.0 to +2.4 points, inside the run-to-run spread of the same
+  state (23.4 to 27.9 %). A paused debugger does not add measurable CPU: the
+  inspector socket is idle and the UI does not poll.
+- **The budgets are missed far more than on 2026-11-04 (308 MiB, 21.3 %), with
+  or without a session** (~730 MiB, ~26 %). That is not a debugger cost: the
+  "No session" rows have no debugger. M2b had no language server, and this
+  build runs `typescript-language-server` on the 1000-file project (the status
+  bar says "TypeScript: ready"); that is the likeliest cause and it is **not
+  yet measured** (no run without the server, no per-process breakdown). Logged
+  as an open item in `docs/ROADMAP.md`.
+- Xvfb renders in software and the caret blink costs CPU there (see 2026-11-04).
+  Not measured on a GPU desktop, macOS or Windows.
+- Single machine, three runs; the sessions are not interleaved with a build
+  from before M5b, so a small M5b share of the growth cannot be excluded.
