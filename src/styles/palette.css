@@ -49,7 +49,7 @@
   --tok-parameter: #c4b5fd;
   --tok-property: #a9c1e0;
   --tok-operator: #9aa3b2;
-  --tok-punctuation: #7e8697;
+  --tok-punctuation: #98a0b1;
   --tok-tag: #e07a9a;
   --tok-attribute: #e6a96b;
 
@@ -80,6 +80,7 @@
   --fr-diff-deleted-bg: rgb(220 90 80 / 18%);
   --fr-diff-word-added: rgb(80 170 90 / 42%);
   --fr-diff-word-deleted: rgb(220 90 80 / 42%);
+  --fr-diff-number: #b4bac4;
 }
 
 @media (prefers-color-scheme: light) {
@@ -103,7 +104,7 @@
     --tok-parameter: #5b3fb0;
     --tok-property: #345b88;
     --tok-operator: #4b5563;
-    --tok-punctuation: #5f6672;
+    --tok-punctuation: #525967;
     --tok-tag: #b4235a;
     --tok-attribute: #a35a00;
 
@@ -134,6 +135,7 @@
     --fr-diff-deleted-bg: rgb(200 60 50 / 14%);
     --fr-diff-word-added: rgb(60 150 70 / 36%);
     --fr-diff-word-deleted: rgb(200 60 50 / 32%);
+    --fr-diff-number: var(--ui-text-muted);
   }
 }
 
@@ -157,7 +159,7 @@
   --tok-parameter: #5b3fb0;
   --tok-property: #345b88;
   --tok-operator: #4b5563;
-  --tok-punctuation: #5f6672;
+  --tok-punctuation: #525967;
   --tok-tag: #b4235a;
   --tok-attribute: #a35a00;
 
@@ -188,4 +190,5 @@
   --fr-diff-deleted-bg: rgb(200 60 50 / 14%);
   --fr-diff-word-added: rgb(60 150 70 / 36%);
   --fr-diff-word-deleted: rgb(200 60 50 / 32%);
+  --fr-diff-number: var(--ui-text-muted);
 }
