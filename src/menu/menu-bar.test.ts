@@ -49,6 +49,9 @@ function reset(): void {
 
 const dropdown = (id: string): Element | null =>
   document.querySelector(`[data-testid="menu-dropdown-${id}"]`);
+/** The first submenu parent inside an open dropdown (the bar's own buttons also have aria-haspopup). */
+const submenuParent = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-testid^="menu-dropdown-"] [aria-haspopup="menu"]');
 const item = (action: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[data-testid="menu-${action}"]`);
 
@@ -109,6 +112,37 @@ describe("MenuBar", () => {
     expect(button("edit").getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("keeps the menu the pointer opened by moving onto a title when the click follows", () => {
+    const { button } = setup();
+    button("file").click();
+    // Moving onto Edit opens it; the click of the same gesture must not close it again.
+    button("edit").dispatchEvent(new MouseEvent("mouseenter"));
+    button("edit").click();
+    expect(dropdown("edit")).not.toBeNull();
+    // The next click on the open title closes it, as before.
+    button("edit").click();
+    expect(dropdown("edit")).toBeNull();
+  });
+
+  it("closes on a click after the pointer left the title it had opened", () => {
+    const { button } = setup();
+    button("file").click();
+    button("edit").dispatchEvent(new MouseEvent("mouseenter"));
+    button("edit").dispatchEvent(new MouseEvent("mouseleave"));
+    button("edit").click();
+    expect(dropdown("edit")).toBeNull();
+  });
+
+  it("opens a menu with a click after Escape closed the one the pointer had opened", () => {
+    const { button } = setup();
+    button("file").click();
+    button("edit").dispatchEvent(new MouseEvent("mouseenter"));
+    key(document.activeElement ?? document.body, "Escape");
+    expect(dropdown("edit")).toBeNull();
+    button("edit").click();
+    expect(dropdown("edit")).not.toBeNull();
+  });
+
   it("runs an item only after the menu has closed", async () => {
     vi.useFakeTimers();
     const { button, run } = setup();
@@ -125,7 +159,7 @@ describe("MenuBar", () => {
     const { button, run, toggle } = setup();
     button("view").click();
     // The submenu opens from its parent item (Tool Windows is the first one).
-    need(document.querySelector<HTMLElement>('[aria-haspopup="menu"]')).click();
+    need(submenuParent()).click();
     need(item("toolwindow-project")).click();
     await vi.advanceTimersByTimeAsync(0);
     expect(toggle).toHaveBeenCalledExactlyOnceWith("project");
@@ -203,7 +237,7 @@ describe("MenuBar", () => {
   it("opens a submenu with Right instead of switching menus", () => {
     const { button } = setup();
     button("edit").click();
-    need(document.querySelector<HTMLElement>('[aria-haspopup="menu"]')).focus();
+    need(submenuParent()).focus();
     key(need(document.activeElement), "ArrowRight");
     expect(item("findInFiles")).not.toBeNull();
     expect(dropdown("edit")).not.toBeNull();
