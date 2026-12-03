@@ -347,7 +347,10 @@ test.describe("gutter and editor chrome", () => {
     // The caret's line gets the highlight; so does its line number.
     await editor(page).click();
     await expect(page.locator(".cm-activeLine")).toHaveCount(1);
-    await expect(page.locator(".cm-activeLineGutter")).toHaveCount(1);
+    // CodeMirror marks the line in every gutter (breakpoints, line numbers,
+    // tests, Git, folds), so one band runs across them; the line number is
+    // the one that must be marked exactly once.
+    await expect(page.locator(".cm-lineNumbers .cm-activeLineGutter")).toHaveCount(1);
     // An indented line carries guides.
     const guided = page.locator(".cm-line.cm-indent-guided").first();
     await expect(guided).toBeVisible();

@@ -421,6 +421,13 @@ test("the right and the group handles resize with the keyboard and report their 
     .poll(async () => Number(await right.getAttribute("aria-valuenow")))
     .toBeGreaterThan(400);
 
+  // The right panel is at its maximum, which leaves the editor only its
+  // minimum width (240), narrower than two groups (160 each): give the width
+  // back before splitting, or the first group cannot grow.
+  await right.focus();
+  await page.keyboard.press("Home");
+  await expect.poll(() => width(page, "region-right")).toBe(160);
+
   await openFile(page, "src/App.tsx");
   await page.getByTestId("split-right").click();
   const handle = splitter(page, "groups");
