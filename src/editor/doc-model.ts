@@ -18,6 +18,7 @@ import {
   type GitBlameLine,
   type GitHunk,
   type HoverResult,
+  type LineSeparator,
   type NavKind,
   type NavTarget,
   type OpenedDocument_Serialize as OpenedDocument,
@@ -84,6 +85,8 @@ export class DocModel {
   readonly language: string | null;
   readonly indentUnit: string;
   readonly tabWidth: number;
+  /** As Rust reported it when the document was opened. */
+  readonly lineSeparator: LineSeparator;
   readonly autoClose: readonly string[];
   /** Library code (outside the project or in node_modules): view only. */
   readonly readOnly: boolean;
@@ -117,6 +120,7 @@ export class DocModel {
     this.language = doc.language;
     this.indentUnit = doc.indentUnit;
     this.tabWidth = doc.tabWidth;
+    this.lineSeparator = doc.lineSeparator;
     this.autoClose = doc.autoClose;
     this.readOnly = doc.readOnly;
     this.dirty = doc.dirty;

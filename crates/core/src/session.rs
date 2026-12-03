@@ -132,6 +132,7 @@ impl DocHandle {
             tab_width: state.tab_width,
             auto_close: state.auto_close.clone(),
             read_only: self.read_only,
+            line_separator: line_separator(state.line_ending),
         })
     }
 
@@ -259,6 +260,17 @@ pub(crate) async fn blocking<T: Send + 'static>(
             format!("background task failed: {err}"),
         )
     })?
+}
+
+/// The separator a document is written with, as the view shows it. The
+/// buffer keeps `Lf` or `CrLf` (the dominant style of the file when it was
+/// read, or the EditorConfig `end_of_line` after a save); a lone `\r` is not
+/// kept, so [`ipc::LineSeparator::Cr`] is never produced here.
+fn line_separator(ending: LineEnding) -> ipc::LineSeparator {
+    match ending {
+        LineEnding::Lf => ipc::LineSeparator::Lf,
+        LineEnding::CrLf => ipc::LineSeparator::CrLf,
+    }
 }
 
 fn languages() -> Result<LanguageRegistry, SyntaxError> {
