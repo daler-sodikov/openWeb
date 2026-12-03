@@ -462,6 +462,9 @@ button {
 
 .editor-group {
   display: grid;
+  /* A definite column: an `auto` one grows to the width of the tabs, so the
+     tab strip would never overflow (and never show the all-tabs button). */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   flex: 1;
   min-width: 0;
