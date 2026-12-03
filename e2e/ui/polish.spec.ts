@@ -56,7 +56,8 @@ test("code folding from Rust ranges", async ({ page, project }) => {
   await openApp(page, project);
   await openFile(page, "src/App.tsx");
   const visible = page.locator(".editor-host:not([hidden])");
-  await expect(visible.locator('.cm-foldGutter [title="Fold line"]').first()).toBeVisible();
+  // The fold chevron (M6-5) is titled "Fold" when open and "Unfold" when closed.
+  await expect(visible.locator('.cm-foldGutter [title="Fold"]').first()).toBeVisible();
 
   await page.keyboard.press(keys.gotoLine);
   await page.getByTestId("goto-line-input").fill("9:1");

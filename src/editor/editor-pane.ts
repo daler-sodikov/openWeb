@@ -62,6 +62,7 @@ import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
+import { editorChromeExtensions, foldMarker } from "./chrome";
 import { type DocModel, type DocPane, mirrored } from "./doc-model";
 import { DoubleModifierGesture } from "./gesture";
 import { highlightField, setHighlights } from "./highlight";
@@ -580,12 +581,14 @@ export class EditorPane implements DocPane {
         // Rebuild the markers when fresh ranges arrive from Rust (not only on
         // document or viewport changes).
         foldGutter({
+          markerDOM: foldMarker,
           foldingChanged: (update) =>
             update.transactions.some((tr) => tr.effects.some((e) => e.is(setFoldRanges))),
         }),
         codeFolding(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
+        editorChromeExtensions(),
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),

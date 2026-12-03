@@ -6,18 +6,19 @@ import { expect, openApp, test, treeRow } from "./harness";
 test("shows the project tree and expands folders lazily", async ({ page, project }) => {
   await openApp(page, project);
   // node_modules is there once the fixture's packages are installed.
-  await expect(page.locator('[data-testid="tree-row"]:not([data-path="node_modules"])')).toHaveText(
-    [
-      "public",
-      "src",
-      ".gitignore",
-      "bun.lock",
-      "index.html",
-      "package.json",
-      "README.md",
-      "tsconfig.json",
-    ],
-  );
+  // A row also carries the file-type glyph (CF, MD, ...), so compare the names.
+  await expect(
+    page.locator('[data-testid="tree-row"]:not([data-path="node_modules"]) .tree-label'),
+  ).toHaveText([
+    "public",
+    "src",
+    ".gitignore",
+    "bun.lock",
+    "index.html",
+    "package.json",
+    "README.md",
+    "tsconfig.json",
+  ]);
   await expect(treeRow(page, "src/App.tsx")).toHaveCount(0);
 
   await treeRow(page, "src").click();
