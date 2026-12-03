@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+
 ### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
 
 - The top bar (`src/topbar/`) shows the product name, the main menu, the open
