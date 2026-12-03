@@ -568,3 +568,45 @@ fn a_process_killed_while_writing_leaves_a_readable_store() {
         assert_eq!(again.list_folder("").len(), all.len() + 1);
     }
 }
+
+#[test]
+fn a_full_queue_makes_callers_wait_and_never_drops_a_snapshot() {
+    // Far more snapshots than the queue holds, submitted from several threads
+    // without waiting in between: every one must end up in the store.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(open(dir.path()));
+    let worker = Arc::new(Worker::start(store.clone(), CancellationToken::new(), 0));
+    let threads: Vec<_> = (0..4)
+        .map(|t| {
+            let worker = worker.clone();
+            std::thread::spawn(move || {
+                for i in 0..400u64 {
+                    let text = format!("thread {t} version {i}");
+                    assert!(
+                        worker.snapshot(
+                            &format!("src/f{t}.ts"),
+                            text.into_bytes(),
+                            Trigger::Save,
+                            None,
+                            1000 + i
+                        ),
+                        "a snapshot was refused"
+                    );
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    worker.flush();
+    for t in 0..4 {
+        let revisions = store.list_file(&format!("src/f{t}.ts"));
+        assert_eq!(revisions.len(), 400, "file {t} lost a snapshot");
+        // Written in the order submitted: the newest is the last version.
+        assert_eq!(
+            store.read(revisions[0].id).unwrap(),
+            format!("thread {t} version 399").into_bytes()
+        );
+    }
+}
