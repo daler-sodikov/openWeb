@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M6-4b: line separator in the status bar)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- `OpenedDocument` has a `lineSeparator` (`lf`, `crLf`, `cr`, a new `LineSeparator`
+  enum in `ferrule-ipc`; the TypeScript type is generated, not hand-written).
+  Rust decides it: `crLf` if the file has strictly more `\r\n` than lone `\n`,
+  otherwise `lf` (a tie is `lf`), the same rule a save writes back with. A lone
+  `\r` is converted by the buffer, so `cr` is not produced yet.
+- The status bar shows it between line:col and the encoding (`LF`, `CRLF`) and
+  hides it with no file open.
+- Core test: LF, CRLF, two mixed files, a tie, no line break, lone `\r`, and the
+  separator after a save with `end_of_line = lf`. Playwright test:
+  `e2e/ui/line-separator.spec.ts`.
+
 ### Changed (M6-6: popups and theme switch)
 
 - Search, navigation, find and replace, rename, usages, code actions, chooser,
@@ -71,9 +86,9 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
   disabled while nothing runs. Tests written, not run (CI is frozen until
   7 December 2026).
-- Not shown: the line separator. The backend normalizes it away when it opens a
-  file and does not tell the view which one the file had, so a label would be a
-  guess; it needs a field on the opened document from Rust first.
+- The line separator is shown too (LF or CRLF, between line:col and the
+  encoding): Rust reports it with the opened document (M6-4b, above), so the
+  view guesses nothing.
 - Demo: run `bun tauri dev` and open a folder. You see the menu bar at the top;
   press Alt+F (Linux and Windows) or click File and read each shortcut; open a
   `.tsx` file, put the caret inside a component and read the path and scopes at
