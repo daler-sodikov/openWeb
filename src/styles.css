@@ -1278,7 +1278,7 @@ input:-webkit-autofill {
   display: inline-block;
   min-width: 4ch;
   padding: 0 var(--ui-size-6);
-  color: var(--fr-text-muted);
+  color: var(--fr-diff-number);
   text-align: right;
 }
 .diff-unified .diff-number {
