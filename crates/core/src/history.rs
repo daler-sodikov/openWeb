@@ -84,8 +84,9 @@ impl LocalHistory {
     pub fn record(&self, rel_path: &str, bytes: Vec<u8>, trigger: Trigger) {
         if let Some(worker) = &self.worker
             && Self::tracked(rel_path)
+            && !worker.snapshot(rel_path, bytes, trigger, None, now_ms())
         {
-            worker.snapshot(rel_path, bytes, trigger, None, now_ms());
+            tracing::error!(path = rel_path, "local history: a snapshot was not taken");
         }
     }
 

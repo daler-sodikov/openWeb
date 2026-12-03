@@ -542,8 +542,10 @@ impl Store {
 
 /// How many snapshots between two retention passes.
 const CLEANUP_EVERY: usize = 200;
-/// Jobs waiting for the worker before new snapshots are dropped.
+/// Jobs waiting for the worker before callers wait for room.
 const QUEUE: usize = 256;
+/// How long a caller waits for room in a full queue before giving up (loudly).
+const SEND_WAIT: Duration = Duration::from_secs(10);
 
 enum Job {
     Snapshot {
@@ -598,23 +600,37 @@ impl Worker {
         &self.store
     }
 
-    fn send(&self, job: Job) -> bool {
-        let guard = locked(&self.sender);
-        let Some(sender) = guard.as_ref() else {
-            return false;
-        };
-        match sender.try_send(job) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) => {
-                tracing::warn!("local history: queue full, a snapshot was dropped");
-                false
+    /// Queues `job`. A full queue is waited out (backpressure, at most
+    /// [`SEND_WAIT`]) instead of dropping the job; only a stopped worker, or a
+    /// worker that made no room for that long, loses it, and that is an error
+    /// in the log, never silent.
+    fn send(&self, mut job: Job) -> bool {
+        let deadline = std::time::Instant::now() + SEND_WAIT;
+        loop {
+            {
+                let guard = locked(&self.sender);
+                let Some(sender) = guard.as_ref() else {
+                    return false;
+                };
+                match sender.try_send(job) {
+                    Ok(()) => return true,
+                    Err(TrySendError::Disconnected(_)) => return false,
+                    Err(TrySendError::Full(returned)) => job = returned,
+                }
             }
-            Err(TrySendError::Disconnected(_)) => false,
+            if std::time::Instant::now() >= deadline {
+                tracing::error!(
+                    "local history: the queue stayed full for {SEND_WAIT:?}, a snapshot was NOT taken"
+                );
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
-    /// Queues a snapshot; returns at once. `false`: it was not queued
-    /// (the queue is full or the worker has stopped).
+    /// Queues a snapshot; returns at once unless the queue is full, when it
+    /// waits for room (see `send`). `false`: it was not queued (the worker
+    /// has stopped, or made no room for [`SEND_WAIT`]).
     pub fn snapshot(
         &self,
         path: &str,
