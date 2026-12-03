@@ -12,8 +12,16 @@ import {
 } from "./tree-model";
 import "./tree-chrome.css";
 
-/** The design's row height (`--ui-row-height`): rows are placed by index. */
-export const TREE_ROW_HEIGHT = 24;
+/** Used when the stylesheet's `--ui-row-height` cannot be read (tests without CSS). */
+const FALLBACK_ROW_HEIGHT = 24;
+
+/** The row height of the design (`--ui-row-height`): rows are placed by index, so the code must use the CSS value, not a copy of it. */
+function readRowHeight(): number {
+  const value = Number.parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue("--ui-row-height"),
+  );
+  return Number.isFinite(value) && value > 0 ? value : FALLBACK_ROW_HEIGHT;
+}
 
 export interface TreeHost {
   listDir(path: string): Promise<DirEntry[]>;
@@ -32,6 +40,7 @@ export class TreeView {
   private selected: string | null = null;
   private readonly spacer: HTMLElement;
   private frame = 0;
+  private readonly rowHeight = readRowHeight();
 
   constructor(
     private readonly element: HTMLElement,
@@ -113,7 +122,7 @@ export class TreeView {
 
   private refresh(): void {
     this.rows = flattenTree(this.root, this.children, this.expanded, this.project);
-    this.spacer.style.height = `${String(this.rows.length * TREE_ROW_HEIGHT)}px`;
+    this.spacer.style.height = `${String(this.rows.length * this.rowHeight)}px`;
     this.render();
   }
 
@@ -134,7 +143,7 @@ export class TreeView {
     const { start, end } = visibleRange(
       this.element.scrollTop,
       this.element.clientHeight || 600,
-      TREE_ROW_HEIGHT,
+      this.rowHeight,
       this.rows.length,
     );
     const items: HTMLElement[] = [];
@@ -143,11 +152,18 @@ export class TreeView {
       if (row) items.push(this.renderRow(row, i));
     }
     this.spacer.replaceChildren(...items);
+    // The tree keeps the keyboard (its rows are not focusable), so the screen
+    // reader is told which row is current instead.
+    const current = items.find((item) => item.getAttribute("aria-selected") === "true");
+    if (current) this.element.setAttribute("aria-activedescendant", current.id);
+    else this.element.removeAttribute("aria-activedescendant");
   }
 
   private renderRow(row: TreeRow, index: number): HTMLElement {
     const { entry } = row;
     const isDirectory = entry.kind === "directory";
+    // `exactOptionalPropertyTypes`: leave `suffix` out rather than pass undefined.
+    const suffix = row.root ? this.project?.path : isLibraryRoot(row) ? "library root" : undefined;
     const handle = treeRow({
       label: entry.name,
       depth: row.depth,
@@ -156,7 +172,7 @@ export class TreeView {
       expanded: row.expanded,
       selected: entry.path === this.selected,
       muted: entry.ignored,
-      suffix: row.root ? this.project?.path : isLibraryRoot(row) ? "library root" : undefined,
+      ...(suffix === undefined ? {} : { suffix }),
       onActivate: () => {
         if (row.root) return;
         this.selected = entry.path;
@@ -170,6 +186,11 @@ export class TreeView {
       },
     });
     const el = handle.element;
+    // Rows are never focused: a focused row would be thrown away by the next
+    // render and the keyboard would drop to the page. The tree element keeps
+    // focus and handles the keys once (`onKey`).
+    el.removeAttribute("tabindex");
+    el.id = `tree-row-${String(index)}`;
     if (isDirectory && !row.root) {
       el.querySelector(".ui-tree-chevron")?.replaceChildren(uiIcon("chevron-right"));
     }
@@ -193,7 +214,7 @@ export class TreeView {
       el.classList.add(`git-${git}`);
       el.dataset.git = git;
     }
-    el.style.top = `${String(index * TREE_ROW_HEIGHT)}px`;
+    el.style.top = `${String(index * this.rowHeight)}px`;
     return el;
   }
 
@@ -214,10 +235,10 @@ export class TreeView {
       const target = this.rows[Math.max(0, Math.min(i, this.rows.length - 1))];
       if (!target) return;
       this.selected = target.entry.path;
-      const top = i * TREE_ROW_HEIGHT;
+      const top = i * this.rowHeight;
       if (top < this.element.scrollTop) this.element.scrollTop = top;
-      else if (top + TREE_ROW_HEIGHT > this.element.scrollTop + this.element.clientHeight)
-        this.element.scrollTop = top + TREE_ROW_HEIGHT - this.element.clientHeight;
+      else if (top + this.rowHeight > this.element.scrollTop + this.element.clientHeight)
+        this.element.scrollTop = top + this.rowHeight - this.element.clientHeight;
       this.render();
     };
     switch (event.key) {

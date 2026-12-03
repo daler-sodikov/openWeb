@@ -2,7 +2,7 @@
 .welcome-hints {
   display: grid;
   gap: var(--ui-space-1);
-  width: min(320px, 90%);
+  width: min(var(--ui-hint-list-width), 90%);
   margin: var(--ui-space-4) 0 0;
   padding: 0;
   list-style: none;

@@ -167,6 +167,11 @@
   --ui-dialog-max-width: 640px;
   --ui-tooltip-max-width: 280px;
   --ui-dot-size: 8px;
+  --ui-icon-size-sm: 12px;
+  --ui-tab-max-width: 220px;
+  --ui-marker-width: 8px;
+  --ui-marker-height: 3px;
+  --ui-hint-list-width: 320px;
 
   /* Named measurements used by the legacy popups and tool panels while they
      share the same palette and spacing system as the new primitives. */
@@ -214,6 +219,7 @@
     "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", "DejaVu Sans Mono", Menlo,
     Consolas, monospace;
   --ui-font-size: 13px;
+  --ui-font-size-xs: 10px;
   --ui-font-size-sm: 12px;
   --ui-font-size-title: 14px;
   --ui-font-weight-medium: 500;

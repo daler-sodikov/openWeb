@@ -54,9 +54,18 @@ const inspection = ViewPlugin.fromClass(
     private readonly ok = element("span", "cm-inspection-ok", "inspection-ok");
     private readonly track = element("div", "cm-diag-track", "diag-track");
 
+    /** What was drawn last, so a keystroke that changes nothing visible costs no DOM work. */
+    private last = "";
+    private readonly errorCount = document.createTextNode("0");
+    private readonly warningCount = document.createTextNode("0");
+
     constructor(private readonly view: EditorView) {
       this.widget.setAttribute("role", "status");
       this.track.setAttribute("aria-hidden", "true");
+      // The icons are made once; only the numbers and the ticks change.
+      this.errors.append(uiIcon("circle-x"), this.errorCount);
+      this.warnings.append(uiIcon("triangle-alert"), this.warningCount);
+      this.ok.append(uiIcon("check"));
       this.widget.append(this.errors, this.warnings, this.ok);
       view.dom.append(this.widget, this.track);
       this.draw();
@@ -71,16 +80,16 @@ const inspection = ViewPlugin.fromClass(
     private draw(): void {
       const found = collect(this.view);
       const { errors, warnings } = countSeverities(found.map((d) => d.severity));
-      const label = (icon: SVGElement, count: number): Node[] => [
-        icon,
-        document.createTextNode(String(count)),
-      ];
-      this.errors.replaceChildren(...label(uiIcon("circle-x"), errors));
-      this.warnings.replaceChildren(...label(uiIcon("triangle-alert"), warnings));
+      const markers = trackMarkers(found, this.view.state.doc.lines);
+      const signature = JSON.stringify([errors, warnings, markers]);
+      if (signature === this.last) return;
+      this.last = signature;
+
+      this.errorCount.data = String(errors);
+      this.warningCount.data = String(warnings);
       this.errors.hidden = errors === 0;
       this.warnings.hidden = warnings === 0;
       this.ok.hidden = errors + warnings > 0;
-      this.ok.replaceChildren(uiIcon("check"));
       this.widget.setAttribute(
         "aria-label",
         `${String(errors)} errors, ${String(warnings)} warnings`,
@@ -88,13 +97,14 @@ const inspection = ViewPlugin.fromClass(
       this.widget.dataset.errors = String(errors);
       this.widget.dataset.warnings = String(warnings);
 
-      const markers = trackMarkers(found, this.view.state.doc.lines).map((marker) => {
-        const tick = element("div", `cm-diag-tick cm-diag-tick-${marker.severity}`, "diag-tick");
-        tick.style.top = `${marker.percent.toFixed(2)}%`;
-        tick.dataset.severity = marker.severity;
-        return tick;
-      });
-      this.track.replaceChildren(...markers);
+      this.track.replaceChildren(
+        ...markers.map((marker) => {
+          const tick = element("div", `cm-diag-tick cm-diag-tick-${marker.severity}`, "diag-tick");
+          tick.style.top = `${marker.percent.toFixed(2)}%`;
+          tick.dataset.severity = marker.severity;
+          return tick;
+        }),
+      );
     }
 
     destroy(): void {
@@ -109,7 +119,7 @@ function buildGuides(view: EditorView): DecorationSet {
   const tabSize = state.tabSize;
   const unit = Math.max(
     1,
-    [...state.facet(indentUnit)].reduce(
+    Array.from(state.facet(indentUnit)).reduce(
       (columns, char) => columns + (char === "\t" ? tabSize : 1),
       0,
     ),
