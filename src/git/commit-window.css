@@ -1,0 +1,26 @@
+/*
+ * The Commit window is a fixed-height tool window. Its right column holds the
+ * message, Commit, an error and the Stashes section, which together are taller
+ * than the window: without these rules the grid grows past the window and
+ * paints over the status bar (the branch widget could no longer be clicked).
+ * The selectors are longer than the ones in styles.css, so they win whatever
+ * the load order.
+ */
+.tool-window.commit .commit-body {
+  overflow: hidden;
+}
+.tool-window.commit .commit-form {
+  min-height: 0;
+  overflow-y: auto;
+}
+/*
+ * The form scrolls, so its children must not shrink to fit (the error line has
+ * its own overflow and would collapse to nothing). Only the message field
+ * gives way.
+ */
+.tool-window.commit .commit-form > * {
+  flex-shrink: 0;
+}
+.tool-window.commit .commit-form > .commit-message {
+  flex-shrink: 1;
+}

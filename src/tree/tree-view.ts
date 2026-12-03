@@ -146,6 +146,7 @@ export class TreeView {
       el.classList.add(`git-${git}`);
       el.dataset.git = git;
     }
+
     el.setAttribute("role", "treeitem");
     el.setAttribute("aria-level", String(row.depth + 1));
     el.setAttribute("aria-selected", String(entry.path === this.selected));
@@ -162,6 +163,16 @@ export class TreeView {
     label.className = "tree-label";
     label.textContent = entry.name;
     el.append(twisty, label);
+    if (git === "conflicted") {
+      // More than a color: a badge and a name for screen readers.
+      const badge = document.createElement("span");
+      badge.className = "tree-badge";
+      badge.dataset.testid = "tree-conflict";
+      badge.textContent = "!";
+      badge.title = "Merge conflict";
+      el.setAttribute("aria-description", "Merge conflict");
+      el.append(badge);
+    }
 
     el.addEventListener("click", () => {
       this.selected = entry.path;

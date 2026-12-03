@@ -103,6 +103,8 @@ pub enum Action {
     ToggleBlame,
     /// Roll back the change at the caret (to the index).
     RollbackHunk,
+    /// Local history of the current file (no default key).
+    ShowHistory,
     /// Run the selected run configuration.
     Run,
     /// Run the current file, or the test at the caret.
@@ -222,6 +224,7 @@ pub fn action_name(action: Action) -> &'static str {
         Action::ShowDiff => "Show Diff",
         Action::ToggleBlame => "Annotate with Git Blame",
         Action::RollbackHunk => "Rollback Lines",
+        Action::ShowHistory => "Show History",
         Action::Run => "Run",
         Action::RunContext => "Run Current File",
         Action::StopRun => "Stop",
@@ -241,7 +244,7 @@ pub fn action_name(action: Action) -> &'static str {
 }
 
 /// Every action, in display order.
-pub const ALL_ACTIONS: [Action; 59] = [
+pub const ALL_ACTIONS: [Action; 60] = [
     Action::GotoFile,
     Action::GotoSymbol,
     Action::GotoLine,
@@ -286,6 +289,7 @@ pub const ALL_ACTIONS: [Action; 59] = [
     Action::ShowDiff,
     Action::ToggleBlame,
     Action::RollbackHunk,
+    Action::ShowHistory,
     Action::Run,
     Action::RunContext,
     Action::StopRun,

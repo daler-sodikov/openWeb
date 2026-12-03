@@ -13,6 +13,78 @@ All notable changes to this project are documented here. The format follows
 - The Git Log window draws the lanes as SVG, loads pages while scrolling, and has branch and author filters. The per-file history is unchanged.
 - Tests written, not run by the author: `crates/git/tests/graph.rs`, `crates/core/tests/integration/git_graph.rs`, `src/git/graph.test.ts`, `e2e/ui/graph.spec.ts`. Perf check: `cargo run -p ferrule-perf --release --bin git_graph`.
 
+### Added (P3R-T17: local history UI)
+
+- Show History (action `showHistory`, no default key; find it in Search
+  Everywhere): the local history of the active file, or of the whole project
+  when no file is open. A virtualized list of revisions with time, label (or
+  why it was taken) and size. Up/Down and Enter (diff with the current text);
+  every button is reachable by Tab.
+- Diff with Current and Diff with Previous reuse the existing diff view. The
+  rows come from Rust (`local_history_diff`, with `HistoryDiffAgainst`); a
+  file's first revision has no previous one and is shown as all added (the
+  window says so instead of opening an empty diff).
+- Revert puts the revision into the buffer as one undo step
+  (`local_history_restore`; the replaced text is snapshotted first). Put Label
+  takes a labelled snapshot of the current text.
+- Tauri commands `local_history_list`, `local_history_read`,
+  `local_history_snapshot`, `local_history_restore` and `local_history_diff`.
+- Not done: a folder's history from the tree (the tree chrome is in the M6
+  work), a Revert/Diff for a revision of a file that is not open opens the
+  file first.
+
+### Added (P3R-T16: fetch, pull and push UI)
+
+- `git_outgoing` (own commit): the commits a push would send, `@{upstream}..HEAD`,
+  newest first, at most 200, from local data only. A branch without upstream (or
+  whose remote-tracking branch was never fetched) reports `hasUpstream: false`.
+- Tauri commands `git_fetch`, `git_pull`, `git_push`, `git_remote_cancel` and
+  `git_outgoing` (thin wrappers) and the `git-remote-progress-event` and
+  `git-remote-finished-event` events.
+- Status bar: Fetch, Pull and Push buttons, `↑ahead ↓behind` counts taken from
+  the status Rust already has (they change only after an explicit fetch, a pull
+  or a push; no automatic fetch), a progress line with Cancel while one runs
+  (one at a time, the buttons are disabled), and an error line with git's own
+  message that stays until clicked. Pull merges.
+- Push opens a dialog with the commits to be pushed; a branch without upstream
+  says so and Push then creates and tracks the remote branch after that
+  confirmation. Nothing ever starts on its own.
+- Not done: Git menu entries and keymap actions for the three operations. The
+  action list lives in `ferrule-settings`, outside this task; see the ROADMAP.
+
+### Fixed (B-T30: a language server could start after the project was closed)
+
+- Opening a TypeScript file starts its language server on a background task.
+  If the project was closed before that task reached the server,
+  `close_project` found nothing to stop, reported nothing running, and the
+  server was then started in the closed project's folder (an untracked
+  process that keeps the folder in use, which Windows refuses to delete).
+  Closing now marks the language server service closed first, so a start
+  that comes later does nothing.
+
+### Added (P3R-T15: merge conflict resolver)
+
+- Tauri commands `git_conflicts`, `git_conflict` and `git_resolve_conflict`
+  (thin wrappers over the P3R-T03 core), so the generated bindings now carry
+  the conflict types.
+- A three-pane resolver (ours, an editable result, theirs) for a conflicted
+  file: every conflict has Accept ours, Accept theirs and Accept both; typing in
+  the result settles it with that text. Alt+Down and Alt+Up move between conflicts (not F7, which is Step Into),
+  Alt+1/2/3 accept ours/theirs/both for the current one, and Ctrl+Enter (Cmd on
+  macOS) marks resolved. Everything is reachable with the keyboard.
+- "Mark resolved and stage" is the one explicit step: it stays off until every
+  conflict is settled, then Rust writes the file and stages it. Nothing is
+  written before that. An open editor buffer reloads from disk through the
+  existing Rust reload; the UI keeps no copy of the file text.
+- Files the core says to resolve by hand (add/add, delete/modify, both
+  deleted, binary, malformed markers) show the reason and an Open file button
+  instead of the panes.
+- Conflicted files are marked in the project tree with a `!` badge (not only
+  the red color) and listed first in the Commit window under "Merge
+  Conflicts", with a Resolve button (also double-click and Enter on the row).
+- The resolver's styles are in `src/git/conflict-resolver.css`, on CSS
+  variables only.
+
 ### Added (P3R-T05: stash)
 
 - Stash in `ferrule-git` and core: `git_stash_push` (with a message; untracked

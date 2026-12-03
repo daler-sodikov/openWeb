@@ -358,6 +358,7 @@ pub enum KeyAction {
     ShowDiff,
     ToggleBlame,
     RollbackHunk,
+    ShowHistory,
     Run,
     RunContext,
     StopRun,
@@ -2342,6 +2343,17 @@ pub struct HistoryContent {
     pub text: Option<String>,
 }
 
+/// What a local-history diff compares a revision with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryDiffAgainst {
+    /// The text of the open document now: what changed since the revision.
+    Current,
+    /// The revision before it, of the same file: what the revision changed
+    /// (a file's first revision is shown as all added).
+    Previous,
+}
+
 /// What `local_history_snapshot` did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -2735,6 +2747,17 @@ pub struct GitPushRequest {
     /// user confirmed: a branch without upstream is refused without it, with
     /// a `noUpstream` error that names the remote and branch to confirm.
     pub set_upstream: bool,
+}
+
+/// The commits a push would send (`git_outgoing`), from local data only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitOutgoing {
+    /// Whether the branch has an upstream whose remote-tracking branch
+    /// exists. Without one `commits` is empty and a push needs confirming.
+    pub has_upstream: bool,
+    /// Commits of `HEAD` the upstream lacks, newest first (at most 200).
+    pub commits: Vec<GitCommit>,
 }
 
 /// A remote operation was started; progress and the end arrive as events.

@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use ferrule_core::{NoEvents, Session, SessionConfig};
 use ferrule_ipc::{
-    ChangeTransaction, DocId, EditKind, EditorSelection, HistoryRevision, HistorySnapshot,
-    HistoryTrigger, IpcErrorKind, SelectionRange, TextEdit,
+    ChangeTransaction, DocId, EditKind, EditorSelection, GitDiffMode, HistoryDiffAgainst,
+    HistoryRevision, HistorySnapshot, HistoryTrigger, IpcErrorKind, SelectionRange, TextEdit,
 };
 
 fn caret(pos: u32) -> EditorSelection {
@@ -376,4 +376,66 @@ async fn the_size_limit_in_the_settings_skips_big_files() {
             .unwrap(),
         HistorySnapshot::TooLarge
     );
+}
+
+#[tokio::test]
+async fn a_revision_is_diffed_against_the_current_text_and_the_previous_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = open(dir.path()).await;
+    let doc = session.open_document("src/app.ts".into()).await.unwrap();
+    session.save_document(doc.doc_id).await.unwrap();
+    session
+        .apply_changes(doc.doc_id, doc.version, vec![insert(0, "// hi\n")])
+        .await
+        .unwrap();
+    session.save_document(doc.doc_id).await.unwrap();
+    let found = revisions(&session, "src/app.ts", 2).await;
+    let (newest, oldest) = (&found[0], &found[1]);
+    let diff = |revision: &HistoryRevision, against| {
+        session.local_history_diff(doc.doc_id, revision.id, against, GitDiffMode::Unified)
+    };
+
+    // Against the current text: the oldest revision lacks the comment line.
+    let current = diff(oldest, HistoryDiffAgainst::Current).await.unwrap();
+    assert_eq!(current.new_label, "Current text");
+    assert_eq!(current.hunks, 1);
+    assert!(
+        current
+            .unified
+            .iter()
+            .any(|l| l.text == "// hi" && l.kind == ferrule_ipc::GitLineKind::Added)
+    );
+    // The newest revision equals the current text.
+    let same = diff(newest, HistoryDiffAgainst::Current).await.unwrap();
+    assert_eq!(same.hunks, 0);
+
+    // Against the previous revision: what the newest revision added.
+    let previous = diff(newest, HistoryDiffAgainst::Previous).await.unwrap();
+    assert_eq!(previous.hunks, 1);
+    assert!(previous.old_label.starts_with("Revision "));
+    assert!(previous.unified.iter().any(|l| l.text == "// hi"));
+
+    // The first revision has no previous one: all of it is added.
+    let first = diff(oldest, HistoryDiffAgainst::Previous).await.unwrap();
+    assert_eq!(first.old_label, "(no earlier revision)");
+    assert_eq!(first.hunks, 1);
+    assert!(
+        first
+            .unified
+            .iter()
+            .all(|l| l.kind == ferrule_ipc::GitLineKind::Added)
+    );
+
+    // Another file's revision is refused.
+    let other = session.open_document("src/win.ts".into()).await.unwrap();
+    let err = session
+        .local_history_diff(
+            other.doc_id,
+            oldest.id,
+            HistoryDiffAgainst::Current,
+            GitDiffMode::Unified,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, IpcErrorKind::InvalidArgument);
 }
