@@ -219,13 +219,6 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   Closing now marks the language server service closed first, so a start
   that comes later does nothing.
 
-### Added (P3R-T06: commit graph in the History window)
-
-- `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
-- Session API `git_graph_page` (typed IPC): pages of commits with branch, tag and HEAD labels, a branch filter (current, all, one branch) and an author filter (plain text, no graph lines). The cursor carries the lanes, so the server keeps nothing; one overlapping commit detects a changed history (`stale`). Date order is used unless a commit-graph file exists, because `--topo-order` walks the whole history first (about 520 ms before the first page at 100 000 commits, measured with plain git).
-- The Git Log window draws the lanes as SVG, loads pages while scrolling, and has branch and author filters. The per-file history is unchanged.
-- Tests written, not run by the author: `crates/git/tests/graph.rs`, `crates/core/tests/integration/git_graph.rs`, `src/git/graph.test.ts`, `e2e/ui/graph.spec.ts`. Perf check: `cargo run -p ferrule-perf --release --bin git_graph`.
-
 ### Added (P3R-T15: merge conflict resolver)
 
 - Tauri commands `git_conflicts`, `git_conflict` and `git_resolve_conflict`
@@ -639,24 +632,6 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   `blob:` URLs. The advisory came out after our last green run and made
   `cargo deny` fail on every branch; this is the same change as on `m5a`
   (B-T20), applied to `m6`. Only `Cargo.lock` changes.
-
-### Added (M6-2: icon system and license allowlist)
-
-- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
-  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
-  code imports reach the bundle.
-- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
-  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
-  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
-  colors have a palette per theme and are tested at 3:1 against every panel,
-  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
-- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
-  is not listed, on a listed file without its license header, and on a
-  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
-  against broken inputs).
-- No icon from JetBrains' repositories is copied: the repository's license
-  terms changed and are not an icon license (reasons and the pinned commit in
-  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
 
 ### Security
 
