@@ -628,11 +628,15 @@ async function resumeUntilLine(page: Page, text: string): Promise<void> {
     .toContain(text);
 }
 
-/** The processes (`pid command line`) whose command line mentions `dir`. */
-function processesIn(dir: string): string[] {
+/** What the debuggee's command line carries: node started with the inspector on loopback. */
+const INSPECTOR_FLAG = "--inspect-brk=127.0.0.1:";
+
+/** All processes as `pid command line` lines. */
+function allProcesses(): string[] {
   try {
     if (process.platform === "win32") {
-      const query = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${dir.replaceAll("'", "''")}*' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`;
+      const query =
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
       return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" })
         .split("\n")
         .map((line) => line.trim())
@@ -640,13 +644,47 @@ function processesIn(dir: string): string[] {
     }
     return execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" })
       .split("\n")
-      .filter((line) => line.includes(dir) && !line.includes("ps -eo"));
+      .filter((line) => line.trim() !== "" && !line.includes("ps -eo"));
   } catch (error: unknown) {
     throw new Error(`could not list processes: ${String(error)}`, { cause: error });
   }
 }
 
-/** Waits until no process mentions the project any more (an ended session leaves none). */
+/** The working directory of a process, where the OS lets us read it (Linux only). */
+function cwdOf(line: string): string | null {
+  const pid = /^\s*(\d+)\s/.exec(line)?.[1];
+  if (pid === undefined || process.platform !== "linux") return null;
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return null; // the process ended meanwhile
+  }
+}
+
+/**
+ * The processes (`pid command line`) of the project: those whose command line
+ * mentions `dir`, and the debuggee. The debuggee runs `node --inspect-brk=...
+ * main.js` with a relative script, so its command line never mentions `dir`;
+ * it is found by the inspector flag and, where the OS shows it (Linux), by a
+ * working directory inside `dir`. On macOS and Windows the flag alone decides,
+ * which is safe here because the spec runs one project at a time.
+ */
+function processesIn(dir: string): string[] {
+  const real = fs.realpathSync(dir);
+  return allProcesses().filter((line) => {
+    if (line.includes(dir) || line.includes(real)) return true;
+    if (!line.includes(INSPECTOR_FLAG)) return false;
+    const cwd = cwdOf(line);
+    return cwd === null || cwd === real || cwd.startsWith(real + path.sep);
+  });
+}
+
+/** The debuggee among the project's processes. */
+function debuggeesIn(dir: string): string[] {
+  return processesIn(dir).filter((line) => line.includes(INSPECTOR_FLAG));
+}
+
+/** Waits until no process of the project is left, the debuggee included. */
 async function expectNoProcessesIn(dir: string): Promise<void> {
   await expect.poll(() => processesIn(dir), { timeout: 15_000 }).toEqual([]);
 }
@@ -684,7 +722,9 @@ test("real Node: a breakpoint hits, variables show values, Stop leaves no proces
   await expect(markers(page).first()).toHaveAttribute("data-state", "verified");
   await expect(row("n")).toContainText("42");
   // The debuggee exists while paused: the inspector is on 127.0.0.1 only.
-  expect(processesIn(project).some((line) => line.includes("--inspect-brk=127.0.0.1:"))).toBe(true);
+  // The same matcher that must find nothing after Stop finds it here, so an
+  // empty answer later cannot come from a matcher that never sees the debuggee.
+  expect(debuggeesIn(project).length).toBeGreaterThan(0);
 
   await page.keyboard.press(keys.stepOver);
   await expect.poll(() => stoppedOn(page)).toBe("return doubled;");
