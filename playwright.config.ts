@@ -1,6 +1,15 @@
+import path from "node:path";
+
 import { defineConfig, devices } from "@playwright/test";
 
-import { BACKEND_DATA, BACKEND_PORT, BACKEND_URL, FRONTEND_PORT, FRONTEND_URL } from "./e2e/paths";
+import {
+  BACKEND_DATA,
+  BACKEND_PORT,
+  BACKEND_URL,
+  FRONTEND_PORT,
+  FRONTEND_URL,
+  repoRoot,
+} from "./e2e/paths";
 
 const ci = !!process.env.CI;
 // FERRULE_E2E_NO_NATIVE=1 builds the test backend without real terminals
@@ -18,6 +27,16 @@ const fakeRuns = process.env.FERRULE_E2E_REAL_RUNS === "1" ? "" : " --fake-runs"
 // to Node's inspector. The flag implies fake runs, so it is left out when
 // real runs are asked for (the debug spec then skips itself).
 const fakeDebug = process.env.FERRULE_E2E_REAL_RUNS === "1" ? "" : " --fake-debug";
+// A fake `bun` (e2e/fake-bin, same behavior on every OS) goes first on the
+// backend's PATH so the package manager commands that Rust starts itself
+// (the dependency window's outdated check) never reach a real registry. Not
+// with real runs: there the real `bun` must be found.
+const fakeBin = path.join(repoRoot, "e2e", "fake-bin");
+const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+const backendPath =
+  process.env.FERRULE_E2E_REAL_RUNS === "1"
+    ? process.env[pathKey]
+    : `${fakeBin}${path.delimiter}${process.env[pathKey] ?? ""}`;
 // Optional local override: path to an already installed Chromium/Chrome
 // binary, for machines where `bunx playwright install chromium` is not
 // possible. CI does not set it.
@@ -62,7 +81,7 @@ export default defineConfig({
       // Backend warnings and errors in the test output (tracing writes to
       // stdout, which Playwright drops by default).
       stdout: "pipe",
-      env: { RUST_LOG: process.env.RUST_LOG ?? "warn" },
+      env: { RUST_LOG: process.env.RUST_LOG ?? "warn", [pathKey]: backendPath ?? "" },
       reuseExistingServer: false,
       timeout: 900_000,
     },
