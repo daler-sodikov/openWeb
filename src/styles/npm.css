@@ -1,0 +1,150 @@
+/* The Dependencies tool window. Tokens only (docs/M6-DESIGN.md). */
+.npm-window .tool-window-header {
+  gap: var(--ui-space-3);
+}
+.npm-window .tool-window-title {
+  flex: none;
+}
+.npm-manager {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.npm-actions {
+  display: flex;
+  flex: none;
+  gap: var(--ui-space-1);
+}
+.npm-add {
+  display: flex;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-1) var(--ui-space-3);
+}
+.npm-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: var(--ui-size-1) solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-editor-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+.npm-add-kind {
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: var(--ui-size-1) solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-editor-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+.npm-status {
+  padding: 0 var(--ui-space-3);
+  color: var(--ui-text-muted);
+}
+.npm-status:empty {
+  display: none;
+}
+.npm-status-error {
+  color: var(--ui-error);
+}
+.npm-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(140px, 1fr) minmax(280px, 3fr) minmax(180px, 1.5fr);
+  min-height: 0;
+}
+.npm-columns[hidden] {
+  display: none;
+}
+.npm-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: var(--ui-size-1) solid var(--ui-border);
+}
+.npm-column:last-child {
+  border-right: none;
+}
+.npm-heading {
+  margin: 0;
+  padding: var(--ui-space-1) var(--ui-space-3);
+  color: var(--ui-text-muted);
+  font-size: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.npm-column .vlist {
+  border-top: none;
+}
+.npm-column .vlist:focus-visible {
+  outline: var(--ui-size-1) solid var(--ui-accent);
+  outline-offset: calc(-1 * var(--ui-size-1));
+}
+.npm-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.npm-muted {
+  color: var(--ui-text-muted);
+}
+.npm-declared {
+  flex: none;
+}
+.npm-command {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.npm-group-row {
+  color: var(--ui-text-muted);
+  font-weight: 600;
+  cursor: default;
+}
+.npm-dep-row .npm-name {
+  flex: 1;
+  min-width: 0;
+}
+.npm-installed {
+  flex: none;
+}
+.npm-installed-missing {
+  color: var(--ui-warning);
+}
+.npm-badge {
+  flex: none;
+  padding: 0 var(--ui-space-1);
+  border: var(--ui-size-1) solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  color: var(--ui-text-muted);
+}
+.npm-badge-outdated {
+  border-color: var(--ui-warning);
+  color: var(--ui-warning);
+}
+.npm-badge-error {
+  border-color: var(--ui-error);
+  color: var(--ui-error);
+}
+.npm-row-button {
+  flex: none;
+  padding: 0 var(--ui-space-1);
+  border: none;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.npm-row-button:hover {
+  background: var(--fr-hover-bg);
+  color: var(--ui-text);
+}

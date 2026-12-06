@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T14: Dependencies tool window)
+
+- A Dependencies window (stripe button "N", bottom): the project's packages
+  and workspaces, the dependencies of the selected package by section
+  (`dependencies`, `devDependencies`, `peerDependencies`,
+  `optionalDependencies`) with the declared range and the installed version
+  (`not installed` is flagged), and its scripts. Lists are virtualized and
+  work with the keyboard (arrows; Delete removes, `U` updates a dependency;
+  Enter runs a script; Escape closes).
+- Buttons: Install, Check for updates (asks the registry only when pressed,
+  asks to trust the project first, can be cancelled, then shows a "latest x"
+  badge per outdated package), Update all, add a package to a section, and
+  update or remove a single dependency. Install, add, remove and update run as
+  runs: the output is in the Run window.
+- A script's run button reuses the matching run configuration (the detected one
+  for the root package, a stored one for a workspace package) or stores a new one
+  for that package. The window follows `package.json` changes on disk.
+- Tauri commands `package_model`, `package_command`, `package_outdated` and
+  `cancel_package_outdated`, and `packages-changed-event`, are registered
+  (logic-free wrappers over the core API of P3R-T02 and P3R-T13); the
+  TypeScript types are generated.
+- Tests: `src/npm/npm-model.test.ts`; `e2e/ui/npm.spec.ts` on
+  `fixtures/monorepo` (listing, script runs and configurations, outdated check
+  with trust, add/update/remove commands and the list following the file,
+  keyboard). `e2e/fake-bin` is a fake `bun` (`bun`, `bun.cmd`, `fake-bun.ts`) that
+  `playwright.config.ts` puts first on the backend's `PATH`, except with real
+  runs.
+- Demo: `bun tauri dev`, open `fixtures/monorepo`, click the "N" button in the
+  bottom stripe: you see the root and two workspace packages; select
+  `@mono/app` to see its dependency sections, and press Run next to a script.
+  Not done: gutter run icons in `package.json` (see docs/ROADMAP.md).
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
