@@ -65,6 +65,7 @@ import { executionLine, setExecutionLine } from "../debug/execution-line";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
+import { editorChromeExtensions, foldMarker } from "./chrome";
 import { type DocModel, type DocPane, mirrored } from "./doc-model";
 import { DoubleModifierGesture } from "./gesture";
 import { highlightField, setHighlights } from "./highlight";
@@ -122,6 +123,8 @@ export interface PaneHost {
   readonly mac: boolean;
   onFocus(pane: EditorPane): void;
   onCursor(pane: EditorPane): void;
+  /** The scopes around the caret changed (`pane.crumbs`). */
+  onCrumbs(pane: EditorPane): void;
   closePane(pane: EditorPane): void;
   /** Go to Declaration and friends at `pos` (null: the caret). */
   navigate(pane: EditorPane, kind: NavKind, pos: number | null): void;
@@ -173,7 +176,8 @@ const bracketMark = Decoration.mark({ class: "cm-bracket-match" });
 export class EditorPane implements DocPane {
   readonly container: HTMLElement;
   readonly view: EditorView;
-  private readonly crumbsBar: HTMLElement;
+  /** Scopes around the caret; the status bar shows them as breadcrumbs. */
+  private scopes: CaretInfo["breadcrumbs"] = [];
   private externalBar: HTMLElement | null = null;
   private readonly gesture = new DoubleModifierGesture();
   private readonly stopFollowingScheme: () => void;
@@ -191,9 +195,6 @@ export class EditorPane implements DocPane {
     this.container = document.createElement("div");
     this.container.className = "editor-host";
     this.container.dataset.path = doc.path;
-    this.crumbsBar = document.createElement("div");
-    this.crumbsBar.className = "breadcrumbs";
-    this.crumbsBar.dataset.testid = "breadcrumbs";
     this.view = new EditorView({
       state: this.createState(doc.text),
       dispatchTransactions: (trs, view) => {
@@ -216,7 +217,7 @@ export class EditorPane implements DocPane {
         }
       },
     });
-    this.container.append(this.view.dom, this.crumbsBar);
+    this.container.append(this.view.dom);
     this.view.contentDOM.addEventListener("focus", () => {
       this.host.onFocus(this);
     });
@@ -289,7 +290,13 @@ export class EditorPane implements DocPane {
         ])
       : Decoration.none;
     this.view.dispatch({ effects: setBrackets.of(decorations) });
-    this.renderCrumbs(info?.breadcrumbs ?? []);
+    this.scopes = info?.breadcrumbs ?? [];
+    this.host.onCrumbs(this);
+  }
+
+  /** The scopes around the caret, outermost first (the status bar's breadcrumbs). */
+  get crumbs(): CaretInfo["breadcrumbs"] {
+    return this.scopes;
   }
 
   showExternalChange(show: boolean): void {
@@ -605,12 +612,14 @@ export class EditorPane implements DocPane {
         // Rebuild the markers when fresh ranges arrive from Rust (not only on
         // document or viewport changes).
         foldGutter({
+          markerDOM: foldMarker,
           foldingChanged: (update) =>
             update.transactions.some((tr) => tr.effects.some((e) => e.is(setFoldRanges))),
         }),
         codeFolding(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
+        editorChromeExtensions(),
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
@@ -860,29 +869,6 @@ export class EditorPane implements DocPane {
       ),
       userEvent: "select.snippet",
     });
-  }
-
-  private renderCrumbs(crumbs: CaretInfo["breadcrumbs"]): void {
-    const items: Node[] = [];
-    crumbs.forEach((crumb, index) => {
-      if (index > 0) {
-        const sep = document.createElement("span");
-        sep.className = "crumb-sep";
-        sep.textContent = "›";
-        items.push(sep);
-      }
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "crumb";
-      button.dataset.testid = "crumb";
-      button.title = crumb.kind;
-      button.textContent = crumb.label;
-      button.addEventListener("click", () => {
-        this.revealOffset(crumb.offset);
-      });
-      items.push(button);
-    });
-    this.crumbsBar.replaceChildren(...items);
   }
 }
 

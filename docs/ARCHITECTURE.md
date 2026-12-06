@@ -1391,6 +1391,27 @@ Costs we accept:
   view. Keys pressed while it is in flight are deferred and replayed after
   the newline is applied, so fast typing keeps its order.
 
+### 5.1 Design system (M6)
+
+Visual design is a layer of the view only. Its pieces:
+
+- **Tokens** (`src/styles/tokens.css`): every color, spacing step (4px
+  scale), radius, shadow, control size, font and layer is a `--ui-*` custom
+  property. Dark is the default; light follows the OS, and `data-theme`
+  (`dark` or `light`) on `<html>` forces either. The older `--fr-*`
+  variables in `src/styles.css` stay until the screens are migrated (M6-6).
+- **Fonts** (`src/assets/fonts/`): Inter (UI) and JetBrains Mono (code), SIL
+  OFL 1.1, Latin subsets as WOFF2, declared in `tokens.css`. They are
+  bundled because the CSP allows only our own origin.
+- **Primitives** (`src/ui/primitives/`): plain DOM builders (button, icon
+  button, input, tab, tree row, list row, menu and popup, tooltip, panel
+  header, status bar item, dialog) with their styles in `primitives.css`.
+  They hold no application state and no business logic; the owner passes
+  callbacks. Class names start with `ui-`. Keyboard behavior is part of the
+  primitive (arrows, Enter, Space, Escape, mnemonics, dialog focus trap).
+  A unit test rejects hardcoded colors, pixel sizes and inline styles in
+  them. `?primitives` in the URL renders a gallery of all of them.
+
 ## 6. Concurrency, cancellation and data safety
 
 - One multi-threaded tokio runtime. Tauri commands are `async` and delegate

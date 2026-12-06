@@ -17,3 +17,17 @@ with one exception:
   Copyright (c) 2024 Amaan Qureshi, MIT License (third_party/tree-sitter-scss/LICENSE).
   Vendored with a modified build script so it compiles with MSVC; see
   third_party/tree-sitter-scss/VENDORED.md.
+
+Bundled fonts (SIL Open Font License 1.1; license texts in
+src/assets/fonts/Inter-OFL.txt and src/assets/fonts/JetBrainsMono-OFL.txt, and
+in THIRD_PARTY_LICENSES.md):
+
+- Inter, Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono)
+
+Bundled icons: Lucide (lucide-static 1.77.0), ISC License, Copyright (c) 2026
+Lucide Icons and Contributors, with icons derived from Feather, MIT License,
+Copyright (c) 2013-present Cole Bemis (full text in THIRD_PARTY_LICENSES.md).
+The file-type icons in src/ui/ferrule/ are original artwork of this project.
+No icon from JetBrains' repositories is included.

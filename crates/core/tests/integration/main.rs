@@ -8,6 +8,7 @@ mod bookmarks;
 mod cleanup;
 mod debug;
 mod git;
+mod git_graph;
 mod git_remote;
 mod git_stash;
 mod http_lang;

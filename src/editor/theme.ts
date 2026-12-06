@@ -6,22 +6,15 @@ import type { autocompletion } from "@codemirror/autocomplete";
 import { Compartment, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+import { onThemeChange, prefersDark as themeIsDark } from "../theme/theme";
 
-/** Whether the OS (and so the UI) uses the dark theme. */
-export function prefersDark(): boolean {
-  return darkQuery.matches;
-}
+/** Whether the UI uses the dark theme: the user's choice, or the OS when it is "system". */
+export const prefersDark = themeIsDark;
 
-/** Calls `listener` when the OS switches between light and dark. */
-export function onColorSchemeChange(listener: () => void): () => void {
-  darkQuery.addEventListener("change", listener);
-  return () => {
-    darkQuery.removeEventListener("change", listener);
-  };
-}
+/** Calls `listener` when the effective theme changes (the choice, or the OS under "system"). */
+export const onColorSchemeChange = onThemeChange;
 
-/** Holds the dark/light flag so it can follow the OS setting. */
+/** Holds the dark/light flag so it can follow the theme. */
 export const colorScheme = new Compartment();
 
 export function colorSchemeFlag(dark: boolean): Extension {
@@ -31,12 +24,13 @@ export function colorSchemeFlag(dark: boolean): Extension {
 const popup = {
   backgroundColor: "var(--fr-popup-bg)",
   color: "var(--fr-text)",
-  border: "1px solid var(--fr-popup-border)",
+  border: "var(--ui-border-width) solid var(--fr-popup-border)",
 };
 
-/** Rows of the completion list are whole pixels high so it never shows a cut row. */
-const ROW = 22;
-const ROWS = 10;
+/** Read a pixel measurement from the shared UI tokens. */
+function tokenPixels(name: string): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+}
 
 export const editorChrome: Extension = EditorView.theme({
   // Selection: unfocused first, then focused (CodeMirror's own selectors).
@@ -50,20 +44,20 @@ export const editorChrome: Extension = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "var(--fr-selection-match)" },
 
   // Every tooltip (completion, info, signature help, hover).
-  ".cm-tooltip": { ...popup, borderRadius: "4px" },
+  ".cm-tooltip": { ...popup, borderRadius: "var(--ui-radius-sm)" },
 
   // Completion list.
-  ".cm-tooltip.cm-tooltip-autocomplete": { padding: "2px 0" },
+  ".cm-tooltip.cm-tooltip-autocomplete": { padding: "var(--ui-size-2) 0" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "var(--fr-font-code)",
-    maxHeight: `${String(ROW * ROWS)}px`,
-    minWidth: "240px",
+    maxHeight: "calc(var(--ui-completion-row-height) * var(--ui-completion-row-count))",
+    minWidth: "var(--ui-completion-list-min-width)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
     color: "var(--fr-text)",
-    height: `${String(ROW)}px`,
-    lineHeight: `${String(ROW)}px`,
-    padding: "0 8px 0 4px",
+    height: "var(--ui-completion-row-height)",
+    lineHeight: "var(--ui-completion-row-height)",
+    padding: "0 var(--ui-space-2) 0 var(--ui-space-1)",
     boxSizing: "border-box",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li:hover": {
@@ -88,16 +82,16 @@ export const editorChrome: Extension = EditorView.theme({
   // Documentation panel next to the list: stays inside the window.
   ".cm-tooltip.cm-completionInfo": {
     ...popup,
-    padding: "6px 10px",
+    padding: "var(--ui-space-2) var(--ui-space-3)",
     // Width and height limits are set per position (positionCompletionInfo).
     overflowY: "auto",
   },
 });
 
 /** Largest size of the completion documentation panel (also in the theme). */
-const INFO_WIDTH = 420;
-const INFO_HEIGHT = 320;
-const INFO_GAP = 4;
+const INFO_WIDTH = tokenPixels("--ui-completion-info-width");
+const INFO_HEIGHT = tokenPixels("--ui-completion-info-height");
+const INFO_GAP = tokenPixels("--ui-space-1");
 
 /**
  * Places the completion documentation panel next to the list and inside the
