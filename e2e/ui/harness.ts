@@ -32,6 +32,11 @@ function installTauriShim(backend: string): void {
         };
         after = String(body.next);
         for (const e of body.events) {
+          // Every status the server reported, in order (see recordServerStatus).
+          if (e.event === "server-status-changed") {
+            const seen = (window as unknown as { serverStatusSeen?: string[] }).serverStatusSeen;
+            seen?.push((e.payload as { message: string }).message);
+          }
           for (const [id, l] of listeners) {
             if (l.event === e.event)
               callbacks.get(l.handler)?.({ event: e.event, id, payload: e.payload });
@@ -379,18 +384,15 @@ export function tsServerMissing(): string | null {
 }
 
 /**
- * Records every text the server status shows (call before opening a file),
- * so a short "indexing" phase is not missed between polls.
+ * Records every status the server reports (the text the status bar shows for
+ * it), so a short "indexing" phase is not missed between polls. Call before
+ * opening a file. The shim records each event itself: a MutationObserver on
+ * the status bar saw only the last text when two events arrived in one batch
+ * (macOS CI), so "indexing" was lost and projectLoaded timed out.
  */
 export async function recordServerStatus(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="status-server"]');
-    const seen: string[] = [];
-    Object.assign(window, { serverStatusSeen: seen });
-    if (!el) return;
-    new MutationObserver(() => {
-      seen.push(el.textContent);
-    }).observe(el, { childList: true, characterData: true, subtree: true });
+    Object.assign(window, { serverStatusSeen: [] as string[] });
   });
 }
 

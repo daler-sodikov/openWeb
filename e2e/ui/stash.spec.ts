@@ -62,8 +62,10 @@ test("stash, expand, diff, apply and drop with a confirmation", async ({ page, p
   await expect
     .poll(() => fs.readFileSync(app, "utf8"), { timeout: 15_000 })
     .toContain("// stash me");
-  expect(fs.existsSync(loose)).toBe(true);
+  // git writes the tracked file before the untracked one (slow on Windows):
+  // the notice comes when the command has finished.
   await expect(page.getByTestId("status-notice")).toHaveText("Stash applied.");
+  expect(fs.existsSync(loose)).toBe(true);
   await expect(page.getByTestId("stash-row")).toHaveCount(1);
 
   // Drop asks first: Cancel keeps it, Drop then confirms.
