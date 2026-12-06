@@ -614,7 +614,9 @@ export class DocModel {
 
   /** Asks Rust for the requests of an `.http` file (gutter run icons). */
   scheduleHttpRequests(delay: number): void {
-    if (this.language !== "http") return;
+    // The language name Rust reports for .http and .rest files (a core test
+    // asserts it); Rust also answers an empty list for any other document.
+    if (this.language !== "HTTP") return;
     clearTimeout(this.httpTimer);
     this.httpTimer = setTimeout(() => {
       void this.enqueue(async () => {

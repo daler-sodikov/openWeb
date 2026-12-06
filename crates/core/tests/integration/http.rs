@@ -99,6 +99,16 @@ async fn serve() -> Server {
                 seen.lock().unwrap().push(auth.clone());
                 match path.as_str() {
                     "/slow" => tokio::time::sleep(Duration::from_secs(60)).await,
+                    "/huge" => {
+                        let body = vec![b'a'; 5 * 1024 * 1024];
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        let _ = stream.write_all(&body).await;
+                        let _ = stream.shutdown().await;
+                    }
                     "/big" => {
                         let body = vec![b'a'; 2 * 1024 * 1024];
                         let head = format!(
@@ -163,7 +173,7 @@ async fn open(dir: &Path, http_text: &str) -> (Arc<Session>, Arc<Events>, DocId)
 
 fn file_for(port: u16) -> String {
     format!(
-        "@port = {port}\n\n### Who\nGET {{{{host}}}}:{{{{port}}}}/echo\nAuthorization: Bearer {{{{token}}}}\n\n### Slow\nGET {{{{host}}}}:{{{{port}}}}/slow\n\n### Big\nGET {{{{host}}}}:{{{{port}}}}/big\n"
+        "@port = {port}\n\n### Who\nGET {{{{host}}}}:{{{{port}}}}/echo\nAuthorization: Bearer {{{{token}}}}\n\n### Slow\nGET {{{{host}}}}:{{{{port}}}}/slow\n\n### Big\nGET {{{{host}}}}:{{{{port}}}}/big\n\n### Huge\nGET {{{{host}}}}:{{{{port}}}}/huge\n"
     )
 }
 
@@ -367,10 +377,16 @@ async fn a_json_body_is_pretty_printed_on_request_and_other_text_is_not() {
     assert!(!raw.pretty && !raw.text.contains('\n'));
     let pretty = session.http_body(started.id, true).await.unwrap();
     assert!(pretty.pretty && pretty.text.contains("\n  \"auth\""));
-    // A large body is read from its file, cut at a limit, and never pretty.
+    // A body that went to a file but fits the limit is shown whole.
     let big = session.http_run(run(doc, 10, Some("dev"))).await.unwrap();
     events.wait(big.id).await;
-    let shown = session.http_body(big.id, true).await.unwrap();
+    let whole = session.http_body(big.id, true).await.unwrap();
+    assert!(!whole.pretty && !whole.truncated);
+    assert_eq!(whole.text.len(), 2 * 1024 * 1024);
+    // One bigger than the limit (5 MiB) is cut at 4 MiB and never pretty.
+    let huge = session.http_run(run(doc, 13, Some("dev"))).await.unwrap();
+    events.wait(huge.id).await;
+    let shown = session.http_body(huge.id, true).await.unwrap();
     assert!(!shown.pretty && shown.truncated);
     assert_eq!(shown.text.len(), 4 * 1024 * 1024);
     let missing = session.http_body(9999, true).await.unwrap_err();
@@ -410,4 +426,17 @@ async fn a_body_is_saved_to_a_new_file_and_never_over_an_existing_one() {
         .unwrap_err();
     assert_eq!(none.kind, IpcErrorKind::NotFound);
     assert!(!dir.path().join("p").join("x.txt").exists());
+}
+
+#[tokio::test]
+async fn a_document_that_is_not_an_http_file_lists_no_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events, _doc) = open(dir.path(), "GET http://x/1\n").await;
+    fs::write(dir.path().join("p").join("notes.txt"), "GET http://x/1\n").unwrap();
+    let notes = session
+        .open_document("notes.txt".into())
+        .await
+        .unwrap()
+        .doc_id;
+    assert!(session.http_requests(notes).unwrap().is_empty());
 }

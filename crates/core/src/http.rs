@@ -231,6 +231,12 @@ impl Session {
     /// them, for the gutter run icons. Blocks with a syntax error are listed
     /// with `has_error` (and cannot be sent).
     pub fn http_requests(&self, doc_id: DocId) -> Result<Vec<ipc::HttpRequestMark>, IpcError> {
+        // Only `.http` and `.rest` documents have requests; the frontend does
+        // not decide that.
+        let doc = self.doc(doc_id)?;
+        if !crate::http_lang::is_http(&doc) {
+            return Ok(Vec::new());
+        }
         let (text, _, _) = self.doc_text(doc_id)?;
         Ok(request_marks(&http::parse(&text)))
     }
