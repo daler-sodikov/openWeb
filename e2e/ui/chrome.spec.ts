@@ -28,7 +28,9 @@ test.describe("project tree", () => {
     const root = page.getByTestId("tree-root");
     await expect(root).toHaveCount(1);
     await expect(root).toContainText(path.basename(project));
-    await expect(root.locator(".ui-tree-suffix")).toHaveText(project);
+    // Rust shows the canonical path (/private/var on macOS, long names on
+    // Windows), so compare with the platform's real path, not the temp-dir string.
+    await expect(root.locator(".ui-tree-suffix")).toHaveText(fs.realpathSync.native(project));
     // The root row is the first row and is not a file or folder row.
     const first = page.locator('[data-testid="tree-root"], [data-testid="tree-row"]').first();
     await expect(first).toHaveAttribute("data-testid", "tree-root");
