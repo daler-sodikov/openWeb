@@ -336,3 +336,78 @@ async fn closing_the_project_cancels_requests_and_removes_body_files() {
     );
     assert!(!file.exists());
 }
+
+#[tokio::test]
+async fn the_requests_of_a_document_are_listed_for_the_gutter() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "@a = 1\n\n### One\nGET http://x/1\n\n### Two\nPOST http://x/2\n\n### Broken\nGET\n";
+    let (session, _events, doc) = open(dir.path(), text).await;
+    let marks = session.http_requests(doc).unwrap();
+    let simple: Vec<_> = marks
+        .iter()
+        .map(|m| (m.line, m.method.as_str(), m.title.as_deref(), m.has_error))
+        .collect();
+    assert_eq!(simple[0], (4, "GET", Some("One"), false));
+    assert_eq!(simple[1], (7, "POST", Some("Two"), false));
+    assert!(
+        simple.len() == 2 || simple[2].3,
+        "a dropped block is flagged"
+    );
+    assert!(marks.windows(2).all(|w| w[0].line <= w[1].line));
+}
+
+#[tokio::test]
+async fn a_json_body_is_pretty_printed_on_request_and_other_text_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = serve().await;
+    let (session, events, doc) = open(dir.path(), &file_for(server.port)).await;
+    let started = session.http_run(run(doc, 4, Some("dev"))).await.unwrap();
+    events.wait(started.id).await;
+    let raw = session.http_body(started.id, false).await.unwrap();
+    assert!(!raw.pretty && !raw.text.contains('\n'));
+    let pretty = session.http_body(started.id, true).await.unwrap();
+    assert!(pretty.pretty && pretty.text.contains("\n  \"auth\""));
+    // A large body is read from its file, cut at a limit, and never pretty.
+    let big = session.http_run(run(doc, 10, Some("dev"))).await.unwrap();
+    events.wait(big.id).await;
+    let shown = session.http_body(big.id, true).await.unwrap();
+    assert!(!shown.pretty && shown.truncated);
+    assert_eq!(shown.text.len(), 4 * 1024 * 1024);
+    let missing = session.http_body(9999, true).await.unwrap_err();
+    assert_eq!(missing.kind, IpcErrorKind::NotFound);
+}
+
+#[tokio::test]
+async fn a_body_is_saved_to_a_new_file_and_never_over_an_existing_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = serve().await;
+    let (session, events, doc) = open(dir.path(), &file_for(server.port)).await;
+    let started = session.http_run(run(doc, 4, Some("dev"))).await.unwrap();
+    events.wait(started.id).await;
+    session
+        .http_save_body(started.id, "out.json".into())
+        .await
+        .unwrap();
+    let saved = fs::read_to_string(dir.path().join("p").join("out.json")).unwrap();
+    assert!(saved.contains(SECRET));
+    let again = session
+        .http_save_body(started.id, "out.json".into())
+        .await
+        .unwrap_err();
+    assert_eq!(again.kind, IpcErrorKind::Conflict);
+    // A spilled body is copied whole, to an absolute path.
+    let big = session.http_run(run(doc, 10, Some("dev"))).await.unwrap();
+    events.wait(big.id).await;
+    let target = dir.path().join("big.bin");
+    session
+        .http_save_body(big.id, target.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    assert_eq!(fs::metadata(&target).unwrap().len(), 2 * 1024 * 1024);
+    let none = session
+        .http_save_body(9999, "x.txt".into())
+        .await
+        .unwrap_err();
+    assert_eq!(none.kind, IpcErrorKind::NotFound);
+    assert!(!dir.path().join("p").join("x.txt").exists());
+}

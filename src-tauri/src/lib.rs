@@ -27,13 +27,14 @@ use ferrule_ipc::{
     GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
     GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
     GitStash, GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst,
-    HistoryRevision, HistorySnapshot, HoverResult, HttpEnvironments, HttpRunRequest,
-    HttpRunStarted, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION,
-    ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget,
-    ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab,
-    ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell,
-    TerminalInfo, TerminalKey, TerminalLink, TerminalList, TerminalSelectionKind, TerminalSize,
-    TestBlocks, TestTarget, TextSearch, TraceSample, UsageResults, WorkspaceEditResult,
+    HistoryRevision, HistorySnapshot, HoverResult, HttpBody, HttpEnvironments, HttpRequestMark,
+    HttpRunRequest, HttpRunStarted, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument,
+    PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview,
+    RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
+    SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
+    TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
+    UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -1007,6 +1008,30 @@ fn http_environment(session: SessionState<'_>) -> Result<Option<String>, IpcErro
     session.http_environment()
 }
 
+/// The requests of an `.http` document (gutter run icons).
+#[tauri::command]
+#[specta::specta]
+fn http_requests(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<Vec<HttpRequestMark>, IpcError> {
+    session.http_requests(doc_id)
+}
+
+/// A response body as text, pretty-printed JSON on request.
+#[tauri::command]
+#[specta::specta]
+async fn http_body(session: SessionState<'_>, id: u32, pretty: bool) -> Result<HttpBody, IpcError> {
+    session.http_body(id, pretty).await
+}
+
+/// Writes a response body to a file.
+#[tauri::command]
+#[specta::specta]
+async fn http_save_body(session: SessionState<'_>, id: u32, path: String) -> Result<(), IpcError> {
+    session.http_save_body(id, path).await
+}
+
 /// The commits a push would send, from local data.
 #[tauri::command]
 #[specta::specta]
@@ -1520,6 +1545,9 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             http_discard,
             set_http_environment,
             http_environment,
+            http_requests,
+            http_body,
+            http_save_body,
             git_stash_push,
             git_stash_list,
             git_stash_files,

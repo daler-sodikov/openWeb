@@ -2710,6 +2710,34 @@ pub struct HttpRunFinished {
     pub error: Option<HttpRunError>,
 }
 
+/// One request of an `.http` document, for its gutter run icons.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRequestMark {
+    /// One-based line of the request line (what `HttpRunRequest::line` takes).
+    /// For a block that does not parse: the line of its first error.
+    pub line: u32,
+    /// The method, upper case; empty when the block does not parse.
+    pub method: String,
+    /// The text after `###`, if any.
+    pub title: Option<String>,
+    /// The block has a syntax error and cannot be sent.
+    pub has_error: bool,
+}
+
+/// A response body as text (`http_body`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpBody {
+    /// The text. Pretty-printed when `pretty` was asked for and the body is
+    /// valid JSON; otherwise as received.
+    pub text: String,
+    /// Whether `text` was reformatted.
+    pub pretty: bool,
+    /// Only the start of a body too big to show is in `text`.
+    pub truncated: bool,
+}
+
 /// Which remote operation a Git event is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
