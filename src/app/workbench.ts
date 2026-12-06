@@ -330,9 +330,17 @@ export class Workbench implements PaneHost, DocHost {
         const inTerminal = this.terminal.hasFocus();
         // A run's output takes typed keys too, except the run actions.
         const inRun = this.runs.window.hasFocus();
+        // F2 edits a description there, instead of jumping to the next bookmark.
+        const inBookmarks = this.bookmarks.window.hasFocus();
         for (const binding of this.keymap) {
           if (EDITOR_ACTIONS.has(binding.action) || binding.stroke.type !== "chord") continue;
           if (inTerminal && binding.action !== "toggleTerminal") continue;
+          if (
+            inBookmarks &&
+            (binding.action === "nextBookmark" || binding.action === "previousBookmark")
+          ) {
+            continue;
+          }
           if (
             inRun &&
             !RUN_ACTIONS.has(binding.action) &&
