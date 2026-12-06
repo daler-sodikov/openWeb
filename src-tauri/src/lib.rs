@@ -27,13 +27,13 @@ use ferrule_ipc::{
     GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
     GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
     GitStash, GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst,
-    HistoryRevision, HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
-    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
-    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
-    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TraceSample, UsageResults, WorkspaceEditResult,
+    HistoryRevision, HistorySnapshot, HoverResult, HttpEnvironments, HttpRunRequest,
+    HttpRunStarted, IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION,
+    ProjectCloseReport, ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget,
+    ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab,
+    ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell,
+    TerminalInfo, TerminalKey, TerminalLink, TerminalList, TerminalSelectionKind, TerminalSize,
+    TestBlocks, TestTarget, TextSearch, TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -959,6 +959,54 @@ async fn git_remote_cancel(session: SessionState<'_>, id: u32) -> Result<(), Ipc
     session.git_remote_cancel(id).await
 }
 
+/// The environments next to an `.http` document.
+#[tauri::command]
+#[specta::specta]
+async fn http_environments(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<HttpEnvironments, IpcError> {
+    session.http_environments(doc_id).await
+}
+
+/// Sends one request of an `.http` document (only on an explicit call).
+#[tauri::command]
+#[specta::specta]
+async fn http_run(
+    session: SessionState<'_>,
+    request: HttpRunRequest,
+) -> Result<HttpRunStarted, IpcError> {
+    session.http_run(request).await
+}
+
+/// Cancels a request in flight.
+#[tauri::command]
+#[specta::specta]
+async fn http_cancel(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_cancel(id).await
+}
+
+/// Deletes the spill file of a large response body.
+#[tauri::command]
+#[specta::specta]
+async fn http_discard(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_discard(id).await
+}
+
+/// Chooses the environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn set_http_environment(session: SessionState<'_>, name: Option<String>) -> Result<(), IpcError> {
+    session.set_http_environment(name)
+}
+
+/// The environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn http_environment(session: SessionState<'_>) -> Result<Option<String>, IpcError> {
+    session.http_environment()
+}
+
 /// The commits a push would send, from local data.
 #[tauri::command]
 #[specta::specta]
@@ -1466,6 +1514,12 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_push,
             git_remote_cancel,
             git_outgoing,
+            http_environments,
+            http_run,
+            http_cancel,
+            http_discard,
+            set_http_environment,
+            http_environment,
             git_stash_push,
             git_stash_list,
             git_stash_files,
