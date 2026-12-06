@@ -51,7 +51,8 @@ async function stoppedOn(page: Page): Promise<string | null> {
   // `allInnerTexts` does not wait for the line to exist, which would hang
   // when it disappears between a count and a read.
   const lines = await page.getByTestId("execution-line").allInnerTexts();
-  return lines[0] ?? null;
+  // Without the indentation: a script's body may be indented (REAL_SCRIPT).
+  return lines[0]?.trim() ?? null;
 }
 
 async function startDebugging(page: Page, project: string): Promise<void> {
