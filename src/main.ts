@@ -1,12 +1,25 @@
 import "./styles.css";
+import "./styles/tokens.css";
+import "./styles/palette.css";
+import "./styles/layout.css";
+import "./ui/primitives/primitives.css";
 
 import { renderFatal, renderedAppName } from "./app/shell";
 import { Workbench } from "./app/workbench";
 import { PROTOCOL_VERSION, commands } from "./ipc/bindings";
 import { unwrap } from "./ipc/result";
 import { initTypingTrace } from "./perf/typing-trace";
+import { restoreTheme } from "./theme/theme";
 
 async function main(root: HTMLElement): Promise<void> {
+  // The remembered theme goes on <html> before anything is drawn.
+  restoreTheme();
+  // `?primitives` shows the shared UI primitives instead of the app.
+  if (new URLSearchParams(window.location.search).has("primitives")) {
+    const { renderGallery } = await import("./ui/primitives/gallery");
+    renderGallery(root);
+    return;
+  }
   const info = await commands.appInfo();
   if (info.protocolVersion !== PROTOCOL_VERSION) {
     renderFatal(

@@ -6,6 +6,158 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T06: commit graph in the History window)
+
+- `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
+- Session API `git_graph_page` (typed IPC): pages of commits with branch, tag and HEAD labels, a branch filter (current, all, one branch) and an author filter (plain text, no graph lines). The cursor carries the lanes, so the server keeps nothing; one overlapping commit detects a changed history (`stale`). Date order is used unless a commit-graph file exists, because `--topo-order` walks the whole history first (about 520 ms before the first page at 100 000 commits, measured with plain git).
+- The Git Log window draws the lanes as SVG, loads pages while scrolling, and has branch and author filters. The per-file history is unchanged.
+- Tests written, not run by the author: `crates/git/tests/graph.rs`, `crates/core/tests/integration/git_graph.rs`, `src/git/graph.test.ts`, `e2e/ui/graph.spec.ts`. Perf check: `cargo run -p ferrule-perf --release --bin git_graph`.
+
+### Added (M6-4b: line separator in the status bar)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- `OpenedDocument` has a `lineSeparator` (`lf`, `crLf`, `cr`, a new `LineSeparator`
+  enum in `ferrule-ipc`; the TypeScript type is generated, not hand-written).
+  Rust decides it: `crLf` if the file has strictly more `\r\n` than lone `\n`,
+  otherwise `lf` (a tie is `lf`), the same rule a save writes back with. A lone
+  `\r` is converted by the buffer, so `cr` is not produced yet.
+- The status bar shows it between line:col and the encoding (`LF`, `CRLF`) and
+  hides it with no file open.
+- Core test: LF, CRLF, two mixed files, a tie, no line break, lone `\r`, and the
+  separator after a save with `end_of_line = lf`. Playwright test:
+  `e2e/ui/line-separator.spec.ts`.
+
+### Changed (M6-6: popups and theme switch)
+
+- Search, navigation, find and replace, rename, usages, code actions, chooser,
+  hover, diagnostics, completion and signature help use the shared theme colors
+  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
+  same token palette; legacy popup and panel measurements are centralized in
+  the UI tokens.
+- View > Theme offers System, Dark and Light. The selected preference persists
+  in the webview, System follows the operating system, and forced themes update
+  the editor and the rest of the workbench together.
+- A style check now covers the legacy popup, editor tooltip, and tool panel
+  styles alongside the shared primitives, rejecting hardcoded colors and pixel
+  measurements.
+
+### Added (M6-5: project tree and editor chrome)
+
+Tests written, not run: CI and local runs are frozen until 7 December 2026.
+
+- Project tree: a root row with the project name and its path (muted), chevron
+  icons, file-type and folder icons, indent guides, greyed ignored entries and
+  a "library root" label on `node_modules`. Still virtualized (rows are placed
+  by index; the root row is part of the same list).
+- Tabs (`src/tabs/`): file icon, a close button that shows on hover, a dot for
+  a modified document (the X replaces it on hover), a scrolling strip with an
+  "all tabs" menu when the tabs do not fit, and a split button with a real
+  icon. The test ids the end-to-end tests read (`tab`, `tab-close`,
+  `tab-dirty`, `split-right`) are unchanged.
+- Editor: fold chevrons in the gutter, a current-line highlight from the
+  tokens, indent guides, an inspection widget at the top right with the error
+  and warning counts of the language server, and diagnostic markers along the
+  scrollbar. Counting and placing only; the diagnostics are Rust's.
+- Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
+  Files, Find in Files, Find Action) with the real shortcuts from the keymap,
+  right-aligned; an action without a binding is not listed.
+- Unit tests for the tree model, the tab model, the chrome model and the hint
+  list; Playwright tests in `e2e/ui/chrome.spec.ts`.
+
+### Added (M6-4: top bar, main menu and status bar with breadcrumbs)
+
+- The top bar (`src/topbar/`) shows the product name, the main menu, the open
+  project (a small badge with its initials in a color taken from its name, and
+  its name), the run toolbar and a Search Everywhere icon that names the real
+  shortcut. The old "Open Folder…" button is now File > Open Folder…. There is
+  no settings icon: no settings action exists yet, and a button that does
+  nothing is not shown.
+- The main menu (`src/menu/`): File, Edit, View, Navigate, Code, Refactor, Run,
+  Tools, Git, Window and Help, with submenus, separators, right-aligned
+  shortcuts and mnemonics (Alt+letter opens a menu on Linux and Windows; Left
+  and Right move between menus; hovering another title switches while one is
+  open). Every item runs a real action, and its shortcut text comes from the
+  keymap the backend serves, so a changed binding shows up in the menu. An item
+  whose action cannot run now (no folder, no open file, a read-only library
+  file) is disabled; actions that are not built yet (the Debug window, Extract
+  refactorings) have no item.
+- The status bar (`src/statusbar/`) now holds the breadcrumbs on the left
+  (project, folders, file, then the scopes around the caret; the scopes move the
+  caret, the path is text). They replace the separate bar under each editor,
+  which is removed. On the right: line:col, encoding, indentation (from
+  EditorConfig or detected) and the TypeScript server state, next to the
+  existing language, saved or modified, problem counts and Git branch.
+- Keyboard (from review): Alt+letter no longer opens a menu while a popup or a
+  dialog is open; Home and End jump to the first and last menu; F10 (Linux and
+  Windows) puts the keyboard on the bar and Escape gives it back; Run > Stop is
+  disabled while nothing runs. Tests written, not run (CI is frozen until
+  7 December 2026).
+- The line separator is shown too (LF or CRLF, between line:col and the
+  encoding): Rust reports it with the opened document (M6-4b, above), so the
+  view guesses nothing.
+- Demo: run `bun tauri dev` and open a folder. You see the menu bar at the top;
+  press Alt+F (Linux and Windows) or click File and read each shortcut; open a
+  `.tsx` file, put the caret inside a component and read the path and scopes at
+  the bottom left, the position, UTF-8 and indentation on the right.
+
+### Added (M6-3: islands shell and resizable workspace)
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe buttons show icons (folder tree, alert, terminal,
+  check, branch, play) from the icon set of M6-2; their name is the label.
+  Alt+1 does nothing while a text field (a popup's search box, the run
+  chooser) has the keyboard.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits). Escape during a drag,
+  or a pointer the system cancels, puts the panel back to the size it had when
+  the drag began and stores nothing. A handle's reported value (`aria-valuenow`,
+  min and max) follows every drag, key press and reset, the editor groups' handle
+  included.
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights. The smallest window (640 x 400) and the narrowest editor group (160)
+  are written once in `layout.css`; a test compares the window minimum with
+  `src-tauri/tauri.conf.json`.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
+
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
+
 ### Fixed (B-T36: local history never drops a snapshot)
 
 - The history worker's queue used `try_send` and dropped a snapshot (with a
@@ -478,10 +630,34 @@ All notable changes to this project are documented here. The format follows
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
   for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
   `blob:` URLs. The advisory came out after our last green run and made
+  `cargo deny` fail on every branch; this is the same change as on `m5a`
+  (B-T20), applied to `m6`. Only `Cargo.lock` changes.
+
+### Added (M6-1: design tokens, fonts and shared primitives)
+
+- `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
+  properties: dark colors from the design spec, an equally complete light
+  theme (WCAG AA text contrast, unit-tested for both), a 4px spacing scale,
+  radii, shadows, control sizes and layers. The theme follows the OS;
+  `data-theme="dark"` or `"light"` on `<html>` forces one.
+- Bundled fonts (Latin subset, SIL OFL 1.1, licenses recorded): Inter for the
+  UI and JetBrains Mono for code, loaded from our own origin.
+- Shared UI primitives in `src/ui/primitives/`: button, icon button, input,
+  tab, tree row, list row, menu (separators, shortcuts, mnemonics,
+  submenus), tooltip, panel header, status bar item and dialog (focus trap,
+  Esc, Enter), with keyboard behavior and unit tests. A test rejects
+  hardcoded colors and pixel sizes in them.
+- Demo: run `bun run dev`, open `http://localhost:1420/?primitives` (add
+  `&theme=light` for the light theme) and you see every primitive in its
+  states; Tab through the dialog to check the focus trap.
+- The M6 plan (slices, branching, verification, risks) is in
+  `docs/ROADMAP.md`. Existing screens are unchanged.
+
   `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
   code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
   back and never calls `origin()` or handles `blob:` URLs; whether Tauri's own
   use of `url` reaches `origin()` was not checked.
+
 - `deny.toml` is unchanged: the ignores for RUSTSEC-2024-0370
   (`proc-macro-error`) and RUSTSEC-2024-0436 (`paste`) are still needed, since
   both crates are in the lockfile and `cargo deny` fails without them.

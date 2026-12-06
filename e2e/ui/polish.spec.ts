@@ -45,7 +45,8 @@ test("breadcrumbs follow the caret and navigate", async ({ page, project }) => {
   await page.keyboard.press(keys.gotoLine);
   await page.getByTestId("goto-line-input").fill("14:8");
   await page.keyboard.press("Enter");
-  const crumbs = page.locator(".editor-host:not([hidden]) [data-testid='crumb']");
+  // The breadcrumbs live in the status bar (M6-4), not under the editor.
+  const crumbs = page.getByTestId("status-bar").getByTestId("crumb");
   await expect(crumbs).toHaveText(["App", "main", "Counter"]);
   await crumbs.first().click();
   await expect(page.getByTestId("status-position")).toHaveText("9:8");
@@ -55,7 +56,8 @@ test("code folding from Rust ranges", async ({ page, project }) => {
   await openApp(page, project);
   await openFile(page, "src/App.tsx");
   const visible = page.locator(".editor-host:not([hidden])");
-  await expect(visible.locator('.cm-foldGutter [title="Fold line"]').first()).toBeVisible();
+  // The fold chevron (M6-5) is titled "Fold" when open and "Unfold" when closed.
+  await expect(visible.locator('.cm-foldGutter [title="Fold"]').first()).toBeVisible();
 
   await page.keyboard.press(keys.gotoLine);
   await page.getByTestId("goto-line-input").fill("9:1");

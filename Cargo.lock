@@ -1232,6 +1232,7 @@ name = "ferrule-perf"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ferrule-git",
  "tempfile",
  "x11rb",
 ]
