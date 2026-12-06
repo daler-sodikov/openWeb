@@ -440,3 +440,13 @@ async fn a_document_that_is_not_an_http_file_lists_no_requests() {
         .doc_id;
     assert!(session.http_requests(notes).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn the_chosen_environment_does_not_outlive_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events, _doc) = open(dir.path(), "GET http://x/1\n").await;
+    session.set_http_environment(Some("dev".into())).unwrap();
+    assert_eq!(session.http_environment().unwrap().as_deref(), Some("dev"));
+    session.close_project().await.unwrap();
+    assert_eq!(session.http_environment().unwrap(), None);
+}

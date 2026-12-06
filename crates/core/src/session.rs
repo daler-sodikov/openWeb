@@ -543,6 +543,8 @@ impl Session {
         let (docs, runtime) = {
             let mut state = lock(&self.state)?;
             state.by_path.clear();
+            // The `.http` environment belongs to the project that was open.
+            state.http_environment = None;
             (
                 state.docs.drain().map(|(_, doc)| doc).collect::<Vec<_>>(),
                 state.project.take(),
