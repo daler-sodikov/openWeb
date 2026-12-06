@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T12: HTTP client UI)
+
+- A run icon in the gutter of every request in a `.http` file (a disabled `!` on a block with a syntax error), and Ctrl+Enter (Cmd+Enter on macOS) sends the request at the caret. The list of requests comes from Rust (`http_requests`, the same parser that sends them).
+- A Response tool window: status, time and size, Headers and Body tabs, JSON pretty-printed by Rust (`http_body(id, pretty)`; other text is shown as received), a virtualized body, Copy, Save to a file (`http_save_body`, refuses to replace a file), Cancel (or Escape) while a request runs, and the last 10 responses of each file.
+- An environment picker in the window (names only, never values); the choice also drives `.http` completion and diagnostics (`set_http_environment`).
+- The `http_*` session methods are now Tauri commands, and `http-finished-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/http/http-model.test.ts`, `crates/core/tests/integration/http.rs` (three new tests), `e2e/ui/http-client.spec.ts` (local server started by the test).
+- Demo: open `fixtures/http/ui.http` in a project that has an `http-client.env.json` with a `host` and a `name`, click the green triangle next to a request, pick an environment in the Response window, and send again: you should see the status, time, size and the pretty JSON body.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.

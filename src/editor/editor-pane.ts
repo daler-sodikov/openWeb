@@ -54,6 +54,7 @@ import {
   type GitBlameLine,
   type GitHunk,
   type KeyAction,
+  type HttpRequestMark,
   type KeyBinding,
   type NavKind,
   type SignatureView_Serialize as SignatureView,
@@ -62,6 +63,7 @@ import {
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
+import { httpGutter, setHttpRequests } from "../http/http-gutter";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
@@ -137,6 +139,8 @@ export interface PaneHost {
   runTest(pane: EditorPane, line: number): void;
   /** Debugs the test block at a zero-based line (the gutter's debug icon). */
   debugTest(pane: EditorPane, line: number): void;
+  /** A request's run icon (or Ctrl+Enter) was used: send the request at one-based `line`. */
+  runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -271,6 +275,10 @@ export class EditorPane implements DocPane {
 
   setTestBlocks(blocks: readonly TestBlock[]): void {
     this.view.dispatch({ effects: setTestBlocks.of(blocks) });
+  }
+
+  setHttpRequests(requests: readonly HttpRequestMark[]): void {
+    this.view.dispatch({ effects: setHttpRequests.of(requests) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -597,6 +605,11 @@ export class EditorPane implements DocPane {
           },
         }),
         lineNumbers(),
+        httpGutter({
+          run: (line, mark) => {
+            this.host.runHttp(this, line, mark);
+          },
+        }),
         executionLine(),
         testGutter(
           (block) => {

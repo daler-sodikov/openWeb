@@ -13,6 +13,7 @@ import {
   type FileProblems,
   type FsChangeBatch,
   type GitHunk,
+  type HttpRequestMark,
   type IndexState,
   type KeyAction,
   type KeyBinding,
@@ -38,7 +39,9 @@ import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
 import { IslandsLayout } from "../layout";
 import type { MenuState } from "../menu/model";
 import { overlayOpen } from "../menu/overlays";
+import { HttpUi } from "../http/http-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
+import "../styles/http.css";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
 import { appliedTheme, setTheme } from "../theme/theme";
@@ -99,6 +102,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly terminal: TerminalWindow;
   private readonly git: GitUi;
   private readonly runs: RunUi;
+  private readonly http: HttpUi;
   private readonly debug: DebugUi;
   private readonly layout: IslandsLayout;
   private readonly topBar: TopBar;
@@ -208,6 +212,18 @@ export class Workbench implements PaneHost, DocHost {
       },
       debugStarted: (session) => {
         this.debug.started(session);
+      },
+    });
+    this.http = new HttpUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      activePane: () => this.active,
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
       },
     });
     this.debug = new DebugUi({
@@ -364,6 +380,9 @@ export class Workbench implements PaneHost, DocHost {
       });
       await events.runFinishedEvent.listen((event) => {
         this.runs.onFinished(event.payload);
+      });
+      await events.httpFinishedEvent.listen((event) => {
+        this.http.onFinished(event.payload);
       });
       await events.debugEvent.listen((event) => {
         this.debug.onEvent(event.payload);
@@ -1132,6 +1151,21 @@ export class Workbench implements PaneHost, DocHost {
     bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
     bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
     bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
+    this.layout.register({
+      id: "http",
+      title: "Response",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.http.window.element,
+      glyph: "↔",
+      open: () => {
+        this.http.open();
+      },
+      close: () => {
+        this.http.window.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
@@ -1141,6 +1175,7 @@ export class Workbench implements PaneHost, DocHost {
       this.problems.element,
       this.terminal.element,
       this.runs.window.element,
+      this.http.window.element,
       this.debug.window.element,
       this.git.commit.element,
       this.git.log.element,
@@ -1159,6 +1194,10 @@ export class Workbench implements PaneHost, DocHost {
 
   runTest(pane: EditorPane, line: number): void {
     this.runs.runAt(pane, line);
+  }
+
+  runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void {
+    void this.http.run(pane, line, mark);
   }
 
   debugTest(pane: EditorPane, line: number): void {
