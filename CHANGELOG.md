@@ -6,31 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed (B-T36: local history never drops a snapshot)
+### Added (P3R-T06: commit graph in the History window)
 
-- The history worker's queue used `try_send` and dropped a snapshot (with a
-  warning) when 256 jobs were waiting. A caller now waits for room (at most
-  10 s) instead, and only a stopped worker, or one that made no room for that
-  long, loses a snapshot, with an error in the log (`record` logs it too).
-  A test submits 1,600 snapshots from four threads and checks every one is
-  stored, in order.
-- `e2e/ui/history.spec.ts` waits for each save to be stored before typing the
-  next edit; a save still waiting in Rust took the next typing with it and two
-  saves stored one text.
-
-### Changed (M6-6: popups and theme switch)
-
-- Search, navigation, find and replace, rename, usages, code actions, chooser,
-  hover, diagnostics, completion and signature help use the shared theme colors
-  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
-  same token palette; legacy popup and panel measurements are centralized in
-  the UI tokens.
-- View > Theme offers System, Dark and Light. The selected preference persists
-  in the webview, System follows the operating system, and forced themes update
-  the editor and the rest of the workbench together.
-- A style check now covers the legacy popup, editor tooltip, and tool panel
-  styles alongside the shared primitives, rejecting hardcoded colors and pixel
-  measurements.
+- `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
+- Session API `git_graph_page` (typed IPC): pages of commits with branch, tag and HEAD labels, a branch filter (current, all, one branch) and an author filter (plain text, no graph lines). The cursor carries the lanes, so the server keeps nothing; one overlapping commit detects a changed history (`stale`). Date order is used unless a commit-graph file exists, because `--topo-order` walks the whole history first (about 520 ms before the first page at 100 000 commits, measured with plain git).
+- The Git Log window draws the lanes as SVG, loads pages while scrolling, and has branch and author filters. The per-file history is unchanged.
+- Tests written, not run by the author: `crates/git/tests/graph.rs`, `crates/core/tests/integration/git_graph.rs`, `src/git/graph.test.ts`, `e2e/ui/graph.spec.ts`. Perf check: `cargo run -p ferrule-perf --release --bin git_graph`.
 
 ### Added (M6-4b: line separator in the status bar)
 
@@ -46,6 +27,20 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Core test: LF, CRLF, two mixed files, a tie, no line break, lone `\r`, and the
   separator after a save with `end_of_line = lf`. Playwright test:
   `e2e/ui/line-separator.spec.ts`.
+
+### Changed (M6-6: popups and theme switch)
+
+- Search, navigation, find and replace, rename, usages, code actions, chooser,
+  hover, diagnostics, completion and signature help use the shared theme colors
+  and sizing tokens. The reload bar, terminal, Git and run/test panels use the
+  same token palette; legacy popup and panel measurements are centralized in
+  the UI tokens.
+- View > Theme offers System, Dark and Light. The selected preference persists
+  in the webview, System follows the operating system, and forced themes update
+  the editor and the rest of the workbench together.
+- A style check now covers the legacy popup, editor tooltip, and tool panel
+  styles alongside the shared primitives, rejecting hardcoded colors and pixel
+  measurements.
 
 ### Added (M6-5: project tree and editor chrome)
 
@@ -67,15 +62,6 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Empty editor: a centered hint list (Search Everywhere, Go to File, Recent
   Files, Find in Files, Find Action) with the real shortcuts from the keymap,
   right-aligned; an action without a binding is not listed.
-- Review fixes: the tree keeps the keyboard after a click (its rows are not
-  focusable; Right, Left and Enter act once) and says which row is current with
-  `aria-activedescendant`; a modified tab shows its dot even when it is not
-  active or hovered; the tab strip is the tablist, with Left, Right, Home and
-  End between tabs, and a rebuild keeps its scroll position and focus; the
-  inspection widget only redraws when its numbers or markers change; greyed
-  tree rows use the muted text color (AA); the row height is read from
-  `--ui-row-height`; the sizes in the new CSS are tokens. Tests written, not
-  run.
 - Unit tests for the tree model, the tab model, the chrome model and the hint
   list; Playwright tests in `e2e/ui/chrome.spec.ts`.
 
@@ -153,6 +139,36 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
   the Problems window up and down and the gap right of the tree left and right;
   double-click a gap to reset it, and reopen the app to see the sizes kept.
+
+### Added (M6-2: icon system and license allowlist)
+
+- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
+  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
+  code imports reach the bundle.
+- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
+  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
+  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
+  colors have a palette per theme and are tested at 3:1 against every panel,
+  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
+- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
+  is not listed, on a listed file without its license header, and on a
+  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
+  against broken inputs).
+- No icon from JetBrains' repositories is copied: the repository's license
+  terms changed and are not an icon license (reasons and the pinned commit in
+  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
+
+### Fixed (B-T36: local history never drops a snapshot)
+
+- The history worker's queue used `try_send` and dropped a snapshot (with a
+  warning) when 256 jobs were waiting. A caller now waits for room (at most
+  10 s) instead, and only a stopped worker, or one that made no room for that
+  long, loses a snapshot, with an error in the log (`record` logs it too).
+  A test submits 1,600 snapshots from four threads and checks every one is
+  stored, in order.
+- `e2e/ui/history.spec.ts` waits for each save to be stored before typing the
+  next edit; a save still waiting in Rust took the next typing with it and two
+  saves stored one text.
 
 ### Added (P3R-T17: local history UI)
 
@@ -616,24 +632,6 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - New fixture variants `fixtures/test-runners/variants/vitest-3|4|5` (a
   `package.json` and a `bun.lock` each, no `node_modules`) for those tests.
 
-### Added (M6-2: icon system and license allowlist)
-
-- UI icons from Lucide (`lucide-static` 1.77.0, ISC), inline SVG, 16px,
-  `currentColor`: `uiIcon(name)` in `src/ui/icons/`. Only the icons that the
-  code imports reach the bundle.
-- File-type icons we drew ourselves (`src/ui/ferrule/`): JS, TS, JSX, TSX,
-  JSON, Markdown, CSS, SCSS, LESS, HTML, Vue, Svelte, YAML, config, lock, env,
-  folder (closed and open) and a default: `fileIcon(name, isDirectory)`. Their
-  colors have a palette per theme and are tested at 3:1 against every panel,
-  editor, popup, hover and selection color in dark and light, letters at 4.5:1.
-- `src/ui/icons.allowlist.json` lists every icon; a test fails on an icon that
-  is not listed, on a listed file without its license header, and on a
-  missing `THIRD_PARTY_LICENSES.md` entry (and the check itself is tested
-  against broken inputs).
-- No icon from JetBrains' repositories is copied: the repository's license
-  terms changed and are not an icon license (reasons and the pinned commit in
-  `THIRD_PARTY_LICENSES.md`), so those paths are not clear enough.
-
 ### Security
 
 - `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
@@ -693,6 +691,24 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 - Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
   the Problems window up and down and the gap right of the tree left and right;
   double-click a gap to reset it, and reopen the app to see the sizes kept.
+
+- `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
+  properties: dark colors from the design spec, an equally complete light
+  theme (WCAG AA text contrast, unit-tested for both), a 4px spacing scale,
+  radii, shadows, control sizes and layers. The theme follows the OS;
+  `data-theme="dark"` or `"light"` on `<html>` forces one.
+- Bundled fonts (Latin subset, SIL OFL 1.1, licenses recorded): Inter for the
+  UI and JetBrains Mono for code, loaded from our own origin.
+- Shared UI primitives in `src/ui/primitives/`: button, icon button, input,
+  tab, tree row, list row, menu (separators, shortcuts, mnemonics,
+  submenus), tooltip, panel header, status bar item and dialog (focus trap,
+  Esc, Enter), with keyboard behavior and unit tests. A test rejects
+  hardcoded colors and pixel sizes in them.
+- Demo: run `bun run dev`, open `http://localhost:1420/?primitives` (add
+  `&theme=light` for the light theme) and you see every primitive in its
+  states; Tab through the dialog to check the focus trap.
+- The M6 plan (slices, branching, verification, risks) is in
+  `docs/ROADMAP.md`. Existing screens are unchanged.
 
   `cargo deny` fail on every branch. Only `Cargo.lock` changes. Ferrule's own
   code (`crates/lsp-client/src/uri.rs`) only converts `file:` URIs to paths and
@@ -820,28 +836,6 @@ is not part of the single-test feature below.
   set through the source map (`.js.map` next to the compiled file or an
   inline map), also for a script that loads later: it stays unverified until
   the script loads, and stops the first time its code runs.
-  `cargo deny` fail on every branch; this is the same change as on `m5a`
-  (B-T20), applied to `m6`. Only `Cargo.lock` changes.
-
-### Added (M6-1: design tokens, fonts and shared primitives)
-
-- `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
-  properties: dark colors from the design spec, an equally complete light
-  theme (WCAG AA text contrast, unit-tested for both), a 4px spacing scale,
-  radii, shadows, control sizes and layers. The theme follows the OS;
-  `data-theme="dark"` or `"light"` on `<html>` forces one.
-- Bundled fonts (Latin subset, SIL OFL 1.1, licenses recorded): Inter for the
-  UI and JetBrains Mono for code, loaded from our own origin.
-- Shared UI primitives in `src/ui/primitives/`: button, icon button, input,
-  tab, tree row, list row, menu (separators, shortcuts, mnemonics,
-  submenus), tooltip, panel header, status bar item and dialog (focus trap,
-  Esc, Enter), with keyboard behavior and unit tests. A test rejects
-  hardcoded colors and pixel sizes in them.
-- Demo: run `bun run dev`, open `http://localhost:1420/?primitives` (add
-  `&theme=light` for the light theme) and you see every primitive in its
-  states; Tab through the dialog to check the focus trap.
-- The M6 plan (slices, branching, verification, risks) is in
-  `docs/ROADMAP.md`. Existing screens are unchanged.
 
 ### Added (M5b-7: frames, variables, evaluate and watches)
 

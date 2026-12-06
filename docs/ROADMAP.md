@@ -1087,26 +1087,6 @@ dependencies):
   `tokens.css`; the old `--fr-*` light theme follows only the OS until
   migrated, so a forced theme is checked screen by screen in M6-6.
 
-### M6-5 follow-ups (from the review of MUD-T05)
-
-Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land).
-
-- **`isLibraryRoot` is a rule in TypeScript.** Which folder is a library root
-  (`node_modules` at the top) belongs in Rust (CLAUDE.md: no logic in the
-  frontend); `DirEntry` should carry it, as it carries `ignored`.
-- **SVG icons are parsed for every row and tab.** `fileIcon` and `uiIcon`
-  parse their markup each time; a cache of templates cloned with `cloneNode`
-  would cut the work while scrolling a long tree.
-- **No `aria-setsize` / `aria-posinset` on tree rows**, so a screen reader
-  cannot say "3 of 40" for a virtualized list. Needs the sibling counts from
-  the flat rows.
-- **Test gaps:** there are no unit tests for the DOM of `renderTabBar` or
-  `TreeView` (only the models and the e2e); the inspection widget's
-  "redraw only when something changed" is not asserted; the light theme and
-  the AA contrast of the greyed rows are not measured by a test.
-- The tree and the tab strip are keyboard-complete for the arrows, Home, End,
-  Enter and Space; type-ahead (typing a name to jump to it) is not done.
-
 ### M6-3 follow-ups (open, found in the review of #31)
 
 - **Layout state is in `localStorage`, on purpose.** Sizes, collapsed windows
@@ -1130,17 +1110,36 @@ Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land
   default no longer follows a changed default. Harmless today.
 - **Test gaps:** `browserStorage()` when storage throws; the layout is not
   exercised with two `Workbench` instances.
-- **The editor minimum ignores a split editor (open, found on `test-all-next`).**
-  `EDITOR_MIN.width` is 240 (`src/layout/model.ts`), and the right panel's
-  maximum is "available minus the left panel minus `EDITOR_MIN`". With the
-  editor split into two groups (minimum 160 each, `--isl-group-min`) the
-  right panel can be dragged, or sent to its maximum with End, until the
-  editor is 240 wide: narrower than the two groups, which then overflow and
-  the first one cannot grow (the group handle's keyboard resize does
-  nothing). The minimum should be two group minimums plus the handle while
-  the editor is split. `e2e/ui/layout.spec.ts` ("the right and the group
-  handles resize...") avoids the state by restoring the right panel before it
-  splits; it does not cover this case. A task will be created for it.
+- **The editor minimum ignores a split editor (open).** `EDITOR_MIN.width` is
+  240 (`src/layout/model.ts`), and the right panel's maximum is "available
+  minus the left panel minus `EDITOR_MIN`". With the editor split into two
+  groups (minimum 160 each, `--isl-group-min`) the right panel can be dragged,
+  or sent to its maximum with End, until the editor is 240 wide: narrower than
+  the two groups, which then overflow and the first one cannot grow. The
+  minimum should be two group minimums plus the handle while the editor is
+  split. `e2e/ui/layout.spec.ts` ("the right and the group handles resize...")
+  avoids the state by restoring the right panel before it splits; it does not
+  cover this case.
+
+### M6-5 follow-ups (from the review of MUD-T05)
+
+Small, none blocks M6. The welcome hint wording is Jim's (after #42 and #43 land).
+
+- **`isLibraryRoot` is a rule in TypeScript.** Which folder is a library root
+  (`node_modules` at the top) belongs in Rust (CLAUDE.md: no logic in the
+  frontend); `DirEntry` should carry it, as it carries `ignored`.
+- **SVG icons are parsed for every row and tab.** `fileIcon` and `uiIcon`
+  parse their markup each time; a cache of templates cloned with `cloneNode`
+  would cut the work while scrolling a long tree.
+- **No `aria-setsize` / `aria-posinset` on tree rows**, so a screen reader
+  cannot say "3 of 40" for a virtualized list. Needs the sibling counts from
+  the flat rows.
+- **Test gaps:** there are no unit tests for the DOM of `renderTabBar` or
+  `TreeView` (only the models and the e2e); the inspection widget's
+  "redraw only when something changed" is not asserted; the light theme and
+  the AA contrast of the greyed rows are not measured by a test.
+- The tree and the tab strip are keyboard-complete for the arrows, Home, End,
+  Enter and Space; type-ahead (typing a name to jump to it) is not done.
 
 ### M6-4 follow-ups (from the review of MUD-T04)
 
