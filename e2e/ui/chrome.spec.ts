@@ -319,9 +319,19 @@ test.describe("editor tabs", () => {
     await openApp(page, project);
     for (const name of names) await openFile(page, name);
     const strip = page.getByTestId("tab-strip").first();
-    await strip.evaluate((el) => {
-      el.scrollLeft = 0;
-    });
+    // The bar records its scroll position from `scroll` events, which fire on
+    // the next frame; wait for them so a rebuild cannot restore the old one.
+    await strip.evaluate(
+      (el) =>
+        new Promise<void>((resolve) => {
+          el.scrollLeft = 0;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
     // The first change of a document rebuilds the bar (the dot appears).
     await caretToStart(page);
     await page.keyboard.type("// x\n");
