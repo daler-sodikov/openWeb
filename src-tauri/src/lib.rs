@@ -12,6 +12,7 @@ use std::time::Duration;
 
 mod events;
 
+pub use events::PackagesChangedEvent;
 pub use events::{
     DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
     IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
@@ -35,6 +36,7 @@ use ferrule_ipc::{
     TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
     TraceSample, UsageResults, WorkspaceEditResult,
 };
+use ferrule_ipc::{OutdatedReport, PackageModel, PackageOperation};
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
 use tracing_subscriber::EnvFilter;
@@ -1072,6 +1074,44 @@ async fn git_last_commit_message(session: SessionState<'_>) -> Result<Option<Str
     session.git_last_commit_message().await
 }
 
+// ---- package manager (P3R-T14) ----
+
+/// The packages of the project: scripts, dependencies and installed versions.
+#[tauri::command]
+#[specta::specta]
+async fn package_model(session: SessionState<'_>) -> Result<PackageModel, IpcError> {
+    session.package_model().await
+}
+
+/// Runs install, add, remove or update for the package in `dir` as a run.
+#[tauri::command]
+#[specta::specta]
+async fn package_command(
+    session: SessionState<'_>,
+    operation: PackageOperation,
+    dir: String,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.package_command(operation, dir, size).await
+}
+
+/// Asks the package manager which packages of `dir` are outdated.
+#[tauri::command]
+#[specta::specta]
+async fn package_outdated(
+    session: SessionState<'_>,
+    dir: String,
+) -> Result<OutdatedReport, IpcError> {
+    session.package_outdated(dir).await
+}
+
+/// Ends the outdated check in progress.
+#[tauri::command]
+#[specta::specta]
+async fn cancel_package_outdated(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.cancel_package_outdated().await
+}
+
 /// Stored and detected run configurations.
 #[tauri::command]
 #[specta::specta]
@@ -1478,6 +1518,10 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             local_history_diff,
             local_history_snapshot,
             local_history_restore,
+            package_model,
+            package_command,
+            package_outdated,
+            cancel_package_outdated,
             run_configurations,
             save_run_configuration,
             delete_run_configuration,
@@ -1522,6 +1566,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitStatusEvent,
             GitRemoteProgressEvent,
             GitRemoteFinishedEvent,
+            PackagesChangedEvent,
             RunFinishedEvent,
             DebugEventMessage
         ])
