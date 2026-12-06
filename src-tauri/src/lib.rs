@@ -14,8 +14,8 @@ mod events;
 
 pub use events::{
     DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
-    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
+    HttpFinishedEvent, IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged,
+    TauriSink, TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -1605,7 +1605,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitRemoteProgressEvent,
             GitRemoteFinishedEvent,
             RunFinishedEvent,
-            DebugEventMessage
+            DebugEventMessage,
+            HttpFinishedEvent
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)
