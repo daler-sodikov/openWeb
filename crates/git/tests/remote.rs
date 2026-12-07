@@ -65,7 +65,19 @@ impl Fixture {
         git(&seed, &["remote", "add", "origin", bare.to_str().unwrap()]);
         git(&seed, &["push", "-q", "-u", "origin", "main"]);
         let clone = |name: &str| {
-            git(root, &["clone", "-q", bare.to_str().unwrap(), name]);
+            // autocrlf off from the first checkout (Git for Windows defaults to
+            // true: CRLF files, then "unstaged changes" once `identity` turns it off).
+            git(
+                root,
+                &[
+                    "clone",
+                    "-q",
+                    "-c",
+                    "core.autocrlf=false",
+                    bare.to_str().unwrap(),
+                    name,
+                ],
+            );
             let dir = root.join(name);
             identity(&dir);
             dir

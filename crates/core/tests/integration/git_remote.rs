@@ -109,7 +109,21 @@ impl Fixture {
         git(&seed, &["remote", "add", "origin", bare.to_str().unwrap()]);
         git(&seed, &["push", "-q", "-u", "origin", "main"]);
         let clone = |name: &str| {
-            git(&root, &["clone", "-q", bare.to_str().unwrap(), name]);
+            // autocrlf off from the first checkout: with Git for Windows' default
+            // (true) the clone would write a.txt with CRLF and, once `identity`
+            // turned autocrlf off, git would see the file as modified and refuse
+            // `pull --rebase` ("You have unstaged changes").
+            git(
+                &root,
+                &[
+                    "clone",
+                    "-q",
+                    "-c",
+                    "core.autocrlf=false",
+                    bare.to_str().unwrap(),
+                    name,
+                ],
+            );
             let dir = root.join(name);
             identity(&dir);
             dir
