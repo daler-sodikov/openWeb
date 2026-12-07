@@ -34,7 +34,17 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: ci,
-  reporter: ci ? [["list"], ["github"]] : "list",
+  // FERRULE_REQUIRE_TOOLS=1 (set by CI): a test skipped for a missing tool
+  // fails the run (e2e/require-tools-reporter.ts).
+  reporter: ci
+    ? [
+        ["list"],
+        ["github"],
+        ...(process.env.FERRULE_REQUIRE_TOOLS === "1"
+          ? ([["./e2e/require-tools-reporter.ts"]] as const)
+          : []),
+      ]
+    : "list",
   projects: [
     { name: "smoke", testMatch: "smoke/*.spec.ts" },
     {

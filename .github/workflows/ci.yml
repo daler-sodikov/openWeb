@@ -77,6 +77,14 @@ jobs:
       - name: Install the fixture's dependencies (Jest for the real test-runner test)
         run: bun install --frozen-lockfile --cwd fixtures/test-runners
 
+      # crates/run-debug/tests/vitest_versions.rs runs the real Vitest 3, 4 and 5.
+      - name: Install the Vitest variants
+        shell: bash
+        run: |
+          for v in 3 4 5; do
+            bun install --frozen-lockfile --cwd "fixtures/test-runners/variants/vitest-$v"
+          done
+
       # Real-server tests (crates/core/tests/lsp_real.rs) need Node and
       # typescript-language-server; they fail instead of skipping when
       # FERRULE_REQUIRE_TS_SERVER is set.
@@ -96,8 +104,26 @@ jobs:
       - name: clippy (headless UI-test backend)
         run: cargo clippy -p ferrule-app --features headless --all-targets -- -D warnings
 
+      # Tests that need Node, Bun, npm, Jest, Vitest or the TypeScript server
+      # print `skipped: <tool> ...` and pass when the tool is missing (a
+      # developer machine without it). In CI that must not happen: the output
+      # of passing tests is shown (--show-output) and any such line fails the
+      # step. The summary lists what ran.
       - name: cargo test
-        run: cargo test --workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace -- --show-output 2>&1 | tee cargo-test.log
+          if grep -E '^skipped: ' cargo-test.log > skipped.txt; then
+            {
+              echo "#### Rust tests skipped for a missing tool (${RUNNER_OS})"
+              echo
+              sed 's/^/- /' skipped.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::tests were skipped because a tool is missing; install it in this job"
+            cat skipped.txt
+            exit 1
+          fi
         env:
           FERRULE_REQUIRE_TS_SERVER: "1"
 
@@ -242,13 +268,157 @@ jobs:
       - name: Build the headless backend
         run: cargo build -p ferrule-app --features headless --bin ferrule-headless
 
+      # FERRULE_REQUIRE_TOOLS=1: a test skipped for a missing tool fails the
+      # run (e2e/require-tools-reporter.ts); skips for the platform or the
+      # mode are listed in the job summary.
       - name: Playwright end-to-end (Linux, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a bunx playwright test --shard=${{ matrix.shard }}/2
+        env:
+          FERRULE_REQUIRE_TOOLS: "1"
 
       - name: Playwright end-to-end
         if: runner.os != 'Linux'
         run: bunx playwright test --shard=${{ matrix.shard }}/2
+        env:
+          FERRULE_REQUIRE_TOOLS: "1"
+
+  # The Run and Debug windows against the real tools: real Node with its
+  # inspector, real Vitest, Jest and Playwright runs. The other E2E jobs use
+  # the scripted backends (--fake-runs, --fake-debug), so those specs skip
+  # their real-tool tests there and this job is where they run.
+  e2e-real:
+    name: E2E real tools (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Refresh apt package lists
+        if: runner.os == 'Linux'
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get -o Acquire::Retries=3 update
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: "1"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: e2e
+          save-if: "false"
+
+      - uses: oven-sh/setup-bun@v2
+
+      # The repository's node_modules hold the Vitest and Playwright that the
+      # real runs link into the project copies.
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the fixture's dependencies (React types for UI tests)
+        run: bun install --frozen-lockfile --cwd fixtures/react-ts
+
+      - name: Install the fixture's dependencies (Jest for the real test-runner test)
+        run: bun install --frozen-lockfile --cwd fixtures/test-runners
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install Playwright Chromium
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            bunx playwright install --with-deps chromium
+          else
+            bunx playwright install chromium
+          fi
+
+      - name: Build the headless backend
+        run: cargo build -p ferrule-app --features headless --bin ferrule-headless
+
+      - name: Playwright with real runs (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bunx playwright test --project=ui e2e/ui/run.spec.ts e2e/ui/debug.spec.ts
+        env:
+          FERRULE_E2E_REAL_RUNS: "1"
+          FERRULE_REQUIRE_TOOLS: "1"
+
+      - name: Playwright with real runs
+        if: runner.os != 'Linux'
+        run: bunx playwright test --project=ui e2e/ui/run.spec.ts e2e/ui/debug.spec.ts
+        env:
+          FERRULE_E2E_REAL_RUNS: "1"
+          FERRULE_REQUIRE_TOOLS: "1"
+
+  # Performance smoke: builds the release app and runs the external
+  # benchmarks (perf/) on a small project under a virtual display. It checks
+  # that the harness runs and the app does not crash; it does not gate the
+  # budgets (shared runners are noisy). The table is uploaded as an artifact.
+  # Linux only: the harness reads X11 and /proc (perf/README.md).
+  perf:
+    name: Perf smoke (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Refresh apt package lists
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get -o Acquire::Retries=3 update
+
+      - name: Linux system dependencies
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          version: "1"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: perf
+          save-if: ${{ github.event_name == 'push' }}
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the release app
+        run: bun tauri build --no-bundle
+
+      - name: Run the benchmarks
+        shell: bash
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            cargo run -p ferrule-perf --release -- --files 300 --keys 10 | tee perf-results.md
+          {
+            echo "#### Perf smoke (shared runner, not a budget gate)"
+            echo
+            cat perf-results.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-results
+          path: perf-results.md
+          if-no-files-found: warn
 
   deny:
     name: cargo-deny
