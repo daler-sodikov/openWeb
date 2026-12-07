@@ -29,13 +29,42 @@ const width = async (page: Page, testId: string): Promise<number> =>
 const height = async (page: Page, testId: string): Promise<number> =>
   (await box(page.getByTestId(testId))).height;
 
+/**
+ * The handle's box once it has stopped moving. Right after the app opens the
+ * layout can still shift by a few pixels (panels open, fonts load), and a
+ * press at the old position then misses the handle.
+ */
+async function settledBox(handle: Locator): Promise<Rect> {
+  let last = await box(handle);
+  let same = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await box(handle);
+        same = now.x === last.x && now.y === last.y && now.width === last.width ? same + 1 : 0;
+        last = now;
+        return same;
+      },
+      { intervals: [50], timeout: 5000 },
+    )
+    .toBeGreaterThanOrEqual(3);
+  return last;
+}
+
+/** Presses on the handle and checks the splitter took the press. */
+async function press(page: Page, handle: Locator): Promise<Rect> {
+  const b = await settledBox(handle);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect(handle, "the press must start a drag").toHaveClass(/dragging/);
+  return b;
+}
+
 /** Drags a handle by (dx, dy) pixels with real pointer events (stay inside the window). */
 async function drag(page: Page, handle: Locator, dx: number, dy = 0): Promise<void> {
-  const b = await box(handle);
+  const b = await press(page, handle);
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 });
   await page.mouse.up();
 }
@@ -72,11 +101,9 @@ async function registerDemoWindow(page: Page): Promise<void> {
 
 /** Presses the mouse on a handle, moves it by (dx, 0) and leaves the button down. */
 async function dragAndHold(page: Page, handle: Locator, dx: number): Promise<void> {
-  const b = await box(handle);
+  const b = await press(page, handle);
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
   await page.mouse.move(x + dx, y, { steps: 10 });
 }
 
