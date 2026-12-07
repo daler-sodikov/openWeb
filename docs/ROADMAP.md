@@ -976,6 +976,13 @@ clippy, the release build, and the perf runs below.
   **Not covered by any Playwright test:** closing the window while a session
   runs (the harness drives the headless server, which has no window); the perf
   run above is the only check of that path, and it is Linux/X11 only.
+- **Unverified: the line check after Step Over in the real-Node UI spec**
+  (commit `3a13a89`, 2026-12-07). The test
+  `real Node: a breakpoint hits, variables show values, Stop leaves no process`
+  expected `return doubled;` while the line it read kept its indentation, so it
+  could not match; the helper `stoppedOn` now trims. The fix has not been run
+  and is not counted as passing. CI does not run the real-Node UI spec yet;
+  PR #83 adds that.
 - **Idle CPU and memory with a paused session** (measured, `perf/RESULTS.md`,
   2026-12-03, Xvfb): ~730 MiB and ~26 % with no session, ~710 to 756 MiB and
   ~25 to 27 % paused. The paused session adds no measurable cost; the budgets
