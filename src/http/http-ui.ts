@@ -162,6 +162,12 @@ export class HttpUi {
     this.window.setHistory(this.history.of(path), this.shown?.id ?? null);
   }
 
+  /** Rust forgets the chosen environment when a project opens; so does the picker. */
+  projectOpened(): void {
+    this.environment = null;
+    this.window.setEnvironments([], null, null);
+  }
+
   private async loadBody(entry: HttpEntry): Promise<void> {
     const result = await commands.httpBody(entry.id, this.pretty);
     if (this.shown?.id !== entry.id) return;

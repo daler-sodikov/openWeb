@@ -666,6 +666,7 @@ export class Workbench implements PaneHost, DocHost {
     try {
       const project = unwrap(await commands.openProject(path));
       this.closeEverything();
+      this.http.projectOpened();
       this.projectLabel = project.name;
       this.topBar.setProject(project.name, project.root);
       document.title = `${this.info.name} — ${project.name}`;

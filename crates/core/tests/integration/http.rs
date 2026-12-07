@@ -450,3 +450,17 @@ async fn the_chosen_environment_does_not_outlive_the_project() {
     session.close_project().await.unwrap();
     assert_eq!(session.http_environment().unwrap(), None);
 }
+
+#[tokio::test]
+async fn opening_another_project_forgets_the_chosen_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events, _doc) = open(dir.path(), "GET http://x/1\n").await;
+    session.set_http_environment(Some("dev".into())).unwrap();
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    session
+        .open_project(other.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    assert_eq!(session.http_environment().unwrap(), None);
+}
