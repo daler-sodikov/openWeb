@@ -385,7 +385,7 @@ jobs:
       - name: Linux system dependencies
         uses: awalsh128/cache-apt-pkgs-action@v1.6.3
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb x11-utils
           version: "1"
 
       - uses: Swatinem/rust-cache@v2
@@ -402,7 +402,8 @@ jobs:
         run: bun tauri build --no-bundle
 
       # The harness drops the app's output, so a start that fails shows only
-      # "no window". Start it once by hand and print what it says.
+      # "no window". Start it once by hand, list every X window with its owner
+      # (xvfb-run starts no window manager) and print what the app says.
       - name: Start the app once (diagnostics)
         continue-on-error: true
         shell: bash
@@ -410,7 +411,13 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" bash -c '
             timeout 25 target/release/ferrule fixtures/react-ts src/App.tsx > app.log 2>&1 &
             sleep 15
-            xprop -root _NET_CLIENT_LIST 2>&1 || true
+            echo "app pid: $(pgrep -x ferrule || echo none)"
+            xwininfo -root -tree 2>&1 || true
+            for id in $(xwininfo -root -tree | grep -oE "^ +0x[0-9a-f]+"); do
+              echo "== $id"
+              xprop -id "$id" _NET_WM_PID WM_NAME 2>&1 || true
+              xwininfo -id "$id" | grep -E "Width|Height|Map State" || true
+            done
             wait || true'
           echo "--- app output ---"
           tail -n 60 app.log
