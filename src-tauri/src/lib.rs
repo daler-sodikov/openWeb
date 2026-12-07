@@ -36,7 +36,7 @@ use ferrule_ipc::{
     TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
     TraceSample, UsageResults, WorkspaceEditResult,
 };
-use ferrule_ipc::{OutdatedReport, PackageModel, PackageOperation};
+use ferrule_ipc::{OutdatedReport, PackageModel, PackageOperation, PackageScriptMark};
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
 use tracing_subscriber::EnvFilter;
@@ -1105,6 +1105,16 @@ async fn package_outdated(
     session.package_outdated(dir).await
 }
 
+/// The scripts of an open `package.json` and their lines (gutter run icons).
+#[tauri::command]
+#[specta::specta]
+fn package_script_marks(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<Vec<PackageScriptMark>, IpcError> {
+    session.package_script_marks(doc_id)
+}
+
 /// Ends the outdated check in progress.
 #[tauri::command]
 #[specta::specta]
@@ -1522,6 +1532,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             package_command,
             package_outdated,
             cancel_package_outdated,
+            package_script_marks,
             run_configurations,
             save_run_configuration,
             delete_run_configuration,
