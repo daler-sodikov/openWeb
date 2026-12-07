@@ -321,6 +321,26 @@ test("handles resize with the keyboard", async ({ page, project }) => {
   await expect(bottom).toHaveAttribute("aria-orientation", "horizontal");
 });
 
+test("a key press before the layout is measured resizes from the real width", async ({
+  page,
+  project,
+}) => {
+  // Hold back the layout's measurement, as a late first frame does.
+  await page.addInitScript(() => {
+    window.ResizeObserver = class extends window.ResizeObserver {
+      override observe(target: Element, options?: ResizeObserverOptions): void {
+        if (!target.classList.contains("islands-middle")) super.observe(target, options);
+      }
+    };
+  });
+  await openApp(page, project);
+  await splitter(page, "left").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => width(page, "region-left")).toBe(272);
+  const stored = await page.evaluate(() => localStorage.getItem("ferrule.layout.v1.main"));
+  expect(stored).toContain(":272");
+});
+
 test("dragging keeps the editor scroll position", async ({ page, project }) => {
   const lines = Array.from(
     { length: 400 },

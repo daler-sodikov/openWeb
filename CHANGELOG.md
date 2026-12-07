@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T44: resizing before the first measurement)
+
+- A resize of a tool window right after the start, before the layout's first
+  `ResizeObserver` report, treated the window as empty: the panel dropped to its
+  minimum (140 px for the project tree) and that size was saved as the user's
+  choice. Until the first report the layout now measures itself.
+- Tests: `src/layout/islands.test.ts` and a case in `e2e/ui/layout.spec.ts`.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
