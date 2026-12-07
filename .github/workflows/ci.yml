@@ -47,6 +47,14 @@ jobs:
       # The installed files (not the .debs) are cached, so a warm run copies
       # them back instead of downloading, unpacking and configuring. The cache
       # key is the package list plus `version`; bump `version` to rebuild.
+      # The runner image's package lists go stale and the mirror then answers
+      # 404 for packages it has replaced; refresh them and let apt retry.
+      - name: Refresh apt package lists
+        if: runner.os == 'Linux'
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get -o Acquire::Retries=3 update
+
       # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'
@@ -123,6 +131,14 @@ jobs:
       # The installed files (not the .debs) are cached, so a warm run copies
       # them back instead of downloading, unpacking and configuring. The cache
       # key is the package list plus `version`; bump `version` to rebuild.
+      # The runner image's package lists go stale and the mirror then answers
+      # 404 for packages it has replaced; refresh them and let apt retry.
+      - name: Refresh apt package lists
+        if: runner.os == 'Linux'
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get -o Acquire::Retries=3 update
+
       # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'
@@ -165,6 +181,14 @@ jobs:
       # The installed files (not the .debs) are cached, so a warm run copies
       # them back instead of downloading, unpacking and configuring. The cache
       # key is the package list plus `version`; bump `version` to rebuild.
+      # The runner image's package lists go stale and the mirror then answers
+      # 404 for packages it has replaced; refresh them and let apt retry.
+      - name: Refresh apt package lists
+        if: runner.os == 'Linux'
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get -o Acquire::Retries=3 update
+
       # Saved by the first run on a branch and restored by later ones.
       - name: Linux system dependencies
         if: runner.os == 'Linux'

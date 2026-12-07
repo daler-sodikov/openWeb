@@ -5,14 +5,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::fs;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ferrule_core::{EventSink, Session, SessionConfig, SessionEvent};
+#[cfg(unix)]
+use ferrule_ipc::IpcErrorKind;
 use ferrule_ipc::{
-    DependencyKind, IpcErrorKind, PackageOperation, RunFinished, RunInfo, StartRun, TerminalFrame,
-    TerminalSize,
+    DependencyKind, PackageOperation, RunFinished, RunInfo, StartRun, TerminalFrame, TerminalSize,
 };
 
 #[derive(Default)]
@@ -59,6 +61,8 @@ const SIZE: TerminalSize = TerminalSize {
     rows: 30,
 };
 
+/// Only the fake-manager tests (Unix) copy a fixture.
+#[cfg(unix)]
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap().flatten() {
@@ -94,7 +98,8 @@ async fn wait_finished(events: &Events, id: u32) -> RunFinished {
 }
 
 /// Waits until the run's frames showed `needle` (they follow the exit by a
-/// frame interval).
+/// frame interval). Only the fake-manager tests (Unix) use it.
+#[cfg(unix)]
 async fn wait_output(events: &Events, id: u32, needle: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !events.output(id).contains(needle) {
@@ -223,7 +228,12 @@ exit 2
         {
             StartRun::NeedsTrust { command, cwd } => {
                 assert!(command.ends_with("bun install"), "{command}");
-                assert_eq!(PathBuf::from(cwd), f.root);
+                // Core reports the canonical folder; the temp dir is a symlink
+                // on macOS (`/var` -> `/private/var`), so compare canonical paths.
+                assert_eq!(
+                    fs::canonicalize(PathBuf::from(cwd)).unwrap(),
+                    fs::canonicalize(&f.root).unwrap()
+                );
             }
             other => panic!("expected NeedsTrust, got {other:?}"),
         }
