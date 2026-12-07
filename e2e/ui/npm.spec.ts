@@ -250,7 +250,8 @@ test("package.json shows a run icon per script, follows unsaved edits, and a cli
   await openApp(page, project);
   await backend("trust_project", {});
   await openFile(page, "packages/core/package.json");
-  const icons = page.getByTestId("package-script-marker");
+  // Editors of other tabs stay in the page, hidden: look at the visible one only.
+  const icons = page.locator(".editor-host:not([hidden])").getByTestId("package-script-marker");
   await expect(icons).toHaveCount(2);
   await expect(icons.nth(0)).toHaveAttribute("data-name", "build");
   await expect(icons.nth(0)).toHaveAttribute("data-line", "4");
@@ -273,8 +274,10 @@ test("package.json shows a run icon per script, follows unsaved edits, and a cli
     storedConfigs(project).filter((c) => c.kind.script === "test" && c.cwd === "packages/core"),
   ).toHaveLength(1);
 
-  // The root package.json has its own icons, and no folder in its configuration.
+  // The root package.json has its own icons, on its own lines.
   await openFile(page, "package.json");
   await expect(icons).toHaveCount(2);
   await expect(icons.nth(0)).toHaveAttribute("data-name", "build");
+  await expect(icons.nth(0)).toHaveAttribute("data-line", "6");
+  await expect(icons.nth(1)).toHaveAttribute("data-line", "7");
 });
