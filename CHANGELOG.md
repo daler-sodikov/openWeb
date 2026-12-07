@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   minimum (140 px for the project tree) and that size was saved as the user's
   choice. Until the first report the layout now measures itself.
 - Tests: `src/layout/islands.test.ts` and a case in `e2e/ui/layout.spec.ts`.
+- Test only: "dragging keeps the editor scroll position" scrolled before the
+  editor's first measurement on a macOS runner. It now waits for it.
 
 ### Added (P3R-T06: commit graph in the History window)
 
