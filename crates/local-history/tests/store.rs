@@ -610,3 +610,40 @@ fn a_full_queue_makes_callers_wait_and_never_drops_a_snapshot() {
         );
     }
 }
+
+#[test]
+fn a_producer_waiting_on_a_full_queue_gets_false_when_the_worker_stops() {
+    // A producer far faster than the disk keeps the queue full, so it waits
+    // for room. Stopping the worker must end that wait with `false`, not hang
+    // and not pretend the snapshot was taken.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(open(dir.path()));
+    let worker = Arc::new(Worker::start(store, CancellationToken::new(), 0));
+    let (done, finished) = std::sync::mpsc::channel();
+    let producer = {
+        let worker = worker.clone();
+        std::thread::spawn(move || {
+            for i in 0..10_000_000u64 {
+                let text = format!("version {i} {}", "x".repeat(4000));
+                if !worker.snapshot("src/f.ts", text.into_bytes(), Trigger::Save, None, i) {
+                    let _ = done.send(Some(i));
+                    return;
+                }
+            }
+            let _ = done.send(None);
+        })
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        worker.shut_down(Duration::from_secs(60)),
+        "the thread ended"
+    );
+    let refused = finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the producer hung after the worker stopped");
+    assert!(
+        refused.is_some(),
+        "the producer was refused once the worker stopped"
+    );
+    producer.join().unwrap();
+}

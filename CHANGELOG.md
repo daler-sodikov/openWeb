@@ -161,9 +161,13 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
 ### Fixed (B-T36: local history never drops a snapshot)
 
 - The history worker's queue used `try_send` and dropped a snapshot (with a
-  warning) when 256 jobs were waiting. A caller now waits for room (at most
-  10 s) instead, and only a stopped worker, or one that made no room for that
-  long, loses a snapshot, with an error in the log (`record` logs it too).
+  warning) when 256 jobs were waiting. A caller now waits for room for as long
+  as the worker is alive (a wait over 10 s is logged once as a warning), and
+  only a stopped worker refuses a snapshot, with an error in the log (`record`
+  logs it too). Changed in B-T42: the first version gave up after 10 s, which
+  a slow Windows runner exceeded. Callers block, and all of them run inside
+  `spawn_blocking`. A test stops the worker while a producer waits: it gets
+  `false` and nothing hangs.
   A test submits 1,600 snapshots from four threads and checks every one is
   stored, in order.
 - `e2e/ui/history.spec.ts` waits for each save to be stored before typing the
