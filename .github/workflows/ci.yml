@@ -406,7 +406,7 @@ jobs:
         run: |
           set -o pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            cargo run -p ferrule-perf --release -- --files 300 --keys 10 | tee perf-results.md
+            cargo run -p ferrule-perf --release --bin ferrule-perf -- --files 300 --keys 10 | tee perf-results.md
           {
             echo "#### Perf smoke (shared runner, not a budget gate)"
             echo
