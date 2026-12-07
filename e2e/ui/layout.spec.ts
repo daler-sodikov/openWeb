@@ -349,8 +349,10 @@ test("a narrow window keeps every panel usable", async ({ page, project }) => {
   await page.setViewportSize({ width: 700, height: 420 });
   await openApp(page, project);
   await openProblems(page);
-  expect(await width(page, "island-editor")).toBeGreaterThanOrEqual(240);
-  expect(await height(page, "island-editor")).toBeGreaterThanOrEqual(118);
+  // The sizes settle after the layout's resize observer ran (slower on the
+  // macOS runners), like the poll of the bottom handle test above.
+  await expect.poll(() => width(page, "island-editor")).toBeGreaterThanOrEqual(240);
+  await expect.poll(() => height(page, "island-editor")).toBeGreaterThanOrEqual(118);
   const overflow = await page.evaluate(() => ({
     x: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     y: document.documentElement.scrollHeight - document.documentElement.clientHeight,
