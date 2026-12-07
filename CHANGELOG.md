@@ -23,11 +23,19 @@ All notable changes to this project are documented here. The format follows
 - A script's run button reuses the matching run configuration (the detected one
   for the root package, a stored one for a workspace package) or stores a new one
   for that package. The window follows `package.json` changes on disk.
-- Tauri commands `package_model`, `package_command`, `package_outdated` and
-  `cancel_package_outdated`, and `packages-changed-event`, are registered
-  (logic-free wrappers over the core API of P3R-T02 and P3R-T13); the
-  TypeScript types are generated.
-- Tests: `src/npm/npm-model.test.ts`; `e2e/ui/npm.spec.ts` on
+- Run icons in the gutter of an open `package.json`, one per script. Rust finds
+  them in the open buffer (`Session::package_script_marks`: line, name with JSON
+  escapes resolved, package folder; unsaved edits count; any other document gets
+  none), the editor only draws them and keeps them on their line while typing.
+  A click runs the script like the window's run button.
+- Tauri commands `package_model`, `package_command`, `package_outdated`,
+  `cancel_package_outdated` and `package_script_marks`, and
+  `packages-changed-event`, are registered (logic-free wrappers over the core API
+  of P3R-T02 and P3R-T13); the TypeScript types are generated.
+- Tests: `src/npm/npm-model.test.ts`; unit tests of the finder in
+  `crates/lang-js` and core tests in `crates/core/tests/integration/packages.rs`
+  (escaped quotes in a name, no scripts, unsaved buffer, other documents);
+  `e2e/ui/npm.spec.ts` on
   `fixtures/monorepo` (listing, script runs and configurations, outdated check
   with trust, add/update/remove commands and the list following the file,
   keyboard). `e2e/fake-bin` is a fake `bun` (`bun`, `bun.cmd`, `fake-bun.ts`) that
@@ -36,7 +44,8 @@ All notable changes to this project are documented here. The format follows
 - Demo: `bun tauri dev`, open `fixtures/monorepo`, click the "N" button in the
   bottom stripe: you see the root and two workspace packages; select
   `@mono/app` to see its dependency sections, and press Run next to a script.
-  Not done: gutter run icons in `package.json` (see docs/ROADMAP.md).
+  Open `packages/core/package.json`: a green ▶ is in the gutter of each script;
+  click one to run it.
 
 ### Added (P3R-T06: commit graph in the History window)
 

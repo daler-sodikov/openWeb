@@ -13,6 +13,7 @@ import {
   type FileProblems,
   type FsChangeBatch,
   type GitHunk,
+  type PackageScriptMark,
   type IndexState,
   type KeyAction,
   type KeyBinding,
@@ -1201,6 +1202,10 @@ export class Workbench implements PaneHost, DocHost {
 
   debugTest(pane: EditorPane, line: number): void {
     this.runs.debugAt(pane, line);
+  }
+
+  runPackageScript(_pane: EditorPane, mark: PackageScriptMark): void {
+    this.npm.runScriptIn(mark.dir, mark.name);
   }
 
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void {

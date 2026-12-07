@@ -12,7 +12,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { repoRoot } from "../paths";
-import { backend, expect, openApp, test } from "./harness";
+import { backend, editor, expect, isMac, openApp, openFile, test } from "./harness";
 
 test.use({ fixture: "monorepo" });
 
@@ -241,4 +241,40 @@ test("the window works with the keyboard", async ({ page, project }) => {
   await win(page).getByTestId("npm-deps").focus();
   await page.keyboard.press("Escape");
   await expect(win(page)).toBeHidden();
+});
+
+test("package.json shows a run icon per script, follows unsaved edits, and a click runs the script", async ({
+  page,
+  project,
+}) => {
+  await openApp(page, project);
+  await backend("trust_project", {});
+  await openFile(page, "packages/core/package.json");
+  const icons = page.getByTestId("package-script-marker");
+  await expect(icons).toHaveCount(2);
+  await expect(icons.nth(0)).toHaveAttribute("data-name", "build");
+  await expect(icons.nth(0)).toHaveAttribute("data-line", "4");
+  await expect(icons.nth(1)).toHaveAttribute("data-name", "test");
+  await expect(icons.nth(1)).toHaveAttribute("data-line", "5");
+
+  // A new first line moves the scripts down, before anything is saved.
+  await editor(page).click();
+  await page.keyboard.press(isMac ? "Meta+ArrowUp" : "Control+Home");
+  await page.keyboard.press("Enter");
+  await expect(icons.nth(0)).toHaveAttribute("data-line", "5");
+  await expect(icons.nth(1)).toHaveAttribute("data-line", "6");
+
+  // A click runs that script of that package (a run configuration is stored for it).
+  await icons.nth(1).click();
+  await expect(page.getByTestId("run-tab")).toHaveCount(1);
+  await expect(page.getByTestId("run-tab").first()).toContainText("@mono/core: test");
+  await expect(lastRunCommand(page)).toContainText("test");
+  expect(
+    storedConfigs(project).filter((c) => c.kind.script === "test" && c.cwd === "packages/core"),
+  ).toHaveLength(1);
+
+  // The root package.json has its own icons, and no folder in its configuration.
+  await openFile(page, "package.json");
+  await expect(icons).toHaveCount(2);
+  await expect(icons.nth(0)).toHaveAttribute("data-name", "build");
 });

@@ -57,11 +57,13 @@ import {
   type KeyBinding,
   type NavKind,
   type SignatureView_Serialize as SignatureView,
+  type PackageScriptMark,
   type TestBlock,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
+import { packageScriptGutter, setPackageScripts } from "../npm/script-gutter";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
@@ -137,6 +139,8 @@ export interface PaneHost {
   runTest(pane: EditorPane, line: number): void;
   /** Debugs the test block at a zero-based line (the gutter's debug icon). */
   debugTest(pane: EditorPane, line: number): void;
+  /** A run icon of a package.json script was clicked. */
+  runPackageScript(pane: EditorPane, mark: PackageScriptMark): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -271,6 +275,10 @@ export class EditorPane implements DocPane {
 
   setTestBlocks(blocks: readonly TestBlock[]): void {
     this.view.dispatch({ effects: setTestBlocks.of(blocks) });
+  }
+
+  setPackageScripts(scripts: readonly PackageScriptMark[]): void {
+    this.view.dispatch({ effects: setPackageScripts.of(scripts) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -606,6 +614,9 @@ export class EditorPane implements DocPane {
             this.host.debugTest(this, block.line);
           },
         ),
+        packageScriptGutter((mark) => {
+          this.host.runPackageScript(this, mark);
+        }),
         gitGutter((hunk, event) => {
           this.host.showHunk(this, hunk, event);
         }),

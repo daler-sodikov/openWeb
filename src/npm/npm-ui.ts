@@ -14,7 +14,7 @@ import { BackendError, errorMessage, type IpcResult, unwrap } from "../ipc/resul
 import type { Popup } from "../popup/popup";
 import { emptyConfig } from "../run/config-form";
 import { TrustDialog } from "../run/run-popups";
-import { packageTitle } from "./npm-model";
+import { packageIn, packageTitle } from "./npm-model";
 import { NpmWindow } from "./npm-window";
 
 export interface NpmHost {
@@ -109,6 +109,18 @@ export class NpmUi {
       this.window.setModel(null);
       this.window.setStatus(`Cannot read the packages: ${errorMessage(error)}`, true);
     }
+  }
+
+  /** Runs a script of the package in `dir` (a run icon in its package.json was clicked). */
+  runScriptIn(dir: string, script: string): void {
+    void (async () => {
+      try {
+        const model = unwrap(await commands.packageModel());
+        await this.runScript(packageIn(model, dir), script);
+      } catch (error: unknown) {
+        this.host.notify(`Cannot run ${script}: ${errorMessage(error)}`);
+      }
+    })();
   }
 
   /** Starts an install, add, remove or update as a run. */

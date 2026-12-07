@@ -148,3 +148,18 @@
   background: var(--fr-hover-bg);
   color: var(--ui-text);
 }
+
+/* The run icons in the gutter of an open package.json. */
+.cm-package-script-gutter {
+  min-width: var(--ui-space-4);
+}
+.package-script-marker {
+  color: var(--ui-success);
+  font-size: var(--ui-size-10);
+  line-height: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.package-script-marker:hover {
+  color: var(--ui-accent);
+}

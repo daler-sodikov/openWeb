@@ -1275,9 +1275,9 @@ Open, small:
   spec checks the command a button started and lets `e2e/fake-bin` (a fake
   `bun` for Linux, macOS and Windows) change `package.json` as the manager
   would; only the outdated check really starts it (`bun` found on the
-  backend's `PATH`). Not done: the gutter run icons on the scripts of an open
-  `package.json` (Rust has no per-script line numbers yet: it needs a core
-  command, then only the drawing is left in `src/editor`); no shortcut and no
+  backend's `PATH`). The gutter run icons on the scripts of an open
+  `package.json` come from `package_script_marks` (core, reads the buffer with
+  the JSON grammar; the finder is in `ferrule-lang-js`). Not done: no shortcut and no
   Search Everywhere entry for the window (that needs `KeyAction` variants in
   settings); the window hides when a command starts, because the Run window
   takes the bottom space; macOS and Windows runs.

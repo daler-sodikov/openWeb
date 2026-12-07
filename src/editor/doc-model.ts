@@ -23,6 +23,7 @@ import {
   type NavKind,
   type NavTarget,
   type OpenedDocument_Serialize as OpenedDocument,
+  type PackageScriptMark,
   type TestBlock,
   type TextEdit,
 } from "../ipc/bindings";
@@ -54,6 +55,8 @@ export interface DocPane {
   setBlame(lines: readonly GitBlameLine[] | null): void;
   /** Run markers of describe/it/test blocks with their last status. */
   setTestBlocks(blocks: readonly TestBlock[]): void;
+  /** Run icons of the scripts of a package.json. */
+  setPackageScripts(scripts: readonly PackageScriptMark[]): void;
   /** The line a paused program is on (zero-based), or null. */
   setExecutionLine(line: number | null): void;
   /** The breakpoints of this file, as Rust sent them. */
@@ -109,6 +112,7 @@ export class DocModel {
   private gitTimer: ReturnType<typeof setTimeout> | undefined;
   private blameTimer: ReturnType<typeof setTimeout> | undefined;
   private testTimer: ReturnType<typeof setTimeout> | undefined;
+  private scriptsTimer: ReturnType<typeof setTimeout> | undefined;
   /** Latest gutter hunks (for Rollback at the caret). */
   hunks: readonly GitHunk[] = [];
   /** Whether blame is shown for this document. */
@@ -172,6 +176,7 @@ export class DocModel {
     this.scheduleDiagnostics(0);
     this.scheduleGitChanges(0);
     this.scheduleTestBlocks(0);
+    this.scheduleScriptMarks(0);
     if (this.blameOn) this.scheduleBlame(0);
   }
 
@@ -188,6 +193,7 @@ export class DocModel {
     clearTimeout(this.gitTimer);
     clearTimeout(this.blameTimer);
     clearTimeout(this.testTimer);
+    clearTimeout(this.scriptsTimer);
   }
 
   /** Runs after all queued work for this document has finished. */
@@ -242,6 +248,7 @@ export class DocModel {
     this.scheduleDiagnostics(FOLD_DEBOUNCE_MS);
     this.scheduleGitChanges(GIT_DEBOUNCE_MS);
     this.scheduleTestBlocks(GIT_DEBOUNCE_MS);
+    this.scheduleScriptMarks(GIT_DEBOUNCE_MS);
     if (this.blameOn) this.scheduleBlame(GIT_DEBOUNCE_MS);
   }
 
@@ -601,6 +608,25 @@ export class DocModel {
           return;
         }
         for (const pane of this.panes) pane.setTestBlocks(result.data.blocks);
+      });
+    }, delay);
+  }
+
+  /**
+   * Asks Rust for the scripts of a package.json in the buffer (gutter run
+   * icons). Only documents called package.json are asked; Rust answers an
+   * empty list for anything else.
+   */
+  scheduleScriptMarks(delay: number): void {
+    if (!/(^|\/)package\.json$/.test(this.path)) return;
+    clearTimeout(this.scriptsTimer);
+    this.scriptsTimer = setTimeout(() => {
+      void this.enqueue(async () => {
+        if (this.panes.size === 0) return;
+        await this.pushAll();
+        const result = await commands.packageScriptMarks(this.docId);
+        if (result.status === "error") return;
+        for (const pane of this.panes) pane.setPackageScripts(result.data);
       });
     }, delay);
   }
