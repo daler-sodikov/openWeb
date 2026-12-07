@@ -48,7 +48,7 @@ import { renderTabBar } from "../tabs/tab-bar";
 import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
-import { chordMatches, formatChord } from "../ui/keys";
+import { chordMatches, focusedViewOwns, formatChord } from "../ui/keys";
 import { ProblemsPanel } from "./problems";
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -325,22 +325,15 @@ export class Workbench implements PaneHost, DocHost {
       "keydown",
       (event) => {
         this.doubleShift.keydown(event.key);
+        if (focusedViewOwns(event, this.mac)) return;
         // Keys typed in the terminal belong to the shell, except the one
         // that hides it.
         const inTerminal = this.terminal.hasFocus();
         // A run's output takes typed keys too, except the run actions.
         const inRun = this.runs.window.hasFocus();
-        // F2 edits a description there, instead of jumping to the next bookmark.
-        const inBookmarks = this.bookmarks.window.hasFocus();
         for (const binding of this.keymap) {
           if (EDITOR_ACTIONS.has(binding.action) || binding.stroke.type !== "chord") continue;
           if (inTerminal && binding.action !== "toggleTerminal") continue;
-          if (
-            inBookmarks &&
-            (binding.action === "nextBookmark" || binding.action === "previousBookmark")
-          ) {
-            continue;
-          }
           if (
             inRun &&
             !RUN_ACTIONS.has(binding.action) &&

@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - The `bookmark_*` session methods are now Tauri commands and `bookmarks-changed-event` is exported to the generated bindings.
 - Tests written, not run by the author: `src/bookmarks/bookmarks-model.test.ts`, `e2e/ui/bookmarks.spec.ts`, the keymap tests in `crates/settings`.
 - Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
+- A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
 
 ### Added (P3R-T06: commit graph in the History window)
 

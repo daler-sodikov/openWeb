@@ -91,6 +91,7 @@ export class BookmarksWindow {
       "bookmarks-list",
     );
     this.list.element.tabIndex = 0;
+    this.list.element.dataset.ownKeys = "F2";
     this.list.element.setAttribute("aria-label", "Bookmarks");
     this.list.element.addEventListener("keydown", (event) => {
       this.onKey(event);
