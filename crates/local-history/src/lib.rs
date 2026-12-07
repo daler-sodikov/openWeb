@@ -544,8 +544,9 @@ impl Store {
 const CLEANUP_EVERY: usize = 200;
 /// Jobs waiting for the worker before callers wait for room.
 const QUEUE: usize = 256;
-/// How long a caller waits for room in a full queue before giving up (loudly).
-const SEND_WAIT: Duration = Duration::from_secs(10);
+/// How long a caller waits for room in a full queue before a warning is logged
+/// (it keeps waiting).
+const STALL_WARNING: Duration = Duration::from_secs(10);
 
 enum Job {
     Snapshot {
@@ -600,12 +601,21 @@ impl Worker {
         &self.store
     }
 
-    /// Queues `job`. A full queue is waited out (backpressure, at most
-    /// [`SEND_WAIT`]) instead of dropping the job; only a stopped worker, or a
-    /// worker that made no room for that long, loses it, and that is an error
-    /// in the log, never silent.
+    /// Queues `job`. A full queue is waited out (backpressure) for as long as
+    /// the worker is alive: a snapshot is never dropped for being slow. Only a
+    /// stopped worker (`shut_down`, or its thread gone) refuses the job, which
+    /// is an error in the log, never silent. A wait longer than
+    /// [`STALL_WARNING`] is logged once, so a stalled worker is visible.
+    ///
+    /// This blocks the calling thread. Every caller in `ferrule-core`
+    /// (`Session` save, reload, rollback, refactoring, hunk rollback) runs
+    /// inside `spawn_blocking`, never on the UI or the async executor; a
+    /// caller on such a thread must go through `spawn_blocking` too. The
+    /// worker takes no document lock, so a caller holding one cannot deadlock
+    /// it.
     fn send(&self, mut job: Job) -> bool {
-        let deadline = std::time::Instant::now() + SEND_WAIT;
+        let started = std::time::Instant::now();
+        let mut warned = false;
         loop {
             {
                 let guard = locked(&self.sender);
@@ -618,11 +628,12 @@ impl Worker {
                     Err(TrySendError::Full(returned)) => job = returned,
                 }
             }
-            if std::time::Instant::now() >= deadline {
-                tracing::error!(
-                    "local history: the queue stayed full for {SEND_WAIT:?}, a snapshot was NOT taken"
+            if !warned && started.elapsed() >= STALL_WARNING {
+                warned = true;
+                tracing::warn!(
+                    "local history: the queue has been full for {STALL_WARNING:?}; \
+                     the worker may be stalled (callers keep waiting, nothing is dropped)"
                 );
-                return false;
             }
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -630,7 +641,7 @@ impl Worker {
 
     /// Queues a snapshot; returns at once unless the queue is full, when it
     /// waits for room (see `send`). `false`: it was not queued (the worker
-    /// has stopped, or made no room for [`SEND_WAIT`]).
+    /// has stopped).
     pub fn snapshot(
         &self,
         path: &str,
