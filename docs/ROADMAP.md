@@ -1277,7 +1277,10 @@ Open, small:
   `core`, P3R-T07). The session methods `local_history_*` are not registered
   as Tauri commands yet and there is no UI; both belong to the UI task. Open:
   a diff between revisions, deleting single revisions, a retention setting
-  UI, macOS/Windows runs.
+  UI, macOS/Windows runs. To look at later (no change now): a snapshot takes
+  about 31 ms on the Windows CI runner (1,600 snapshots in 50 s; file write,
+  flush and rename), which is slow; measure where the time goes before
+  changing the store.
 - npm dependency model: package manager detection, workspaces, per-package
   scripts and dependencies with installed versions, refresh and
   `packages-changed-event` are done (`crates/project`, `core`, P3R-T02).
