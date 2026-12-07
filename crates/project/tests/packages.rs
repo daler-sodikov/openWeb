@@ -21,7 +21,10 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// A scratch copy of the fixture.
+/// A scratch copy of the fixture. The root is the project's own (canonical)
+/// one: `Project::open` canonicalizes, and the changed paths the refresh
+/// tests build from it must start with that root. The temp dir is a symlink
+/// on macOS (`/var` -> `/private/var`), so the raw path would not match.
 fn fixture() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("monorepo");
@@ -29,6 +32,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/monorepo"),
         &root,
     );
+    let root = Project::open(&root).unwrap().root().to_path_buf();
     (dir, root)
 }
 
