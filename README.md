@@ -16,8 +16,9 @@ Rust core with a thin Tauri v2 + TypeScript view layer.
 > (M3a, M3b); an integrated terminal (M4a) and Git basics: status, gutter
 > markers, diff, commit, log, branches and blame (M4b). Verified locally on
 > Linux only; CI on GitHub is not passing on every platform yet. M5a (run
-> configurations and test runner) exists on the unmerged `m5a` branch and is
-> not yet verified in CI. Known gaps include hover links that do not open,
+> configurations and test runner) and M5b (a Node debugger: breakpoints,
+> stepping, call stack, variables, watches, debugging one test) exist on the
+> unmerged `m5a` branch and are not yet verified in CI. Known gaps include hover links that do not open,
 > diagnostics only for open files, and four missed performance budgets. See
 > [docs/ROADMAP.md](docs/ROADMAP.md) for the full list of open items.
 

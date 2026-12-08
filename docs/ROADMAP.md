@@ -951,6 +951,58 @@ slices 8 and 9 only need the fake backend from slice 5.
     recorded (or listed as open, never claimed); `du -sh target` is
     reported.
 
+**M5b close-out (M5b-11, 2026-12-03).** Evidence for each item of "Done when"
+above. "Test" means a test in the repository; whether it passes is Jim's run
+(`cargo test`, Playwright with `FERRULE_E2E_REAL_RUNS=1`), which the author of
+this slice does not run. What the author ran: the `ferrule-perf` build and
+clippy, the release build, and the perf runs below.
+
+| #   | Item              | Evidence (tests by name)                                                                                                                                                                                                                                                                                                                 |
+| --- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Protocol          | `crates/cdp-client`: unit tests on the scripted fake server (`testing` feature), `recorded.rs` (a recorded Node session), `discover_open_socket.rs`, `real_node.rs` `debug_a_two_line_script_on_real_node`.                                                                                                                              |
+| 2   | Breakpoints       | core `integration/debug.rs`: `real_node_a_ts_breakpoint_hits_with_a_condition_and_a_log_point_prints`, `real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads`, `breakpoints_work_without_a_session_and_survive_a_reopen`; `e2e/ui/debug.spec.ts` gutter tests (fake backend).                                              |
+| 3   | Stepping          | `real_node_steps_resumes_pauses_and_stop_kills_the_whole_tree`; `debug.spec.ts` "Shift+F9 debugs…", "Resume ends…", "Stop ends…" (fake) and `real Node: a breakpoint hits, variables show values, Stop leaves no process` (real Node: breakpoint, Step Over, Stop).                                                                      |
+| 4   | Debug window      | `real_node_variables_expand_lazily_and_evaluate_uses_the_chosen_frame`, `frames_have_scopes_and_variables_come_in_pages_of_100`, `evaluate_and_watches_report_errors_as_text`; `debug.spec.ts` Debug tool window tests (fake) and the real-Node spec above (variables read from the real program).                                       |
+| 5   | Tests from gutter | `debug.spec.ts` "debugging a test from the gutter" (fake), `real Vitest: breakpoints in the test and in the code under test hit` (real Vitest, source-mapped stop in `src/math.ts`).                                                                                                                                                     |
+| 6   | Safety, cleanup   | `closing_the_project_ends_a_paused_session_first`, `stop_while_paused_ends_the_session_and_leaves_nothing`, `real_node_close_project_while_paused_leaves_no_process`, `real_node_a_program_that_ends_by_itself_ends_the_session`; the `real Node:` UI tests list processes after Stop, after the program ends and after `close_project`. |
+| 7   | Tests             | The above: client against a fake CDP server, real Node tests (core and `cdp-client`), UI tests with `--fake-debug`, and the real-Node UI spec (`FERRULE_E2E_REAL_RUNS=1`).                                                                                                                                                               |
+
+- **Nothing left running** (listed, not assumed): `ferrule-perf --only debug`
+  on the release app, window closed with a session paused: no `--inspect-brk`
+  process 2 s later in three of three runs (`perf/RESULTS.md`, 2026-12-03).
+  After Stop, after the program ends and after `close_project` the real-Node UI
+  spec lists the processes whose command line mentions the project folder and
+  expects none (to be run by Jim; PowerShell listing on Windows never run).
+  **Not covered by any Playwright test:** closing the window while a session
+  runs (the harness drives the headless server, which has no window); the perf
+  run above is the only check of that path, and it is Linux/X11 only.
+- **Unverified: the line check after Step Over in the real-Node UI spec**
+  (commit `3a13a89`, 2026-12-07). The test
+  `real Node: a breakpoint hits, variables show values, Stop leaves no process`
+  expected `return doubled;` while the line it read kept its indentation, so it
+  could not match; the helper `stoppedOn` now trims. The fix has not been run
+  and is not counted as passing. CI does not run the real-Node UI spec yet;
+  PR #83 adds that.
+- **Idle CPU and memory with a paused session** (measured, `perf/RESULTS.md`,
+  2026-12-03, Xvfb): ~730 MiB and ~26 % with no session, ~710 to 756 MiB and
+  ~25 to 27 % paused. The paused session adds no measurable cost; the budgets
+  (250 MB, 5 %) are **missed, not met**, with or without a session. These
+  numbers are by John, one machine, not yet re-measured by Jim (who replaces
+  them). They count the whole process tree: the Ferrule process, WebKit's
+  processes, the language server and, when paused, the Node debuggee.
+- **CI on macOS and Windows: open.** No run of the M5b code exists on either
+  platform; nothing is claimed. Open there: the Windows path-case rules of
+  `file://` URLs against real Node (M5b-4), the process listing in the
+  real-Node spec on Windows, and the macOS debug keys.
+- `du -sh target` after the release build: 20 GB (18 GB before it).
+
+**Open item (found in M5b-11): idle CPU and memory grew since M2b.** The same
+tool measured 308 MiB and 21.3 % on 2026-11-04 and ~730 MiB and ~26 % on
+2026-12-03 with no debug session. The likeliest cause is the language server
+now running on the 1000-file project; not measured (no run without the server,
+no per-process breakdown). Needs `ferrule-perf` runs with the server off and a
+per-process PSS list before anything is optimized.
+
 ## M6: UI design (Part 1 in progress; Part 2 not approved)
 
 Spec: [M6-DESIGN.md](M6-DESIGN.md). The maintainer said M6 may start in

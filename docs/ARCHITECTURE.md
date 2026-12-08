@@ -1316,6 +1316,45 @@ No debugger logic in TypeScript: the view sends commands and draws events.
    warnings; the macOS and Windows CI results are recorded in the roadmap
    like M5a's (never claimed before they have run).
 
+**What M5b verified, and decisions to review (close-out, M5b-11).** The
+evidence per item of the plan is in `docs/ROADMAP.md` (M5b close-out). This
+list says what the tests and measurements show, what they do not, and what
+the maintainer should decide.
+
+- **Verified by the repository's tests (results are Jim's runs, not the
+  author's):** the CDP client against a fake server, a recorded Node session
+  and real Node; breakpoints (JS by URL, TS through a source map, conditions,
+  log points, edits shifting them, persistence) against real Node; stepping,
+  variables in pages of 100, evaluate and watches; `close_project`, Stop and a
+  program that ends by itself leave no process; the UI against the scripted
+  debugger and, with `FERRULE_E2E_REAL_RUNS=1`, against real Node and
+  Vitest.
+- **Verified by measurement (author, 2026-12-03, Linux/Xvfb, release build,
+  `perf/RESULTS.md`):** closing the window with a session paused leaves no
+  debuggee (three of three runs); a paused session adds no measurable CPU or
+  memory (inside the spread between runs of the same state).
+- **Not verified:** that `Debugger.setBlackboxPatterns` for `^node:` keeps
+  stepping out of Node's modules (no test asserts it; the call stack dims
+  library frames, which is a different thing); the pick-then-release port
+  race (never seen in the tests, never provoked); anything on macOS or
+  Windows (no CI run of the M5b code; the Windows `file://` path-case rules
+  and the PowerShell process listing in the real-Node spec have never run);
+  closing the window with a session running in Playwright (the headless
+  backend has no window).
+- **Decisions to review:**
+  1. The idle CPU and memory budgets are missed by a wide margin without any
+     debug session (~730 MiB, ~26 % on Xvfb; 308 MiB, 21.3 % on 2026-11-04).
+     Not a debugger cost, not yet explained (likeliest: the language server on
+     the 1000-file project). Decide whether to investigate before M6 part 2.
+  2. Playwright tests cannot be debugged (the worker inherits `--inspect-brk`,
+     4.10.7) and the icon says so; supporting it needs auto-attach to child
+     processes. Decide whether it belongs to M5 or to a later milestone.
+  3. The recovery-file and stored-breakpoints question (ROADMAP, found in
+     B-T17) still has no test and no decision on which text the stored lines
+     belong to.
+  4. `perf/` has a debug measurement now, but only for Linux/X11; macOS and
+     Windows measurements stay in the backlog.
+
 ## 5. Editor view layer: CodeMirror 6 as a view only
 
 **Decision: CodeMirror 6 (MIT) is the input and rendering engine. Rust is
