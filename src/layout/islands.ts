@@ -241,25 +241,38 @@ export class IslandsLayout {
     };
   }
 
+  /**
+   * Content size of the middle area. The ResizeObserver reports it, but its
+   * first report only comes with the first frame. A resize before that must not
+   * see an empty window (it would save the minimum as the user's size), so
+   * until then the area is measured here.
+   */
+  private area(): { width: number; height: number } {
+    if (this.dims.width > 0) return this.dims;
+    const style = getComputedStyle(this.middle);
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    return {
+      width: this.middle.clientWidth - px(style.paddingLeft) - px(style.paddingRight),
+      height: this.middle.clientHeight - px(style.paddingTop) - px(style.paddingBottom),
+    };
+  }
+
   private metrics(): Record<Side, Slot> {
+    const area = this.area();
     const entries = {
       left: this.activeEntry("left"),
       right: this.activeEntry("right"),
       bottom: this.activeEntry("bottom"),
     };
     const gap = (entry: Entry | null) => (entry ? this.handle : 0);
-    const width = this.dims.width - this.stripeWidth - gap(entries.left) - gap(entries.right);
+    const width = area.width - this.stripeWidth - gap(entries.left) - gap(entries.right);
     const left = this.slot(
       entries.left,
       width,
       EDITOR_MIN.width + (entries.right?.limits.min ?? 0),
     );
     const right = this.slot(entries.right, width, EDITOR_MIN.width + left.size);
-    const bottom = this.slot(
-      entries.bottom,
-      this.dims.height - gap(entries.bottom),
-      EDITOR_MIN.height,
-    );
+    const bottom = this.slot(entries.bottom, area.height - gap(entries.bottom), EDITOR_MIN.height);
     return { left, right, bottom };
   }
 
