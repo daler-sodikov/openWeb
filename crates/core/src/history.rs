@@ -80,7 +80,7 @@ impl LocalHistory {
     }
 
     /// Queues a snapshot of `bytes` (a file's content as it is or was on
-    /// disk); returns at once.
+    /// disk); returns at once unless the queue is full, then it waits for room.
     pub fn record(&self, rel_path: &str, bytes: Vec<u8>, trigger: Trigger) {
         if let Some(worker) = &self.worker
             && Self::tracked(rel_path)
