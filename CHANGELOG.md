@@ -16,6 +16,24 @@ All notable changes to this project are documented here. The format follows
 - Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
 - A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
 
+### Added (B-T13: M5b close-out)
+
+- `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
+  `FERRULE_E2E_REAL_RUNS=1`): a breakpoint on a real script is verified and hit,
+  the variables show the program's values, Step Over moves to the next line and
+  Stop ends the session; Resume runs the program to its end; `close_project`
+  ends a paused session. Each lists the processes whose command line mentions
+  the project folder afterwards and expects none. (Not run by the author; Jim
+  runs Playwright.)
+- `ferrule-perf --only debug`: idle CPU and memory without a session and with
+  a paused one (Shift+F9, trust answered by key), the window closed with the
+  session paused, and a check that no debuggee is left. Recorded runs in
+  `perf/RESULTS.md`: a paused session adds no measurable CPU or memory; the
+  budgets are missed with or without it (~730 MiB, ~26 %), more than on
+  2026-11-04; the cause is not measured and is an open item.
+- Docs: M5b evidence per item, what M5b verified and the decisions to review
+  (`docs/ARCHITECTURE.md`), macOS and Windows CI listed as open.
+
 ### Fixed (B-T44: resizing before the first measurement)
 
 - A resize of a tool window right after the start, before the layout's first
