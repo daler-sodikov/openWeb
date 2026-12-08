@@ -19,6 +19,7 @@ import {
   type GitBlameLine,
   type GitHunk,
   type HoverResult,
+  type BookmarkInfo,
   type LineSeparator,
   type NavKind,
   type NavTarget,
@@ -57,6 +58,8 @@ export interface DocPane {
   setTestBlocks(blocks: readonly TestBlock[]): void;
   /** TODO-like markers in comments, drawn as highlights. */
   setTodoMarks(items: readonly TodoItem[]): void;
+  /** The bookmarks of this file, as Rust listed them. */
+  setBookmarks(bookmarks: readonly BookmarkInfo[]): void;
   /** The line a paused program is on (zero-based), or null. */
   setExecutionLine(line: number | null): void;
   /** The breakpoints of this file, as Rust sent them. */
@@ -114,6 +117,7 @@ export class DocModel {
   private testTimer: ReturnType<typeof setTimeout> | undefined;
   private todoTimer: ReturnType<typeof setTimeout> | undefined;
   private todoItems: readonly TodoItem[] = [];
+  private bookmarksValue: readonly BookmarkInfo[] = [];
   /** Latest gutter hunks (for Rollback at the caret). */
   hunks: readonly GitHunk[] = [];
   /** Whether blame is shown for this document. */
@@ -173,6 +177,7 @@ export class DocModel {
     if (this.executionLineValue !== null) pane.setExecutionLine(this.executionLineValue);
     if (this.todoItems.length > 0) pane.setTodoMarks(this.todoItems);
     if (this.breakpointsValue.length > 0) pane.setBreakpoints(this.breakpointsValue);
+    if (this.bookmarksValue.length > 0) pane.setBookmarks(this.bookmarksValue);
     this.scheduleHighlights();
     this.scheduleFolds(0);
     this.scheduleDiagnostics(0);
@@ -637,6 +642,12 @@ export class DocModel {
         for (const pane of this.panes) pane.setTodoMarks(this.todoItems);
       });
     }, delay);
+  }
+
+  /** The bookmarks of this file (Rust's list, also after every edit it followed). */
+  setBookmarks(bookmarks: readonly BookmarkInfo[]): void {
+    this.bookmarksValue = bookmarks;
+    for (const pane of this.panes) pane.setBookmarks(bookmarks);
   }
 
   toggleBlame(): void {

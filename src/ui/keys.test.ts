@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chordMatches, formatChord } from "./keys";
+import { chordMatches, focusedViewOwns, formatChord } from "./keys";
 
 const ev = (
   code: string,
@@ -39,5 +39,40 @@ describe("chordMatches", () => {
     expect(formatChord("Mod-Shift-n", false)).toBe("Ctrl+Shift+N");
     expect(formatChord("Mod-Shift-o", true)).toBe("⇧⌘O");
     expect(formatChord("Ctrl-F4", false)).toBe("Ctrl+F4");
+  });
+});
+
+describe("focusedViewOwns", () => {
+  /** A key as the window's capture listener sees it: typed inside `host`. */
+  function typed(host: HTMLElement, code: string, key: string, altKey = false): boolean {
+    const target = document.createElement("textarea");
+    host.append(target);
+    document.body.append(host);
+    let owned = false;
+    const listen = (event: KeyboardEvent) => {
+      owned = focusedViewOwns(event, false);
+    };
+    window.addEventListener("keydown", listen, true);
+    target.dispatchEvent(new KeyboardEvent("keydown", { code, key, altKey, bubbles: true }));
+    window.removeEventListener("keydown", listen, true);
+    host.remove();
+    return owned;
+  }
+
+  const view = (ownKeys?: string) => {
+    const element = document.createElement("div");
+    if (ownKeys !== undefined) element.dataset.ownKeys = ownKeys;
+    return element;
+  };
+
+  it("gives the focused view the keys it lists", () => {
+    expect(typed(view("Alt-1 Alt-2"), "Digit2", "2", true)).toBe(true);
+    expect(typed(view("F2"), "F2", "F2")).toBe(true);
+  });
+
+  it("leaves every other key to the global bindings", () => {
+    expect(typed(view("F2"), "F3", "F3")).toBe(false);
+    expect(typed(view("Alt-2"), "Digit2", "2")).toBe(false);
+    expect(typed(view(), "F2", "F2")).toBe(false);
   });
 });

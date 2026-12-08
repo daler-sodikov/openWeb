@@ -3,7 +3,7 @@
 // drag handles between the panels. Tool windows register themselves
 // (generic registry: the Debug window plugs in the same way); the layout
 // only decides sizes and visibility of the regions, never what is inside.
-import { chordMatches } from "../ui/keys";
+import { chordMatches, focusedViewOwns } from "../ui/keys";
 import {
   DEFAULT_LIMITS,
   EDITOR_MIN,
@@ -412,6 +412,7 @@ export class IslandsLayout {
     const active = document.activeElement;
     if (active?.closest(".terminal")) return;
     if (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) return;
+    if (focusedViewOwns(event, this.mac)) return;
     for (const { spec } of this.entries) {
       if (spec.chord && chordMatches(event, spec.chord, this.mac)) {
         event.preventDefault();

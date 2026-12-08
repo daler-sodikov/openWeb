@@ -41,6 +41,16 @@ All notable changes to this project are documented here. The format follows
 - `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
 - Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
 
+### Added (P3R-T19: bookmarks UI)
+
+- A bookmark column in the editor gutter: a flag, or the mnemonic digit; a click toggles. Rust moves the markers when lines are inserted or removed above them and stores them with the project.
+- Key actions, IntelliJ-style defaults: toggle F11 (F3 on macOS), toggle with mnemonic Ctrl+F11 (Alt+F3) then press 0 to 9, jump with Ctrl+0 to Ctrl+9, next F2, previous Shift+F2, Bookmarks window Alt+2 (Cmd+2). All are in Find Action / Search Everywhere. A test checks that no two actions share a key.
+- A Bookmarks tool window: every bookmark of the project (virtualized), Enter or click to jump, F2 to edit the description, Delete to remove, all by keyboard.
+- The `bookmark_*` session methods are now Tauri commands and `bookmarks-changed-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/bookmarks/bookmarks-model.test.ts`, `e2e/ui/bookmarks.spec.ts`, the keymap tests in `crates/settings`.
+- Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
+- A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.

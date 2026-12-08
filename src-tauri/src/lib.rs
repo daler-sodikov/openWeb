@@ -13,27 +13,28 @@ use std::time::Duration;
 mod events;
 
 pub use events::{
-    DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
-    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent, encode as encode_event,
+    BookmarksChangedEvent, DebugEventMessage, FsChanged, GitRemoteFinishedEvent,
+    GitRemoteProgressEvent, GitStatusEvent, IndexStatus, ProblemsChanged, RunFinishedEvent,
+    ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent,
+    encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
 use ferrule_ipc::{
-    AppInfo, BreakpointInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView,
-    CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
-    DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
-    EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
-    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
-    GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
-    GitStash, GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst,
-    HistoryRevision, HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
-    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
-    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
-    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TodoPage, TodoQuery, TraceSample, UsageResults, WorkspaceEditResult,
+    AppInfo, BookmarkInfo, BookmarkToggled, BreakpointInfo, CaretDirection, CaretInfo,
+    ChangeTransaction, CodeActionView, CompletionDetails, CompletionList, DebugEvaluation,
+    DebugScope, DebugVariablesPage, DebugWatch, DirEntry, DocDiagnostics, DocId, DocStatus,
+    DocumentEdit, DocumentReload, DocumentReplace, EditorSelection, FileProblems, FindResults,
+    FoldRanges, FrontendReadyReport, GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff,
+    GitDiffMode, GitFetchRequest, GitGraphPage, GitGraphRequest, GitLineChanges, GitOutgoing,
+    GitPullRequest, GitPushRequest, GitRemoteStarted, GitStash, GitStashFile, GitStatus,
+    Highlights, HistoryContent, HistoryDiffAgainst, HistoryRevision, HistorySnapshot, HoverResult,
+    IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport,
+    ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult,
+    RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus,
+    SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo,
+    TerminalKey, TerminalLink, TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks,
+    TestTarget, TextSearch, TodoPage, TodoQuery, TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -966,6 +967,85 @@ async fn git_remote_cancel(session: SessionState<'_>, id: u32) -> Result<(), Ipc
     session.git_remote_cancel(id).await
 }
 
+/// The project's bookmarks.
+#[tauri::command]
+#[specta::specta]
+async fn bookmarks(session: SessionState<'_>) -> Result<Vec<BookmarkInfo>, IpcError> {
+    session.bookmarks().await
+}
+
+/// Adds a bookmark at a line, or removes the one there.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_toggle(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<BookmarkToggled, IpcError> {
+    session.bookmark_toggle(path, line).await
+}
+
+/// Gives a bookmark a mnemonic (0 to 9) or none.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_set_mnemonic(
+    session: SessionState<'_>,
+    id: u32,
+    mnemonic: Option<u32>,
+) -> Result<BookmarkInfo, IpcError> {
+    session.bookmark_set_mnemonic(id, mnemonic).await
+}
+
+/// Sets a bookmark's description.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_set_description(
+    session: SessionState<'_>,
+    id: u32,
+    description: String,
+) -> Result<BookmarkInfo, IpcError> {
+    session.bookmark_set_description(id, description).await
+}
+
+/// Deletes a bookmark.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_remove(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.bookmark_remove(id).await
+}
+
+/// The bookmark after a position, wrapping around.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_next(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_next(path, line).await
+}
+
+/// The bookmark before a position, wrapping around.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_previous(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_previous(path, line).await
+}
+
+/// The bookmark with mnemonic `n`.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_by_mnemonic(
+    session: SessionState<'_>,
+    n: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_by_mnemonic(n).await
+}
+
 /// The commits a push would send, from local data.
 #[tauri::command]
 #[specta::specta]
@@ -1473,6 +1553,14 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_push,
             git_remote_cancel,
             git_outgoing,
+            bookmarks,
+            bookmark_toggle,
+            bookmark_set_mnemonic,
+            bookmark_set_description,
+            bookmark_remove,
+            bookmark_next,
+            bookmark_previous,
+            bookmark_by_mnemonic,
             git_stash_push,
             git_stash_list,
             git_stash_files,
@@ -1532,7 +1620,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitRemoteFinishedEvent,
             RunFinishedEvent,
             DebugEventMessage,
-            TodoChangedEvent
+            TodoChangedEvent,
+            BookmarksChangedEvent,
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)

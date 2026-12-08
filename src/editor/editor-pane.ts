@@ -53,6 +53,7 @@ import {
   type FoldSpan,
   type GitBlameLine,
   type GitHunk,
+  type BookmarkInfo,
   type KeyAction,
   type KeyBinding,
   type NavKind,
@@ -61,6 +62,7 @@ import {
   type TodoItem,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
+import { bookmarkGutter, setBookmarkMarks } from "../bookmarks/bookmark-gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
 import { setTestBlocks, testGutter } from "../run/gutter";
@@ -139,6 +141,8 @@ export interface PaneHost {
   runTest(pane: EditorPane, line: number): void;
   /** Debugs the test block at a zero-based line (the gutter's debug icon). */
   debugTest(pane: EditorPane, line: number): void;
+  /** The bookmark column was clicked: toggle the bookmark of zero-based `line`. */
+  toggleBookmark(pane: EditorPane, line: number): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -277,6 +281,10 @@ export class EditorPane implements DocPane {
 
   setTodoMarks(items: readonly TodoItem[]): void {
     this.view.dispatch({ effects: setTodoMarks.of(items) });
+  }
+
+  setBookmarks(bookmarks: readonly BookmarkInfo[]): void {
+    this.view.dispatch({ effects: setBookmarkMarks.of(bookmarks) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -600,6 +608,11 @@ export class EditorPane implements DocPane {
           },
           edit: (line, event) => {
             this.host.editBreakpoint(this, line, event);
+          },
+        }),
+        bookmarkGutter({
+          toggle: (line) => {
+            this.host.toggleBookmark(this, line);
           },
         }),
         lineNumbers(),

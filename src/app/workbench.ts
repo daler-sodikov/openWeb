@@ -38,6 +38,8 @@ import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
 import { IslandsLayout } from "../layout";
 import type { MenuState } from "../menu/model";
 import { overlayOpen } from "../menu/overlays";
+import "../styles/bookmarks.css";
+import { BOOKMARK_ACTIONS, BookmarksUi } from "../bookmarks/bookmarks-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
@@ -46,7 +48,7 @@ import { renderTabBar } from "../tabs/tab-bar";
 import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
-import { chordMatches, formatChord } from "../ui/keys";
+import { chordMatches, focusedViewOwns, formatChord } from "../ui/keys";
 import { TodoWindow } from "../todo/todo-window";
 import { ProblemsPanel } from "./problems";
 
@@ -101,6 +103,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly terminal: TerminalWindow;
   private readonly git: GitUi;
   private readonly runs: RunUi;
+  private readonly bookmarks: BookmarksUi;
   private readonly debug: DebugUi;
   private readonly layout: IslandsLayout;
   private readonly topBar: TopBar;
@@ -218,6 +221,20 @@ export class Workbench implements PaneHost, DocHost {
         this.debug.started(session);
       },
     });
+    this.bookmarks = new BookmarksUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      activePane: () => this.active,
+      docs: () => this.docs.values(),
+      showLocation: (path, line, column) => this.showLocation(path, line, column),
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+    });
     this.debug = new DebugUi({
       notify: (message) => {
         this.notify(message);
@@ -316,6 +333,7 @@ export class Workbench implements PaneHost, DocHost {
       "keydown",
       (event) => {
         this.doubleShift.keydown(event.key);
+        if (focusedViewOwns(event, this.mac)) return;
         // Keys typed in the terminal belong to the shell, except the one
         // that hides it.
         const inTerminal = this.terminal.hasFocus();
@@ -376,6 +394,9 @@ export class Workbench implements PaneHost, DocHost {
       await events.runFinishedEvent.listen((event) => {
         this.runs.onFinished(event.payload);
       });
+      await events.bookmarksChangedEvent.listen((event) => {
+        this.bookmarks.onChanged(event.payload);
+      });
       await events.debugEvent.listen((event) => {
         this.debug.onEvent(event.payload);
       });
@@ -406,6 +427,10 @@ export class Workbench implements PaneHost, DocHost {
       // Stop ends a live debug session first (its process may be gone already).
       if (action === "stopRun" && this.debug.stop()) return;
       if (this.requireProject()) this.runs.run(action);
+      return;
+    }
+    if (BOOKMARK_ACTIONS.has(action)) {
+      if (this.requireProject()) this.bookmarks.run(action);
       return;
     }
     if (DEBUG_ACTIONS.has(action)) {
@@ -664,6 +689,7 @@ export class Workbench implements PaneHost, DocHost {
       this.hasProject = true;
       void this.git.load();
       void this.debug.loadBreakpoints();
+      void this.bookmarks.load();
       this.tree.setRoot(unwrap(await commands.listDir("")), {
         name: project.name,
         path: project.root,
@@ -712,6 +738,7 @@ export class Workbench implements PaneHost, DocHost {
         const doc = new DocModel(opened, this);
         this.docs.set(path, doc);
         this.debug.docOpened(doc);
+        doc.setBookmarks(this.bookmarks.marksFor(path));
         this.notify(opened.restored ? `Restored unsaved changes in ${doc.name}` : "");
         return doc;
       } catch (error: unknown) {
@@ -1161,6 +1188,22 @@ export class Workbench implements PaneHost, DocHost {
       },
     });
     bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
+    this.layout.register({
+      id: "bookmarks",
+      title: "Bookmarks",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.bookmarks.window.element,
+      glyph: "⚑",
+      shortcut: this.shortcutFor("toggleBookmarksWindow"),
+      open: () => {
+        this.runAction("toggleBookmarksWindow");
+      },
+      close: () => {
+        this.bookmarks.window.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
@@ -1179,6 +1222,7 @@ export class Workbench implements PaneHost, DocHost {
       this.todo.element,
       this.terminal.element,
       this.runs.window.element,
+      this.bookmarks.window.element,
       this.debug.window.element,
       this.git.commit.element,
       this.git.log.element,
@@ -1197,6 +1241,10 @@ export class Workbench implements PaneHost, DocHost {
 
   runTest(pane: EditorPane, line: number): void {
     this.runs.runAt(pane, line);
+  }
+
+  toggleBookmark(pane: EditorPane, line: number): void {
+    this.bookmarks.toggleAt(pane, line);
   }
 
   debugTest(pane: EditorPane, line: number): void {

@@ -1244,9 +1244,13 @@ Open, small:
   runs, conflicts shown inline after a pop (the Commit window lists them).
 - Bookmarks: model, storage, following every edit path, re-anchoring after
   external changes, mnemonics and next/previous are done (`crates/project`,
-  `core`, P3R-T09). The session methods `bookmark_*` are not registered as Tauri
-  commands yet and there is no UI (gutter, shortcuts, tool window); both belong
-  to BM-2 (P3R-T19). Known gaps: re-anchoring needs the line's text to be
+  `core`, P3R-T09). The UI is done (P3R-T19): gutter column, F11 (F3 on Mac),
+  Ctrl+F11 with a digit, Ctrl+digit to jump, F2 / Shift+F2 for next and
+  previous, the Bookmarks window (Alt+2, Cmd+2 on Mac) with description editing
+  and delete, and Find Action entries. Open from T19: the tests are written, not
+  run; a bookmark list popup (Shift+F11 in IntelliJ) is not done; the window has
+  no stripe icon (none of the allowed icons fits); `F2` and `Shift+F2` are taken
+  for next/previous bookmark, so nothing else can use them. Known gaps: re-anchoring needs the line's text to be
   distinctive (a blank line, or text repeated nearby, can be matched to the
   wrong line, and a blank line is never marked stale); a closed file rewritten by
   Replace in Files keeps the old remembered text until it is opened; two Ferrule
