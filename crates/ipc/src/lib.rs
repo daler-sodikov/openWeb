@@ -2465,6 +2465,19 @@ pub struct PackageScript {
     pub command: String,
 }
 
+/// A script of an open `package.json` and the line it is on
+/// (`package_script_marks`), for the run icons in the gutter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageScriptMark {
+    /// Zero-based line of the script's name in the open buffer.
+    pub line: u32,
+    /// The script name, with JSON escapes resolved.
+    pub name: String,
+    /// The package's folder relative to the project (empty for the root).
+    pub dir: String,
+}
+
 /// One `package.json` of the project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

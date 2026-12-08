@@ -59,6 +59,7 @@ import {
   type KeyBinding,
   type NavKind,
   type SignatureView_Serialize as SignatureView,
+  type PackageScriptMark,
   type TestBlock,
   type TodoItem,
 } from "../ipc/bindings";
@@ -67,6 +68,7 @@ import { bookmarkGutter, setBookmarkMarks } from "../bookmarks/bookmark-gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
 import { httpGutter, setHttpRequests } from "../http/http-gutter";
+import { packageScriptGutter, setPackageScripts } from "../npm/script-gutter";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
@@ -147,6 +149,8 @@ export interface PaneHost {
   toggleBookmark(pane: EditorPane, line: number): void;
   /** A request's run icon (or Ctrl+Enter) was used: send the request at one-based `line`. */
   runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void;
+  /** A run icon of a package.json script was clicked. */
+  runPackageScript(pane: EditorPane, mark: PackageScriptMark): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -293,6 +297,10 @@ export class EditorPane implements DocPane {
 
   setHttpRequests(requests: readonly HttpRequestMark[]): void {
     this.view.dispatch({ effects: setHttpRequests.of(requests) });
+  }
+
+  setPackageScripts(scripts: readonly PackageScriptMark[]): void {
+    this.view.dispatch({ effects: setPackageScripts.of(scripts) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -639,6 +647,9 @@ export class EditorPane implements DocPane {
             this.host.debugTest(this, block.line);
           },
         ),
+        packageScriptGutter((mark) => {
+          this.host.runPackageScript(this, mark);
+        }),
         gitGutter((hunk, event) => {
           this.host.showHunk(this, hunk, event);
         }),

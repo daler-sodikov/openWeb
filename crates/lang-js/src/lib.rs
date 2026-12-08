@@ -6,9 +6,11 @@
 //! arrive with M3b (`docs/ROADMAP.md`).
 
 mod imports;
+mod package_scripts;
 mod test_blocks;
 
 pub use imports::{ImportEdit, UnusedImport, sort_imports, unused_imports};
+pub use package_scripts::{ScriptMark, package_script_marks};
 pub use test_blocks::{TestBlock, TestBlockKind, test_blocks};
 
 use ferrule_syntax::{LanguageDef, Precedence};

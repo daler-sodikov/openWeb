@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use ferrule_ipc::{self as ipc, IpcError};
+use ferrule_ipc::{self as ipc, DocId, IpcError};
 use ferrule_project::{
     Dependency, DependencyKind, Detection, PackageInfo, PackageManager, PackageModel, Project,
     Refresh, WorkspaceKind,
@@ -95,7 +95,33 @@ pub(crate) fn model_to_ipc(model: &PackageModel) -> ipc::PackageModel {
     }
 }
 
+/// A `package.json` bigger than this gets no run icons (parsing it on every
+/// edit would cost more than the icons are worth).
+const MARKS_TEXT_LIMIT: usize = 1024 * 1024;
+
 impl Session {
+    /// The scripts of an open `package.json`, read from the buffer (unsaved
+    /// edits included), with the package's folder: where the editor draws
+    /// run icons. Empty for any other document.
+    pub fn package_script_marks(
+        &self,
+        doc_id: DocId,
+    ) -> Result<Vec<ipc::PackageScriptMark>, IpcError> {
+        let (text, _version, rel) = self.doc_text(doc_id)?;
+        let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel.as_str()));
+        if file != "package.json" || text.len() > MARKS_TEXT_LIMIT {
+            return Ok(Vec::new());
+        }
+        Ok(ferrule_lang_js::package_script_marks(&text)
+            .into_iter()
+            .map(|mark| ipc::PackageScriptMark {
+                line: mark.line,
+                name: mark.name,
+                dir: dir.to_owned(),
+            })
+            .collect())
+    }
+
     /// The package model of the open project: package manager, workspace
     /// packages, scripts and dependencies with declared and installed
     /// versions. Read from files on the first call, then kept current; a

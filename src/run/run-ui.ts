@@ -310,7 +310,7 @@ export class RunUi {
    * Starts a run: asks Rust, shows the trust question if the project is
    * not trusted yet (then asks again), and gives the run a tab.
    */
-  private async launch(
+  async launch(
     call: Launch,
     { select = false, tests = false }: { select?: boolean; tests?: boolean } = {},
   ): Promise<void> {
