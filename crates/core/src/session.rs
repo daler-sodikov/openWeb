@@ -1241,7 +1241,8 @@ impl Session {
     }
 
     /// Saves a document atomically with its original line endings and BOM,
-    /// and deletes its recovery file.
+    /// and deletes its recovery file. If saving fails, the autosave of the
+    /// recovery file is scheduled again.
     pub async fn save_document(&self, doc_id: DocId) -> Result<ipc::SaveResult, IpcError> {
         let handle = self.doc(doc_id)?;
         refuse_read_only(&handle)?;
@@ -1266,6 +1267,7 @@ impl Session {
         let moved_in = moved.clone();
 
         let history = self.runtime().ok().map(|r| r.history.clone());
+        let unsaved = handle.clone();
         let result = blocking(move || {
             let mut guard = handle.lock()?;
             let state = &mut *guard;
@@ -1331,6 +1333,14 @@ impl Session {
             })
         })
         .await;
+        // The autosave was cancelled above and the text may not be on disk
+        // (the EditorConfig edits included): keep it in the recovery file.
+        if result.is_err() {
+            match self.self_arc() {
+                Ok(session) => session.schedule_autosave(unsaved),
+                Err(err) => tracing::warn!(?err, "no autosave after the failed save"),
+            }
+        }
         // On every path, a failed save included.
         if moved.load(Ordering::Acquire) {
             self.push_breakpoints(&moved_file).await;

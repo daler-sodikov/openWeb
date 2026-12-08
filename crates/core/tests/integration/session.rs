@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferrule_core::{NoEvents, Session};
 use ferrule_ipc::{
@@ -229,6 +229,85 @@ async fn unsaved_text_survives_a_crash() {
     let again = session.open_document("src/app.ts".into()).await.unwrap();
     assert!(!again.restored, "saving removed the recovery file");
     assert_eq!(again.text, "const a = 1;\n");
+}
+
+/// A session whose autosave cannot fire between an edit and the save that
+/// follows it, so only what the save leaves behind is observed.
+async fn slow_autosave_session(dir: &Path) -> Arc<Session> {
+    let delay = Duration::from_secs(1);
+    let session =
+        Session::with_autosave_delay(dir.join("data"), Arc::new(NoEvents), delay).unwrap();
+    session
+        .open_project(dir.join("demo").to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    session
+}
+
+/// Makes saving anything in `src` fail on every platform by removing the
+/// folder. Retried: Windows may hold a file in it for a moment.
+async fn remove_src(dir: &Path) {
+    let src = dir.join("demo/src");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while let Err(err) = fs::remove_dir_all(&src) {
+        assert!(Instant::now() < deadline, "cannot remove src: {err}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The text in the only recovery file, once it is written.
+async fn recovered_text(dir: &Path) -> String {
+    let recovery = dir.join("data/recovery");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let entry = fs::read_dir(&recovery).ok().and_then(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|x| x == "json"))
+        });
+        if let Some(path) = entry {
+            let json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            return json["text"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "no recovery file was written");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_failed_save_keeps_the_typed_text_for_recovery() {
+    let dir = project_dir();
+    let session = slow_autosave_session(dir.path()).await;
+    let doc = session.open_document("src/app.ts".into()).await.unwrap();
+    session
+        .apply_changes(doc.doc_id, 0, vec![typing(0, "// draft\n")])
+        .await
+        .unwrap();
+    remove_src(dir.path()).await;
+
+    session.save_document(doc.doc_id).await.unwrap_err();
+
+    assert_eq!(recovered_text(dir.path()).await, "// draft\nconst a = 1;\n");
+}
+
+#[tokio::test]
+async fn a_failed_save_keeps_its_editorconfig_edits_for_recovery() {
+    let dir = project_dir();
+    fs::write(
+        dir.path().join("demo/.editorconfig"),
+        "root = true\n[*]\ntrim_trailing_whitespace = true\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("demo/src/app.ts"), "const a = 1;   \n").unwrap();
+    let session = slow_autosave_session(dir.path()).await;
+    // Nothing is typed, so no autosave is pending when the save starts.
+    let doc = session.open_document("src/app.ts".into()).await.unwrap();
+    remove_src(dir.path()).await;
+
+    session.save_document(doc.doc_id).await.unwrap_err();
+
+    assert_eq!(recovered_text(dir.path()).await, "const a = 1;\n");
 }
 
 #[tokio::test]

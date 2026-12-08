@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed (B-T46: a failed save must not lose text)
 
 - Saving could fail with "Access is denied. (os error 5)" on Windows when something had the file open for a moment (a virus scanner, or the project indexer reading it). The atomic write now retries the rename for up to one second, then reports the error as before. Tests written, not run by the author: two Windows-only tests in `crates/vfs/src/text_file.rs`.
+- A failed save could leave the latest text out of the recovery file: saving cancelled the pending autosave and nothing scheduled it again. A failed save now schedules it, so a crash afterwards loses neither the typed text nor the EditorConfig edits the save had made. Tests written, not run by the author: two in `crates/core/tests/integration/session.rs`.
 
 ### Fixed (B-T44: resizing before the first measurement)
 
