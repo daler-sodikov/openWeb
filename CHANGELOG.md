@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (B-T46: a failed save must not lose text)
+
+- Saving could fail with "Access is denied. (os error 5)" on Windows when something had the file open for a moment (a virus scanner, or the project indexer reading it). The atomic write now retries the rename for up to one second, then reports the error as before. Tests written, not run by the author: two Windows-only tests in `crates/vfs/src/text_file.rs`.
+
 ### Fixed (B-T44: resizing before the first measurement)
 
 - A resize of a tool window right after the start, before the layout's first
