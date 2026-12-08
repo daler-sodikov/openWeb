@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
 - Tests written, not run by the author: `src/http/http-model.test.ts`, `crates/core/tests/integration/http.rs` (three new tests), `e2e/ui/http-client.spec.ts` (local server started by the test).
 - Demo: open `fixtures/http/ui.http` in a project that has an `http-client.env.json` with a `host` and a `name`, click the green triangle next to a request, pick an environment in the Response window, and send again: you should see the status, time, size and the pretty JSON body.
 - The chosen environment is forgotten when a project is opened or closed (in Rust and in the picker), so it cannot carry into the next project. Tests in `crates/core/tests/integration/http.rs`, written, not run by the author.
+- Opening the Response window from the bottom bar now loads the environment list and the active file's last response (the view compared the language with `http`; Rust reports `HTTP`). Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
 
 ### Fixed (B-T44: resizing before the first measurement)
 

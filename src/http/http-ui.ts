@@ -67,7 +67,7 @@ export class HttpUi {
     this.host.showBottom(this.window.element);
     this.window.show();
     const doc = this.host.activePane()?.doc;
-    if (doc?.language === "http") {
+    if (doc?.language === "HTTP") {
       void this.refreshEnvironments(doc);
       const latest = this.history.of(doc.path)[0];
       if (latest && this.shown?.path !== doc.path) this.show(latest);

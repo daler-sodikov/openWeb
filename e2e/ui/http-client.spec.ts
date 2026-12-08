@@ -127,6 +127,47 @@ test("run a request from the gutter, read the JSON, cancel a slow one and switch
   }
 });
 
+test("opening the window from the bottom bar loads the environments and the file's last response", async ({
+  page,
+  project,
+}) => {
+  const server = await startServer();
+  try {
+    writeEnvironments(project, server.port);
+    fs.writeFileSync(path.join(project, "other.http"), "GET {{host}}/whoami\nX-Env: {{name}}\n");
+    await openApp(page, project);
+    await openFile(page, "ui.http");
+    const stripe = page.getByTestId("stripe-http");
+    const environment = page.getByTestId("http-env");
+    const body = page.getByTestId("http-body");
+    const markers = page.locator(".editor-host:not([hidden])").getByTestId("http-run-marker");
+
+    // Nothing was sent yet, and the picker already lists the environments.
+    await stripe.click();
+    await expect(environment.locator("option")).toHaveText(["No environment", "local", "other"]);
+    // The first send uses the picker's choice.
+    await environment.selectOption("local");
+    await markers.nth(2).click();
+    await expect(body).toContainText('"env": "local"');
+
+    // Another file's response takes over the window.
+    await openFile(page, "other.http");
+    await expect(markers).toHaveCount(1);
+    await environment.selectOption("other");
+    await markers.click();
+    await expect(body).toContainText('"env": "other"');
+    await stripe.click();
+    await expect(page.getByTestId("http-window")).toBeHidden();
+
+    // Back on the first file, the window opens on that file's last response.
+    await openFile(page, "ui.http");
+    await stripe.click();
+    await expect(body).toContainText('"env": "local"');
+  } finally {
+    await server.close();
+  }
+});
+
 test("a request that cannot be sent says why and the window stays usable", async ({
   page,
   project,
