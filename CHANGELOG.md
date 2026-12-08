@@ -34,6 +34,13 @@ All notable changes to this project are documented here. The format follows
 - Docs: M5b evidence per item, what M5b verified and the decisions to review
   (`docs/ARCHITECTURE.md`), macOS and Windows CI listed as open.
 
+### Added (P3R-T18: TODO tool window and editor highlighting)
+
+- A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
+- Markers in comments are highlighted in the editor (bold, underlined tag; the comment color is unchanged). Rust finds them (`todo_list` for the current file); the editor only draws them and keeps them in place while typing.
+- `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
+- Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
