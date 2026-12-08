@@ -29,13 +29,63 @@ const width = async (page: Page, testId: string): Promise<number> =>
 const height = async (page: Page, testId: string): Promise<number> =>
   (await box(page.getByTestId(testId))).height;
 
+/**
+ * The handle's box once it has stopped moving. Right after the app opens the
+ * layout can still shift by a few pixels (panels open, fonts load), and a
+ * press at the old position then misses the handle.
+ */
+async function settledBox(handle: Locator): Promise<Rect> {
+  let last = await box(handle);
+  let same = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await box(handle);
+        same = now.x === last.x && now.y === last.y && now.width === last.width ? same + 1 : 0;
+        last = now;
+        return same;
+      },
+      { intervals: [50], timeout: 5000 },
+    )
+    .toBeGreaterThanOrEqual(3);
+  return last;
+}
+
+/**
+ * Waits for the editor's first measurement. Until then it assumes 14px lines,
+ * and a view scrolled that early moves when the real height arrives, to keep
+ * the same line on top (seen on macOS CI: 1500 became 2094). The gutter is
+ * sized from the heights the editor knows, so it tells when they are real.
+ */
+async function editorMeasured(host: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      host.evaluate((el) => {
+        const line = el.querySelector(".cm-line");
+        // The first gutter element is an invisible spacer for the width.
+        const number = el.querySelectorAll<HTMLElement>(".cm-lineNumbers .cm-gutterElement")[1];
+        if (!line || !number) return false;
+        const known = Number.parseFloat(number.style.height);
+        return Math.abs(known - line.getBoundingClientRect().height) < 0.5;
+      }),
+    )
+    .toBe(true);
+}
+
+/** Presses on the handle and checks the splitter took the press. */
+async function press(page: Page, handle: Locator): Promise<Rect> {
+  const b = await settledBox(handle);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await expect(handle, "the press must start a drag").toHaveClass(/dragging/);
+  return b;
+}
+
 /** Drags a handle by (dx, dy) pixels with real pointer events (stay inside the window). */
 async function drag(page: Page, handle: Locator, dx: number, dy = 0): Promise<void> {
-  const b = await box(handle);
+  const b = await press(page, handle);
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 });
   await page.mouse.up();
 }
@@ -72,11 +122,9 @@ async function registerDemoWindow(page: Page): Promise<void> {
 
 /** Presses the mouse on a handle, moves it by (dx, 0) and leaves the button down. */
 async function dragAndHold(page: Page, handle: Locator, dx: number): Promise<void> {
-  const b = await box(handle);
+  const b = await press(page, handle);
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
   await page.mouse.move(x + dx, y, { steps: 10 });
 }
 
@@ -294,6 +342,26 @@ test("handles resize with the keyboard", async ({ page, project }) => {
   await expect(bottom).toHaveAttribute("aria-orientation", "horizontal");
 });
 
+test("a key press before the layout is measured resizes from the real width", async ({
+  page,
+  project,
+}) => {
+  // Hold back the layout's measurement, as a late first frame does.
+  await page.addInitScript(() => {
+    window.ResizeObserver = class extends window.ResizeObserver {
+      override observe(target: Element, options?: ResizeObserverOptions): void {
+        if (!target.classList.contains("islands-middle")) super.observe(target, options);
+      }
+    };
+  });
+  await openApp(page, project);
+  await splitter(page, "left").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => width(page, "region-left")).toBe(272);
+  const stored = await page.evaluate(() => localStorage.getItem("ferrule.layout.v1.main"));
+  expect(stored).toContain(":272");
+});
+
 test("dragging keeps the editor scroll position", async ({ page, project }) => {
   const lines = Array.from(
     { length: 400 },
@@ -302,8 +370,10 @@ test("dragging keeps the editor scroll position", async ({ page, project }) => {
   fs.writeFileSync(path.join(project, "long.ts"), `${lines.join("\n")}\n`);
   await openApp(page, project);
   await treeRow(page, "long.ts").click();
-  const scroller = page.locator(".editor-host:not([hidden]) .cm-scroller");
+  const host = page.locator(".editor-host:not([hidden])");
+  const scroller = host.locator(".cm-scroller");
   await expect(scroller).toBeVisible();
+  await editorMeasured(host);
   await scroller.evaluate((el) => {
     el.scrollTop = 1500;
   });
