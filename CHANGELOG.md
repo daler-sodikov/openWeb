@@ -16,6 +16,24 @@ All notable changes to this project are documented here. The format follows
 - Test only: "dragging keeps the editor scroll position" scrolled before the
   editor's first measurement on a macOS runner. It now waits for it.
 
+### Added (B-T13: M5b close-out)
+
+- `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
+  `FERRULE_E2E_REAL_RUNS=1`): a breakpoint on a real script is verified and hit,
+  the variables show the program's values, Step Over moves to the next line and
+  Stop ends the session; Resume runs the program to its end; `close_project`
+  ends a paused session. Each lists the processes whose command line mentions
+  the project folder afterwards and expects none. (Not run by the author; Jim
+  runs Playwright.)
+- `ferrule-perf --only debug`: idle CPU and memory without a session and with
+  a paused one (Shift+F9, trust answered by key), the window closed with the
+  session paused, and a check that no debuggee is left. Recorded runs in
+  `perf/RESULTS.md`: a paused session adds no measurable CPU or memory; the
+  budgets are missed with or without it (~730 MiB, ~26 %), more than on
+  2026-11-04; the cause is not measured and is an open item.
+- Docs: M5b evidence per item, what M5b verified and the decisions to review
+  (`docs/ARCHITECTURE.md`), macOS and Windows CI listed as open.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.

@@ -253,6 +253,11 @@ Update this section at the end of every milestone.
       (M5a run configurations and test runner done 2026-11-15: checks pass
       locally on Linux with real Node, Vitest and Playwright; open: Jest
       against the real tool, macOS/Windows CI; see docs/ROADMAP.md M5a.
-      M5b debugger not started)
+      M5b Node debugger (CDP, breakpoints with source maps, stepping, Debug
+      window, debug a test from the gutter) built, close-out 2026-12-03:
+      evidence per item in docs/ROADMAP.md; M5 stays open until Jim's full
+      runs and CI pass: macOS/Windows CI never run, idle CPU/memory budgets
+      missed (perf/RESULTS.md), browser debugging and Playwright test
+      debugging not supported)
 - [ ] M6: UI design (see docs/M6-DESIGN.md; start only when the
       maintainer says "start M6")

@@ -33,10 +33,11 @@ const SCRIPT = [
 ].join("\n");
 
 const real = process.env.FERRULE_E2E_REAL_RUNS === "1";
-const REAL_PREFIX = "real Vitest:";
+const REAL_PREFIX = "real ";
 
-// The scripted debugger needs fake runs; the tests titled "real Vitest: ..."
-// need the real ones (real Node, real debugger, the repository's Vitest).
+// The scripted debugger needs fake runs; the tests titled "real Vitest: ..." and "real Node: ..."
+// need the real ones (real Node, real debugger, the repository's Vitest);
+// the same goes for "real Node: ...".
 // Playwright insists on a destructuring pattern as the first argument.
 // eslint-disable-next-line no-empty-pattern
 test.beforeEach(({}, info) => {
@@ -50,7 +51,8 @@ async function stoppedOn(page: Page): Promise<string | null> {
   // `allInnerTexts` does not wait for the line to exist, which would hang
   // when it disappears between a count and a read.
   const lines = await page.getByTestId("execution-line").allInnerTexts();
-  return lines[0] ?? null;
+  // Without the indentation: a script's body may be indented (REAL_SCRIPT).
+  return lines[0]?.trim() ?? null;
 }
 
 async function startDebugging(page: Page, project: string): Promise<void> {
@@ -596,4 +598,163 @@ test("toolbar tooltips show the platform shortcuts", async ({ page, project }) =
     "title",
     isMac ? "Stop (⌘F2)" : "Stop (Ctrl+F2)",
   );
+});
+
+// ---- the real debugger on real Node (M5b-11, FERRULE_E2E_REAL_RUNS=1) ----
+
+const REAL_SCRIPT = [
+  "const count = 42;",
+  'const label = "hello";',
+  "function work(n) {",
+  "  const doubled = n * 2;",
+  "  return doubled;",
+  "}",
+  "const result = work(count);",
+  "console.log(label, result);",
+  "",
+].join("\n");
+
+/** Resumes until the program stops on a line containing `text` (the first stop is the start of the script). */
+async function resumeUntilLine(page: Page, text: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const line = await stoppedOn(page);
+        if (line === null || line.includes(text)) return line;
+        await page.keyboard.press(keys.resume);
+        return null;
+      },
+      { timeout: 60_000 },
+    )
+    .toContain(text);
+}
+
+/** What the debuggee's command line carries: node started with the inspector on loopback. */
+const INSPECTOR_FLAG = "--inspect-brk=127.0.0.1:";
+
+/** All processes as `pid command line` lines. */
+function allProcesses(): string[] {
+  try {
+    if (process.platform === "win32") {
+      const query =
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
+      return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" })
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+    }
+    return execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" })
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.includes("ps -eo"));
+  } catch (error: unknown) {
+    throw new Error(`could not list processes: ${String(error)}`, { cause: error });
+  }
+}
+
+/** The working directory of a process, where the OS lets us read it (Linux only). */
+function cwdOf(line: string): string | null {
+  const pid = /^\s*(\d+)\s/.exec(line)?.[1];
+  if (pid === undefined || process.platform !== "linux") return null;
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return null; // the process ended meanwhile
+  }
+}
+
+/**
+ * The processes (`pid command line`) of the project: those whose command line
+ * mentions `dir`, and the debuggee. The debuggee runs `node --inspect-brk=...
+ * main.js` with a relative script, so its command line never mentions `dir`;
+ * it is found by the inspector flag and, where the OS shows it (Linux), by a
+ * working directory inside `dir`. On macOS and Windows the flag alone decides,
+ * which is safe here because the spec runs one project at a time.
+ */
+function processesIn(dir: string): string[] {
+  const real = fs.realpathSync(dir);
+  return allProcesses().filter((line) => {
+    if (line.includes(dir) || line.includes(real)) return true;
+    if (!line.includes(INSPECTOR_FLAG)) return false;
+    const cwd = cwdOf(line);
+    return cwd === null || cwd === real || cwd.startsWith(real + path.sep);
+  });
+}
+
+/** The debuggee among the project's processes. */
+function debuggeesIn(dir: string): string[] {
+  return processesIn(dir).filter((line) => line.includes(INSPECTOR_FLAG));
+}
+
+/** Waits until no process of the project is left, the debuggee included. */
+async function expectNoProcessesIn(dir: string): Promise<void> {
+  await expect.poll(() => processesIn(dir), { timeout: 15_000 }).toEqual([]);
+}
+
+async function pausedAtBreakpoint(page: Page, project: string): Promise<void> {
+  test.skip(!hasRealNode(), "node is not on PATH");
+  fs.writeFileSync(path.join(project, "main.js"), REAL_SCRIPT);
+  await openApp(page, project);
+  await backend("trust_project", {});
+  await openFile(page, "main.js");
+  // `const doubled = n * 2;`, zero-based line 3.
+  await cell(page, 3).click();
+  await page.keyboard.press(keys.debug);
+  await resumeUntilLine(page, "const doubled = n * 2;");
+  await expect(debugWindow(page).getByTestId("debug-status")).toHaveText("Paused");
+}
+
+function hasRealNode(): boolean {
+  try {
+    execFileSync("node", ["--version"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("real Node: a breakpoint hits, variables show values, Stop leaves no process", async ({
+  page,
+  project,
+}) => {
+  await pausedAtBreakpoint(page, project);
+  const vars = debugWindow(page).getByTestId("debug-variables");
+  const row = (name: string) => vars.locator(`[data-testid=debug-variable][data-name="${name}"]`);
+  // The breakpoint is verified and the frame's argument is read from the real program.
+  await expect(markers(page).first()).toHaveAttribute("data-state", "verified");
+  await expect(row("n")).toContainText("42");
+  // The debuggee exists while paused: the inspector is on 127.0.0.1 only.
+  // The same matcher that must find nothing after Stop finds it here, so an
+  // empty answer later cannot come from a matcher that never sees the debuggee.
+  expect(debuggeesIn(project).length).toBeGreaterThan(0);
+
+  await page.keyboard.press(keys.stepOver);
+  await expect.poll(() => stoppedOn(page)).toBe("return doubled;");
+  await expect(row("doubled")).toContainText("84");
+
+  await page.keyboard.press(keys.stop);
+  await expect.poll(() => stoppedOn(page)).toBeNull();
+  await expect(debugWindow(page).getByTestId("debug-status")).toHaveText("No session");
+  await expectNoProcessesIn(project);
+});
+
+test("real Node: Resume runs the program to its end and prints its output", async ({
+  page,
+  project,
+}) => {
+  await pausedAtBreakpoint(page, project);
+  await page.keyboard.press(keys.resume);
+  await expect(page.getByTestId("run-status")).toContainText("Exit code 0", { timeout: 60_000 });
+  await expect(page.getByTestId("run-panel")).toContainText("hello 84");
+  await expect.poll(() => stoppedOn(page)).toBeNull();
+  await expectNoProcessesIn(project);
+});
+
+test("real Node: close_project ends a paused session and leaves no process", async ({
+  page,
+  project,
+}) => {
+  await pausedAtBreakpoint(page, project);
+  const report = (await backend("close_project", {})) as { stillRunning: string[] };
+  expect(report.stillRunning).toEqual([]);
+  await expectNoProcessesIn(project);
 });

@@ -76,6 +76,12 @@ pub fn generate(root: &Path, files: usize, target: crate::Target) -> io::Result<
         root.join("main.ts"),
         format!("{first_line}\nexport const answer = 42;\n"),
     )?;
+    // The debug benchmark debugs this file: under `--inspect-brk` it stops
+    // before its first line and stays there.
+    fs::write(
+        root.join("paused.js"),
+        "const answer = 42;\nconsole.log(answer);\n",
+    )?;
     fs::write(
         root.join("src/shared/format.ts"),
         "export function formatValue(value: string): string {\n  return value.trim().toLowerCase();\n}\n",
