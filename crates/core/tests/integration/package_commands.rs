@@ -5,14 +5,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::fs;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ferrule_core::{EventSink, Session, SessionConfig, SessionEvent};
+#[cfg(unix)]
+use ferrule_ipc::IpcErrorKind;
 use ferrule_ipc::{
-    DependencyKind, IpcErrorKind, PackageOperation, RunFinished, RunInfo, StartRun, TerminalFrame,
-    TerminalSize,
+    DependencyKind, PackageOperation, RunFinished, RunInfo, StartRun, TerminalFrame, TerminalSize,
 };
 
 #[derive(Default)]
@@ -59,6 +61,8 @@ const SIZE: TerminalSize = TerminalSize {
     rows: 30,
 };
 
+/// Only the fake-manager tests (Unix) copy a fixture.
+#[cfg(unix)]
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap().flatten() {
@@ -94,7 +98,8 @@ async fn wait_finished(events: &Events, id: u32) -> RunFinished {
 }
 
 /// Waits until the run's frames showed `needle` (they follow the exit by a
-/// frame interval).
+/// frame interval). Only the fake-manager tests (Unix) use it.
+#[cfg(unix)]
 async fn wait_output(events: &Events, id: u32, needle: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !events.output(id).contains(needle) {
@@ -136,7 +141,12 @@ esac
 case "$1" in
   install) echo "installed 3 packages"; exit 0;;
   add|remove|update) echo "done: $*"
-    printf '{ "name": "@mono/app", "version": "0.1.0", "dependencies": { "zod": "^3.0.0" } }\n' > package.json
+    # Rewrites the manifest of a package, never a workspace root's: losing
+    # `workspaces` would make the model forget the packages once the file
+    # watcher reports it (macOS reports quickly), and the next command
+    # would not find its package.
+    grep -q '"workspaces"' package.json 2>/dev/null ||
+      printf '{ "name": "@mono/app", "version": "0.1.0", "dependencies": { "zod": "^3.0.0" } }\n' > package.json
     exit 0;;
   outdated) cat "$dir/outdated.txt"; exit 0;;
 esac
@@ -223,7 +233,12 @@ exit 2
         {
             StartRun::NeedsTrust { command, cwd } => {
                 assert!(command.ends_with("bun install"), "{command}");
-                assert_eq!(PathBuf::from(cwd), f.root);
+                // Core reports the canonical folder; the temp dir is a symlink
+                // on macOS (`/var` -> `/private/var`), so compare canonical paths.
+                assert_eq!(
+                    fs::canonicalize(PathBuf::from(cwd)).unwrap(),
+                    fs::canonicalize(&f.root).unwrap()
+                );
             }
             other => panic!("expected NeedsTrust, got {other:?}"),
         }
@@ -353,6 +368,14 @@ exit 2
             assert_eq!(finished.exit_code, Some(0));
             let calls = f.calls();
             assert!(calls.last().unwrap().ends_with(expect), "{calls:?}");
+            // The manager ran in the workspace root: that package.json must
+            // still declare the workspaces, or the next operation cannot find
+            // its package once the file watcher has reported the change.
+            let root = fs::read_to_string(f.root.join("package.json")).unwrap();
+            assert!(
+                root.contains("\"workspaces\""),
+                "root manifest clobbered: {root}"
+            );
         }
     }
 
