@@ -51,6 +51,27 @@ async function settledBox(handle: Locator): Promise<Rect> {
   return last;
 }
 
+/**
+ * Waits for the editor's first measurement. Until then it assumes 14px lines,
+ * and a view scrolled that early moves when the real height arrives, to keep
+ * the same line on top (seen on macOS CI: 1500 became 2094). The gutter is
+ * sized from the heights the editor knows, so it tells when they are real.
+ */
+async function editorMeasured(host: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      host.evaluate((el) => {
+        const line = el.querySelector(".cm-line");
+        // The first gutter element is an invisible spacer for the width.
+        const number = el.querySelectorAll<HTMLElement>(".cm-lineNumbers .cm-gutterElement")[1];
+        if (!line || !number) return false;
+        const known = Number.parseFloat(number.style.height);
+        return Math.abs(known - line.getBoundingClientRect().height) < 0.5;
+      }),
+    )
+    .toBe(true);
+}
+
 /** Presses on the handle and checks the splitter took the press. */
 async function press(page: Page, handle: Locator): Promise<Rect> {
   const b = await settledBox(handle);
@@ -321,6 +342,26 @@ test("handles resize with the keyboard", async ({ page, project }) => {
   await expect(bottom).toHaveAttribute("aria-orientation", "horizontal");
 });
 
+test("a key press before the layout is measured resizes from the real width", async ({
+  page,
+  project,
+}) => {
+  // Hold back the layout's measurement, as a late first frame does.
+  await page.addInitScript(() => {
+    window.ResizeObserver = class extends window.ResizeObserver {
+      override observe(target: Element, options?: ResizeObserverOptions): void {
+        if (!target.classList.contains("islands-middle")) super.observe(target, options);
+      }
+    };
+  });
+  await openApp(page, project);
+  await splitter(page, "left").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => width(page, "region-left")).toBe(272);
+  const stored = await page.evaluate(() => localStorage.getItem("ferrule.layout.v1.main"));
+  expect(stored).toContain(":272");
+});
+
 test("dragging keeps the editor scroll position", async ({ page, project }) => {
   const lines = Array.from(
     { length: 400 },
@@ -329,8 +370,10 @@ test("dragging keeps the editor scroll position", async ({ page, project }) => {
   fs.writeFileSync(path.join(project, "long.ts"), `${lines.join("\n")}\n`);
   await openApp(page, project);
   await treeRow(page, "long.ts").click();
-  const scroller = page.locator(".editor-host:not([hidden]) .cm-scroller");
+  const host = page.locator(".editor-host:not([hidden])");
+  const scroller = host.locator(".cm-scroller");
   await expect(scroller).toBeVisible();
+  await editorMeasured(host);
   await scroller.evaluate((el) => {
     el.scrollTop = 1500;
   });

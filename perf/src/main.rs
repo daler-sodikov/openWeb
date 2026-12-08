@@ -5,7 +5,7 @@
 //! CPU and memory (`/proc`). Linux/X11 only for now (`docs/ROADMAP.md`).
 //!
 //! Usage: `cargo run -p ferrule-perf --release -- [--app target/release/ferrule]
-//! [--files 1000] [--keys 30] [--target comment|code] [--only typing]` with
+//! [--files 1000] [--keys 30] [--target comment|code] [--only typing|debug]` with
 //! `DISPLAY` set (a real X server, XWayland, or `xvfb-run`).
 
 mod generate;
@@ -29,6 +29,8 @@ pub struct Args {
     pub target: Target,
     /// Measure typing only (one launch, no startup/memory/CPU numbers).
     pub only_typing: bool,
+    /// Measure idle CPU and memory with a debug session paused (one launch).
+    pub only_debug: bool,
 }
 
 /// Where the typing benchmark types.
@@ -48,6 +50,7 @@ fn parse_args() -> anyhow::Result<Args> {
         keys: 30,
         target: Target::Comment,
         only_typing: false,
+        only_debug: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -62,13 +65,11 @@ fn parse_args() -> anyhow::Result<Args> {
                     other => bail!("--target needs comment or code, got {other:?}"),
                 }
             }
-            "--only" => {
-                let what = it.next();
-                if what.as_deref() != Some("typing") {
-                    bail!("--only supports `typing`, got {what:?}");
-                }
-                args.only_typing = true;
-            }
+            "--only" => match it.next().as_deref() {
+                Some("typing") => args.only_typing = true,
+                Some("debug") => args.only_debug = true,
+                other => bail!("--only supports `typing` or `debug`, got {other:?}"),
+            },
             other => bail!("unknown argument {other:?}"),
         }
     }
