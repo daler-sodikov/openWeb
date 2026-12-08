@@ -11,7 +11,26 @@ All notable changes to this project are documented here. The format follows
 - New job `E2E real tools (<os>)` on Linux, macOS and Windows: `e2e/ui/run.spec.ts` and `e2e/ui/debug.spec.ts` with `FERRULE_E2E_REAL_RUNS=1` (real Node and its inspector, real Vitest, Jest and Playwright runs), which the sharded E2E jobs skip.
 - New job `Perf smoke (ubuntu-24.04)`: release build, then `ferrule-perf` on a 300-file project under Xvfb; the table is uploaded as the `perf-results` artifact and shown in the job summary. It is not a gate on the budgets.
 - A test skipped for a missing tool now fails CI: the `cargo test` step fails on any `skipped:` line, and the Playwright jobs set `FERRULE_REQUIRE_TOOLS=1` (`e2e/require-tools-reporter.ts`). The Rust job also installs the Vitest 3, 4 and 5 variants for `vitest_versions.rs`. Skips by platform or mode are listed in the job summary and in `docs/ARCHITECTURE.md` (section 7, CI layout).
+- Perf smoke runs without a D-Bus session bus: with it, the app waited on the runner's `xdg-desktop-portal` for longer than the harness waits for a window (`docs/ARCHITECTURE.md`, CI layout).
 - Not run locally; CI is the check.
+
+### Added (B-T13: M5b close-out)
+
+- `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
+  `FERRULE_E2E_REAL_RUNS=1`): a breakpoint on a real script is verified and hit,
+  the variables show the program's values, Step Over moves to the next line and
+  Stop ends the session; Resume runs the program to its end; `close_project`
+  ends a paused session. Each lists the processes whose command line mentions
+  the project folder afterwards and expects none. (Not run by the author; Jim
+  runs Playwright.)
+- `ferrule-perf --only debug`: idle CPU and memory without a session and with
+  a paused one (Shift+F9, trust answered by key), the window closed with the
+  session paused, and a check that no debuggee is left. Recorded runs in
+  `perf/RESULTS.md`: a paused session adds no measurable CPU or memory; the
+  budgets are missed with or without it (~730 MiB, ~26 %), more than on
+  2026-11-04; the cause is not measured and is an open item.
+- Docs: M5b evidence per item, what M5b verified and the decisions to review
+  (`docs/ARCHITECTURE.md`), macOS and Windows CI listed as open.
 
 ### Fixed (B-T44: resizing before the first measurement)
 

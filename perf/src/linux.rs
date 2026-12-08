@@ -64,6 +64,10 @@ struct X11 {
     wm_protocols: u32,
     wm_delete: u32,
     key_x: u8,
+    key_shift: u8,
+    key_f9: u8,
+    key_tab: u8,
+    key_return: u8,
 }
 
 impl X11 {
@@ -81,12 +85,19 @@ impl X11 {
         let (min, max) = (setup.min_keycode, setup.max_keycode);
         let mapping = conn.get_keyboard_mapping(min, max - min + 1)?.reply()?;
         let per = usize::from(mapping.keysyms_per_keycode);
-        let index = mapping
-            .keysyms
-            .chunks(per.max(1))
-            .position(|syms| syms.first() == Some(&0x78)) // keysym "x"
-            .context("no keycode for 'x'")?;
-        let key_x = min + u8::try_from(index)?;
+        let keycode = |keysym: u32, name: &str| -> anyhow::Result<u8> {
+            let index = mapping
+                .keysyms
+                .chunks(per.max(1))
+                .position(|syms| syms.first() == Some(&keysym))
+                .with_context(|| format!("no keycode for '{name}'"))?;
+            Ok(min + u8::try_from(index)?)
+        };
+        let key_x = keycode(0x78, "x")?;
+        let key_shift = keycode(0xffe1, "Shift_L")?;
+        let key_f9 = keycode(0xffc6, "F9")?;
+        let key_tab = keycode(0xff09, "Tab")?;
+        let key_return = keycode(0xff0d, "Return")?;
         Ok(Self {
             conn,
             root,
@@ -94,6 +105,10 @@ impl X11 {
             wm_protocols,
             wm_delete,
             key_x,
+            key_shift,
+            key_f9,
+            key_tab,
+            key_return,
         })
     }
 
@@ -183,6 +198,30 @@ impl X11 {
         self.conn
             .xtest_fake_input(3, self.key_x, 0, self.root, 0, 0, 0)?;
         self.sync()
+    }
+
+    /// Presses the keys together and releases them in reverse order.
+    fn chord(&self, keys: &[u8]) -> anyhow::Result<()> {
+        for key in keys {
+            self.conn.xtest_fake_input(2, *key, 0, self.root, 0, 0, 0)?;
+        }
+        for key in keys.iter().rev() {
+            self.conn.xtest_fake_input(3, *key, 0, self.root, 0, 0, 0)?;
+        }
+        self.sync()
+    }
+
+    /// Shift+F9 (Debug, in the IntelliJ-style keymap on Linux and Windows).
+    fn press_debug(&self) -> anyhow::Result<()> {
+        self.chord(&[self.key_shift, self.key_f9])
+    }
+
+    /// Answers the trust question: it opens with Cancel focused, so
+    /// Shift+Tab reaches "Trust this project and run" and Enter picks it.
+    fn confirm_trust(&self) -> anyhow::Result<()> {
+        self.chord(&[self.key_shift, self.key_tab])?;
+        std::thread::sleep(Duration::from_millis(200));
+        self.chord(&[self.key_return])
     }
 
     fn close(&self, window: Window) -> anyhow::Result<()> {
@@ -321,6 +360,20 @@ fn no_window(app: &mut Child, log: &Path) -> String {
 }
 
 fn launch(args: &Args, project: &Path, data: &Path, x: &X11, full: bool) -> anyhow::Result<Run> {
+    launch_file(args, project, data, x, full, "main.ts", None)
+}
+
+/// Starts the app on `file`; `during` runs after the app is ready (with the
+/// window and the app's pid) instead of the usual measurements.
+fn launch_file(
+    args: &Args,
+    project: &Path,
+    data: &Path,
+    x: &X11,
+    full: bool,
+    file: &str,
+    during: Option<&mut dyn FnMut(Window, u32) -> anyhow::Result<()>>,
+) -> anyhow::Result<Run> {
     let mut run = Run::default();
     // Kept to explain a start without a window (tracing writes to stdout).
     let log = data.join("app.log");
@@ -329,7 +382,7 @@ fn launch(args: &Args, project: &Path, data: &Path, x: &X11, full: bool) -> anyh
     let mut app = AppProcess(
         Command::new(&args.app)
             .arg(project)
-            .arg("main.ts")
+            .arg(file)
             .env("XDG_DATA_HOME", data)
             .env("FERRULE_TYPING_TRACE", data.join(TRACE_FILE))
             .env("GDK_BACKEND", "x11")
@@ -374,7 +427,9 @@ fn launch(args: &Args, project: &Path, data: &Path, x: &X11, full: bool) -> anyh
     // The settled second itself is not part of the startup work.
     run.ready_ms = (start.elapsed() - SETTLE_FOR).as_secs_f64() * 1000.0;
 
-    if full {
+    if let Some(during) = during {
+        during(window, pid)?;
+    } else if full {
         (run.pss_mib, run.rss_mib) = memory_mib(pid);
         run.idle_cpu = cpu_percent(pid, IDLE_SAMPLE);
         run.typing_ms = typing_latency(x, window, args.keys)?;
@@ -476,6 +531,104 @@ fn machine() -> String {
 }
 
 /// Runs the benchmark and prints a Markdown report to stdout.
+/// Processes started with the inspector (`--inspect-brk`) whose working
+/// directory is `project` (the debuggee runs there; any parent).
+fn inspector_processes(project: &Path) -> Vec<u32> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let project = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            let inspector = fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|raw| String::from_utf8_lossy(&raw).contains("--inspect-brk"));
+            inspector && fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == project)
+        })
+        .collect()
+}
+
+/// One launch: idle numbers before and with a paused debug session (Shift+F9
+/// on `paused.js`), then the window is closed and any debuggee left behind
+/// is listed.
+fn debug_measure(
+    args: &Args,
+    project: &Path,
+    data: &Path,
+    x: &X11,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    let mut during = |window: Window, pid: u32| -> anyhow::Result<()> {
+        wait_for(Duration::from_secs(20), || {
+            x.has_content(window, EDITOR_FIRST_LINE).then_some(())
+        })
+        .context("the editor never showed paused.js")?;
+        let (pss, rss) = memory_mib(pid);
+        let idle = cpu_percent(pid, IDLE_SAMPLE);
+        rows.push((
+            "No session (editor open)".into(),
+            format!("{pss:.0} MiB (RSS {rss:.0} MiB) | {idle:.1} %"),
+        ));
+        x.click(window, CLICK_LINE_END)?;
+        std::thread::sleep(Duration::from_millis(300));
+        x.press_debug()?;
+        // A project that is not trusted yet asks before anything runs.
+        std::thread::sleep(Duration::from_secs(1));
+        x.confirm_trust()?;
+        let found = wait_for(Duration::from_secs(30), || {
+            (!inspector_processes(project).is_empty()).then_some(())
+        });
+        if found.is_err() {
+            bail!(
+                "no `node --inspect-brk` process appeared after Shift+F9 (is Node on PATH, \
+                 and the project trusted?)"
+            );
+        }
+        // The debuggee runs to its first line and waits there.
+        std::thread::sleep(Duration::from_secs(5));
+        let (pss, rss) = memory_mib(pid);
+        let idle = cpu_percent(pid, IDLE_SAMPLE);
+        rows.push((
+            "Paused session (5 s after the debuggee appeared)".to_string(),
+            format!("{pss:.0} MiB (RSS {rss:.0} MiB) | {idle:.1} %"),
+        ));
+        Ok(())
+    };
+    launch_file(
+        args,
+        project,
+        data,
+        x,
+        false,
+        "paused.js",
+        Some(&mut during),
+    )?;
+    writeln!(
+        out,
+        "| State | Memory, PSS of all processes | Idle CPU (10 s average) |"
+    )?;
+    writeln!(out, "| --- | --- | --- |")?;
+    for (state, cells) in rows {
+        writeln!(out, "| {state} | {cells} |")?;
+    }
+    writeln!(out)?;
+    // The window was closed with the session still paused.
+    std::thread::sleep(Duration::from_secs(2));
+    let left = inspector_processes(project);
+    writeln!(
+        out,
+        "Debuggee processes alive 2 s after the window closed with the session paused: {}",
+        if left.is_empty() {
+            "none".to_string()
+        } else {
+            format!("{left:?}")
+        }
+    )?;
+    Ok(())
+}
+
 pub fn run(args: &Args) -> anyhow::Result<()> {
     let x = X11::connect()?;
     let dir = tempfile::tempdir()?;
@@ -483,6 +636,18 @@ pub fn run(args: &Args) -> anyhow::Result<()> {
     let files = crate::generate::generate(&project, args.files, args.target)?;
     let data = dir.path().join("data");
     fs::create_dir_all(&data)?;
+
+    if args.only_debug {
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "Machine: {}", machine())?;
+        writeln!(
+            out,
+            "Project: {files} generated files; app: {}; debugging paused.js",
+            args.app.display()
+        )?;
+        writeln!(out)?;
+        return debug_measure(args, &project, &data, &x, &mut out);
+    }
 
     if args.only_typing {
         let run = launch(args, &project, &data, &x, true)?;
