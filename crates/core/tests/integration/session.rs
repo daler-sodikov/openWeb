@@ -227,13 +227,45 @@ async fn wait_for_recovery_file(dir: &Path) {
     }
 }
 
-/// Temporary (B-T48): measures how long the recovery file takes to appear and
-/// always fails, to print the numbers in the CI log.
-#[tokio::test]
-async fn diagnose_recovery_write_time() {
+/// Temporary (B-T48): the same measurement under load, many scenarios at once
+/// as in a parallel test run. Always fails, to print the numbers in the CI log.
+#[test]
+fn diagnose_recovery_write_time() {
+    let workers: Vec<_> = (0..16)
+        .map(|_| {
+            std::thread::spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(measure_recovery_writes(15))
+            })
+        })
+        .collect();
     let mut times = Vec::new();
     let mut not_restored = 0;
-    for _ in 0..100 {
+    for worker in workers {
+        let (worker_times, worker_not_restored) = worker.join().unwrap();
+        times.extend(worker_times);
+        not_restored += worker_not_restored;
+    }
+    times.sort();
+    let over = times.iter().filter(|t| **t > AUTOSAVE * 10).count();
+    let count = times.len();
+    panic!(
+        "DIAGNOSTIC LOAD min {:?} median {:?} p90 {:?} max {:?}, over 200 ms: {over}/{count}, \
+         present but not restored: {not_restored}",
+        times[0],
+        times[count / 2],
+        times[count * 9 / 10],
+        times[count - 1]
+    );
+}
+
+async fn measure_recovery_writes(rounds: usize) -> (Vec<Duration>, usize) {
+    let mut times = Vec::new();
+    let mut not_restored = 0;
+    for _ in 0..rounds {
         let dir = project_dir();
         let first = session(dir.path()).await;
         let doc = first.open_document("src/app.ts".into()).await.unwrap();
@@ -252,13 +284,7 @@ async fn diagnose_recovery_write_time() {
         first.close_project().await.unwrap();
         second.close_project().await.unwrap();
     }
-    times.sort();
-    let over = times.iter().filter(|t| **t > AUTOSAVE * 10).count();
-    panic!(
-        "DIAGNOSTIC min {:?} median {:?} p90 {:?} max {:?}, over 200 ms: {over}/100, \
-         present but not restored: {not_restored}",
-        times[0], times[50], times[90], times[99]
-    );
+    (times, not_restored)
 }
 
 #[tokio::test]
