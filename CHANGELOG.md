@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Demo: open `fixtures/http/ui.http` in a project that has an `http-client.env.json` with a `host` and a `name`, click the green triangle next to a request, pick an environment in the Response window, and send again: you should see the status, time, size and the pretty JSON body.
 - The chosen environment is forgotten when a project is opened or closed (in Rust and in the picker), so it cannot carry into the next project. Tests in `crates/core/tests/integration/http.rs`, written, not run by the author.
 - Opening the Response window from the bottom bar now loads the environment list and the active file's last response (the view compared the language with `http`; Rust reports `HTTP`). Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
+- The environment picker follows the active `.http` file while the Response window is open; a choice that the new file's folder does not define is dropped, as it already was on send. Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
 
 ### Fixed (B-T44: resizing before the first measurement)
 

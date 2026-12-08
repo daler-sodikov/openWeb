@@ -29,6 +29,8 @@ export class HttpUi {
   private shown: HttpEntry | null = null;
   private pretty = true;
   private bodyText = "";
+  /** The active file at the last `activeChanged`. */
+  private activePath: string | null = null;
   /** Finished events that arrived before `http_run` returned the id. */
   private readonly early = new Map<number, HttpRunFinished>();
   private readonly started = new Map<number, HttpEntry>();
@@ -73,6 +75,17 @@ export class HttpUi {
       if (latest && this.shown?.path !== doc.path) this.show(latest);
     }
     if (!this.shown) this.show(null);
+  }
+
+  /** After a switch to another `.http` file, the picker lists its environments. */
+  activeChanged(): void {
+    const doc = this.host.activePane()?.doc;
+    const path = doc?.path ?? null;
+    if (path === this.activePath) return;
+    this.activePath = path;
+    if (!this.window.element.hidden && doc?.language === "HTTP") {
+      void this.refreshEnvironments(doc);
+    }
   }
 
   /** Sends the request at a one-based line of the pane's document. */
@@ -164,6 +177,7 @@ export class HttpUi {
 
   /** Rust forgets the chosen environment when a project opens; so does the picker. */
   projectOpened(): void {
+    this.activePath = null;
     this.environment = null;
     this.window.setEnvironments([], null, null);
   }
@@ -182,6 +196,9 @@ export class HttpUi {
 
   private async refreshEnvironments(doc: DocModel): Promise<void> {
     const result = await commands.httpEnvironments(doc.docId);
+    // A later switch to another `.http` file has its own answer.
+    const active = this.host.activePane()?.doc;
+    if (active?.language === "HTTP" && active.docId !== doc.docId) return;
     if (result.status === "error") {
       this.window.setEnvironments([], null, result.error.message);
       return;

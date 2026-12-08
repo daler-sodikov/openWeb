@@ -1051,6 +1051,7 @@ export class Workbench implements PaneHost, DocHost {
     this.statusLanguage.textContent = pane ? (pane.doc.language ?? "Plain text") : "";
     this.statusState.textContent = pane ? (pane.doc.dirty ? "Modified" : "Saved") : "";
     this.updatePosition();
+    this.http.activeChanged();
   }
 
   /** The breadcrumbs, encoding and indentation of the active file in the status bar. */

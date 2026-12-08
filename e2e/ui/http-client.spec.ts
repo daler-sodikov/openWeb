@@ -168,6 +168,42 @@ test("opening the window from the bottom bar loads the environments and the file
   }
 });
 
+test("the environment picker follows the active .http file", async ({ page, project }) => {
+  // Nothing is sent here, so no server is needed.
+  writeEnvironments(project, 9);
+  fs.mkdirSync(path.join(project, "api"));
+  fs.writeFileSync(
+    path.join(project, "api", "http-client.env.json"),
+    JSON.stringify({ staging: { host: "http://127.0.0.1:9" } }),
+  );
+  fs.writeFileSync(path.join(project, "api", "deep.http"), "GET {{host}}/users\n");
+  await openApp(page, project);
+  const environment = page.getByTestId("http-env");
+  const options = environment.locator("option");
+
+  // Opened over a file that is not an .http file: nothing to list yet.
+  await openFile(page, "payload.txt");
+  await page.getByTestId("stripe-http").click();
+  await expect(environment).toBeDisabled();
+
+  await openFile(page, "ui.http");
+  await expect(options).toHaveText(["No environment", "local", "other"]);
+  await environment.selectOption("local");
+
+  // The choice stays while another kind of file is active.
+  await openFile(page, "payload.txt");
+  await openFile(page, "ui.http");
+  await expect(environment).toHaveValue("local");
+
+  // A file in another folder has its own list, without that choice.
+  await openFile(page, "api/deep.http");
+  await expect(options).toHaveText(["No environment", "staging"]);
+  await expect(environment).toHaveValue("");
+
+  await openFile(page, "ui.http");
+  await expect(options).toHaveText(["No environment", "local", "other"]);
+});
+
 test("a request that cannot be sent says why and the window stays usable", async ({
   page,
   project,
