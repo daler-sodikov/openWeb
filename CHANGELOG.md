@@ -13,6 +13,16 @@ All notable changes to this project are documented here. The format follows
 - A test skipped for a missing tool now fails CI: the `cargo test` step fails on any `skipped:` line, and the Playwright jobs set `FERRULE_REQUIRE_TOOLS=1` (`e2e/require-tools-reporter.ts`). The Rust job also installs the Vitest 3, 4 and 5 variants for `vitest_versions.rs`. Skips by platform or mode are listed in the job summary and in `docs/ARCHITECTURE.md` (section 7, CI layout).
 - Not run locally; CI is the check.
 
+### Fixed (B-T44: resizing before the first measurement)
+
+- A resize of a tool window right after the start, before the layout's first
+  `ResizeObserver` report, treated the window as empty: the panel dropped to its
+  minimum (140 px for the project tree) and that size was saved as the user's
+  choice. Until the first report the layout now measures itself.
+- Tests: `src/layout/islands.test.ts` and a case in `e2e/ui/layout.spec.ts`.
+- Test only: "dragging keeps the editor scroll position" scrolled before the
+  editor's first measurement on a macOS runner. It now waits for it.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.
