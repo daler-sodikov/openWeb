@@ -1492,6 +1492,13 @@ starts one full run.
   | `Perf smoke (ubuntu-24.04)` | Linux             | Release build, then `ferrule-perf` on a 300-file project under Xvfb. It must run and the app must not crash; the budgets are not a gate (shared runners are noisy). The table is the `perf-results` artifact and the job summary. |
   | `cargo-deny`                | Linux             | Licenses, advisories, bans.                                                                                                                                                                                                       |
 
+- **Perf smoke has no D-Bus session bus.** The benchmark step sets
+  `DBUS_SESSION_BUS_ADDRESS=disabled:`. On the runner, GTK's application
+  registration waits 25 s for `xdg-desktop-portal`, whose GTK backend fails
+  to start there; a start took 31 s to reach the setup hook with the bus and
+  1 s without it, and the harness waits 30 s for a window. Its start-up times
+  therefore leave out the portal and are not comparable with a desktop
+  session's.
 - **A skip for a missing tool fails the job.** Rust tests that need a tool
   print `skipped: <tool> ...` and pass when it is absent (so a developer
   machine without Bun still runs the rest). The `cargo test` step runs with

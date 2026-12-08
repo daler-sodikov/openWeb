@@ -385,7 +385,7 @@ jobs:
       - name: Linux system dependencies
         uses: awalsh128/cache-apt-pkgs-action@v1.6.3
         with:
-          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb x11-utils gdb
+          packages: libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
           version: "1"
 
       - uses: Swatinem/rust-cache@v2
@@ -401,56 +401,14 @@ jobs:
       - name: Build the release app
         run: bun tauri build --no-bundle
 
-      # Temporary (B-T43): one app start takes about 33 s on this runner (the
-      # E2E smoke test), longer than the harness waits for a window. Time a
-      # start up to the setup hook's log line, with and without the session
-      # bus, and dump the stacks while it waits.
-      - name: Time the app start (diagnostics)
-        continue-on-error: true
-        shell: bash
-        run: |
-          cat > start.sh <<'EOF'
-          start=$(date +%s)
-          target/release/ferrule fixtures/react-ts src/App.tsx > app.log 2>&1 &
-          app=$!
-          for i in $(seq 90); do
-            grep -q "data directory" app.log && break
-            if [ "$i" = 10 ]; then
-              echo "== $1: still before setup after 10 s"
-              pstree -p "$app" || true
-              sudo gdb -p "$app" -batch -ex "thread apply all bt" 2>&1 | grep -E "^(Thread|#)" || true
-            fi
-            sleep 1
-          done
-          if grep -q "data directory" app.log; then reached=reached; else reached="NOT reached"; fi
-          echo "== $1: setup hook $reached after $(( $(date +%s) - start )) s"
-          sleep 2
-          xwininfo -root -tree | grep -i ferrule || true
-          kill "$app" || true
-          wait "$app" || true
-          tail -n 40 app.log
-          EOF
-          xvfb-run -a -s "-screen 0 1600x1000x24" bash -c '
-            echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unset}"
-            dbus-monitor --session > dbus.log 2>&1 &
-            monitor=$!
-            bash start.sh "session bus"
-            kill "$monitor" || true
-            DBUS_SESSION_BUS_ADDRESS=disabled: bash start.sh "no session bus"'
-          echo "== D-Bus calls and errors during the first start"
-          grep -E "^(method call|error)" dbus.log | cut -c1-240 | head -80 || true
-          echo "== user journal"
-          journalctl --user -n 200 --no-pager 2>&1 | grep -iE "portal|dbus" | tail -n 40 || true
-        env:
-          GDK_BACKEND: x11
-          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
-          LIBGL_ALWAYS_SOFTWARE: "1"
-
       - name: Run the benchmarks
         shell: bash
         env:
-          # Software rendering under Xvfb: no GPU buffers (WebKitGTK's DMA-BUF
-          # renderer can fail to create a window without them).
+          # No session bus. With it, GTK waits 25 s at app start for
+          # xdg-desktop-portal, which cannot start its GTK backend on this
+          # runner, so the harness gives up before there is a window.
+          DBUS_SESSION_BUS_ADDRESS: "disabled:"
+          # Xvfb has no GPU: render in software.
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
