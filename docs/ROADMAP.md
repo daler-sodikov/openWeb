@@ -951,6 +951,58 @@ slices 8 and 9 only need the fake backend from slice 5.
     recorded (or listed as open, never claimed); `du -sh target` is
     reported.
 
+**M5b close-out (M5b-11, 2026-12-03).** Evidence for each item of "Done when"
+above. "Test" means a test in the repository; whether it passes is Jim's run
+(`cargo test`, Playwright with `FERRULE_E2E_REAL_RUNS=1`), which the author of
+this slice does not run. What the author ran: the `ferrule-perf` build and
+clippy, the release build, and the perf runs below.
+
+| #   | Item              | Evidence (tests by name)                                                                                                                                                                                                                                                                                                                 |
+| --- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Protocol          | `crates/cdp-client`: unit tests on the scripted fake server (`testing` feature), `recorded.rs` (a recorded Node session), `discover_open_socket.rs`, `real_node.rs` `debug_a_two_line_script_on_real_node`.                                                                                                                              |
+| 2   | Breakpoints       | core `integration/debug.rs`: `real_node_a_ts_breakpoint_hits_with_a_condition_and_a_log_point_prints`, `real_node_a_js_breakpoint_by_url_is_verified_when_its_script_loads`, `breakpoints_work_without_a_session_and_survive_a_reopen`; `e2e/ui/debug.spec.ts` gutter tests (fake backend).                                              |
+| 3   | Stepping          | `real_node_steps_resumes_pauses_and_stop_kills_the_whole_tree`; `debug.spec.ts` "Shift+F9 debugs…", "Resume ends…", "Stop ends…" (fake) and `real Node: a breakpoint hits, variables show values, Stop leaves no process` (real Node: breakpoint, Step Over, Stop).                                                                      |
+| 4   | Debug window      | `real_node_variables_expand_lazily_and_evaluate_uses_the_chosen_frame`, `frames_have_scopes_and_variables_come_in_pages_of_100`, `evaluate_and_watches_report_errors_as_text`; `debug.spec.ts` Debug tool window tests (fake) and the real-Node spec above (variables read from the real program).                                       |
+| 5   | Tests from gutter | `debug.spec.ts` "debugging a test from the gutter" (fake), `real Vitest: breakpoints in the test and in the code under test hit` (real Vitest, source-mapped stop in `src/math.ts`).                                                                                                                                                     |
+| 6   | Safety, cleanup   | `closing_the_project_ends_a_paused_session_first`, `stop_while_paused_ends_the_session_and_leaves_nothing`, `real_node_close_project_while_paused_leaves_no_process`, `real_node_a_program_that_ends_by_itself_ends_the_session`; the `real Node:` UI tests list processes after Stop, after the program ends and after `close_project`. |
+| 7   | Tests             | The above: client against a fake CDP server, real Node tests (core and `cdp-client`), UI tests with `--fake-debug`, and the real-Node UI spec (`FERRULE_E2E_REAL_RUNS=1`).                                                                                                                                                               |
+
+- **Nothing left running** (listed, not assumed): `ferrule-perf --only debug`
+  on the release app, window closed with a session paused: no `--inspect-brk`
+  process 2 s later in three of three runs (`perf/RESULTS.md`, 2026-12-03).
+  After Stop, after the program ends and after `close_project` the real-Node UI
+  spec lists the processes whose command line mentions the project folder and
+  expects none (to be run by Jim; PowerShell listing on Windows never run).
+  **Not covered by any Playwright test:** closing the window while a session
+  runs (the harness drives the headless server, which has no window); the perf
+  run above is the only check of that path, and it is Linux/X11 only.
+- **Unverified: the line check after Step Over in the real-Node UI spec**
+  (commit `3a13a89`, 2026-12-07). The test
+  `real Node: a breakpoint hits, variables show values, Stop leaves no process`
+  expected `return doubled;` while the line it read kept its indentation, so it
+  could not match; the helper `stoppedOn` now trims. The fix has not been run
+  and is not counted as passing. CI does not run the real-Node UI spec yet;
+  PR #83 adds that.
+- **Idle CPU and memory with a paused session** (measured, `perf/RESULTS.md`,
+  2026-12-03, Xvfb): ~730 MiB and ~26 % with no session, ~710 to 756 MiB and
+  ~25 to 27 % paused. The paused session adds no measurable cost; the budgets
+  (250 MB, 5 %) are **missed, not met**, with or without a session. These
+  numbers are by John, one machine, not yet re-measured by Jim (who replaces
+  them). They count the whole process tree: the Ferrule process, WebKit's
+  processes, the language server and, when paused, the Node debuggee.
+- **CI on macOS and Windows: open.** No run of the M5b code exists on either
+  platform; nothing is claimed. Open there: the Windows path-case rules of
+  `file://` URLs against real Node (M5b-4), the process listing in the
+  real-Node spec on Windows, and the macOS debug keys.
+- `du -sh target` after the release build: 20 GB (18 GB before it).
+
+**Open item (found in M5b-11): idle CPU and memory grew since M2b.** The same
+tool measured 308 MiB and 21.3 % on 2026-11-04 and ~730 MiB and ~26 % on
+2026-12-03 with no debug session. The likeliest cause is the language server
+now running on the 1000-file project; not measured (no run without the server,
+no per-process breakdown). Needs `ferrule-perf` runs with the server off and a
+per-process PSS list before anything is optimized.
+
 ## M6: UI design (Part 1 in progress; Part 2 not approved)
 
 Spec: [M6-DESIGN.md](M6-DESIGN.md). The maintainer said M6 may start in
@@ -1192,9 +1244,13 @@ Open, small:
   runs, conflicts shown inline after a pop (the Commit window lists them).
 - Bookmarks: model, storage, following every edit path, re-anchoring after
   external changes, mnemonics and next/previous are done (`crates/project`,
-  `core`, P3R-T09). The session methods `bookmark_*` are not registered as Tauri
-  commands yet and there is no UI (gutter, shortcuts, tool window); both belong
-  to BM-2 (P3R-T19). Known gaps: re-anchoring needs the line's text to be
+  `core`, P3R-T09). The UI is done (P3R-T19): gutter column, F11 (F3 on Mac),
+  Ctrl+F11 with a digit, Ctrl+digit to jump, F2 / Shift+F2 for next and
+  previous, the Bookmarks window (Alt+2, Cmd+2 on Mac) with description editing
+  and delete, and Find Action entries. Open from T19: the tests are written, not
+  run; a bookmark list popup (Shift+F11 in IntelliJ) is not done; the window has
+  no stripe icon (none of the allowed icons fits); `F2` and `Shift+F2` are taken
+  for next/previous bookmark, so nothing else can use them. Known gaps: re-anchoring needs the line's text to be
   distinctive (a blank line, or text repeated nearby, can be matched to the
   wrong line, and a blank line is never marked stale); a closed file rewritten by
   Replace in Files keeps the old remembered text until it is opened; two Ferrule
@@ -1214,19 +1270,32 @@ Open, small:
   runs (the cancel test uses a `sh` hook), a real-network check, force with
   lease, autostash, tags.
 - TODO/FIXME: index, settings, paged `todo_list` and `todo-changed-event` are
-  done (`crates/indexer`, `core`, P3R-T08). `todo_list` is not registered as a
-  Tauri command yet and there is no UI; both belong to the TODO tool window
-  task (P3R-T18). Known gaps: markers come from highlight spans of class
+  done (`crates/indexer`, `core`, P3R-T08). The TODO tool window (`src/todo/`),
+  the `todo_list` Tauri command and the editor highlight are done (P3R-T18):
+  grouped by file, virtualized, scope (project, open files, current file) and
+  pattern filters, double click or Enter opens the line, the list reloads on
+  `todo-changed-event` (saved edits) and, for the two open-file scopes, on
+  edits of unsaved text. Known gaps of the window: no keyboard shortcut or
+  menu entry yet (a `toggleTodo` key action is generated from Rust, so it
+  needs `crates/ipc` and the menu model; the stripe button opens it), the
+  scope and pattern choices are not remembered across starts, the pattern
+  filter lists only patterns that have a marker, and the highlight marks the
+  tag only, not the rest of the comment. Tests written, not run by the author:
+  `e2e/ui/todo.spec.ts`. Known gaps of the index: markers come from highlight spans of class
   Comment, so a comment the highlighter splits around an inner token is merged
   only when the spans touch, and a language whose highlight query lacks a
   comment capture finds nothing; Markdown files (code fences included) are
   skipped on purpose; changing the patterns recomputes every file while holding
   the index write lock, so searches wait for it; settings are read on each
-  `todo_list` call, not watched. Open: macOS/Windows runs, a TODO filter by
-  pattern.
+  `todo_list` call, not watched. Open: macOS/Windows runs.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01; highlighting, variable
   completion, go to definition and diagnostics done, P3R-T11;
-  sending requests and the request UI are not started), npm dependency panel, local history,
+  sending requests in core, P3R-T10; the client UI, P3R-T12: run icons, Ctrl+Enter, Response
+  window, environment picker, history of the last 10 responses per file, copy and save).
+  Open from T12: the tests are written, not run (Jim runs them); the Response window has no
+  stripe icon (no allowed icon fits), no request timeout or redirect setting in the UI, a
+  response body that went to a file shows only its first 4 MiB, history is kept in memory
+  only, and the `.rest` extension is untested in the UI. Not started: npm dependency panel.
 - Local history: store, snapshots on save/reload/refactor/rollback/manual,
   retention and restore as one undo step are done (`crates/local-history`,
   `core`, P3R-T07). The session methods `local_history_*` are not registered
@@ -1267,6 +1336,23 @@ Open, small:
   not resolved; Windows has run none of this yet (npm and Yarn shims go
   through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
   like).
+- Dependencies tool window (P3R-T14): packages and workspaces, dependencies by
+  section with declared and installed versions, outdated badges after an
+  explicit check (with the trust question), install, add, remove and update
+  as runs (output in the Run window), scripts with run buttons that reuse or
+  create run configurations, all lists virtualized and keyboard operable
+  (`src/npm`, `e2e/ui/npm.spec.ts`). The package commands and
+  `PackagesChangedEvent` are registered in `src-tauri` (own block). The
+  Playwright backend runs with fake runs, which only print a command, so the
+  spec checks the command a button started and lets `e2e/fake-bin` (a fake
+  `bun` for Linux, macOS and Windows) change `package.json` as the manager
+  would; only the outdated check really starts it (`bun` found on the
+  backend's `PATH`). The gutter run icons on the scripts of an open
+  `package.json` come from `package_script_marks` (core, reads the buffer with
+  the JSON grammar; the finder is in `ferrule-lang-js`). Not done: no shortcut and no
+  Search Everywhere entry for the window (that needs `KeyAction` variants in
+  settings); the window hides when a command starts, because the Run window
+  takes the bottom space; macOS and Windows runs.
 - HTTP client (`.http` files), local history, TODO,
   sending requests done in the same crate and in `core`, P3R-T10. The executor
   has no IPC commands yet: `http_run`, `http_cancel`, `http_environments` and

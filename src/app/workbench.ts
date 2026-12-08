@@ -13,6 +13,8 @@ import {
   type FileProblems,
   type FsChangeBatch,
   type GitHunk,
+  type HttpRequestMark,
+  type PackageScriptMark,
   type IndexState,
   type KeyAction,
   type KeyBinding,
@@ -38,7 +40,12 @@ import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
 import { IslandsLayout } from "../layout";
 import type { MenuState } from "../menu/model";
 import { overlayOpen } from "../menu/overlays";
+import "../styles/bookmarks.css";
+import { BOOKMARK_ACTIONS, BookmarksUi } from "../bookmarks/bookmarks-ui";
+import { HttpUi } from "../http/http-ui";
+import { NpmUi } from "../npm/npm-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
+import "../styles/http.css";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
 import { appliedTheme, setTheme } from "../theme/theme";
@@ -46,7 +53,8 @@ import { renderTabBar } from "../tabs/tab-bar";
 import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
-import { chordMatches, formatChord } from "../ui/keys";
+import { chordMatches, focusedViewOwns, formatChord } from "../ui/keys";
+import { TodoWindow } from "../todo/todo-window";
 import { ProblemsPanel } from "./problems";
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -96,10 +104,14 @@ export class Workbench implements PaneHost, DocHost {
   private readonly statusServer = el("button", "status-server", "status-server");
   private readonly statusProblems = el("button", "status-problems", "status-problems");
   private readonly problems: ProblemsPanel;
+  private readonly todo: TodoWindow;
   private readonly terminal: TerminalWindow;
   private readonly git: GitUi;
   private readonly runs: RunUi;
+  private readonly bookmarks: BookmarksUi;
+  private readonly http: HttpUi;
   private readonly debug: DebugUi;
+  private readonly npm: NpmUi;
   private readonly layout: IslandsLayout;
   private readonly topBar: TopBar;
   private readonly statusBar: StatusBar;
@@ -137,6 +149,12 @@ export class Workbench implements PaneHost, DocHost {
     this.renderWelcome();
     this.problems = new ProblemsPanel((path, line, column) => {
       this.openLocation(path, line, column);
+    });
+    this.todo = new TodoWindow({
+      openLocation: (path, line, column) => {
+        this.openLocation(path, line, column);
+      },
+      currentDocId: () => this.active?.doc.docId ?? null,
     });
     this.problems.onChange = () => {
       this.renderProblemCounts();
@@ -209,6 +227,47 @@ export class Workbench implements PaneHost, DocHost {
       debugStarted: (session) => {
         this.debug.started(session);
       },
+    });
+    this.bookmarks = new BookmarksUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      activePane: () => this.active,
+      docs: () => this.docs.values(),
+      showLocation: (path, line, column) => this.showLocation(path, line, column),
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+    });
+    this.http = new HttpUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      activePane: () => this.active,
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+    });
+    this.npm = new NpmUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+      showPopup: (popup) => {
+        this.showPopup(popup);
+      },
+      launch: (call, options) => this.runs.launch(call, options),
     });
     this.debug = new DebugUi({
       notify: (message) => {
@@ -308,6 +367,7 @@ export class Workbench implements PaneHost, DocHost {
       "keydown",
       (event) => {
         this.doubleShift.keydown(event.key);
+        if (focusedViewOwns(event, this.mac)) return;
         // Keys typed in the terminal belong to the shell, except the one
         // that hides it.
         const inTerminal = this.terminal.hasFocus();
@@ -357,6 +417,9 @@ export class Workbench implements PaneHost, DocHost {
       await events.problemsChanged.listen((event) => {
         this.onProblemsChanged(event.payload);
       });
+      await events.todoChangedEvent.listen(() => {
+        this.todo.changed();
+      });
       await events.terminalFrameEvent.listen((event) => {
         // Runs have their own id range; their output goes to the Run window.
         if (event.payload.id >= RUN_ID_BASE) this.runs.onFrame(event.payload);
@@ -364,6 +427,16 @@ export class Workbench implements PaneHost, DocHost {
       });
       await events.runFinishedEvent.listen((event) => {
         this.runs.onFinished(event.payload);
+        this.npm.onRunFinished();
+      });
+      await events.packagesChangedEvent.listen(() => {
+        this.npm.onPackagesChanged();
+      });
+      await events.bookmarksChangedEvent.listen((event) => {
+        this.bookmarks.onChanged(event.payload);
+      });
+      await events.httpFinishedEvent.listen((event) => {
+        this.http.onFinished(event.payload);
       });
       await events.debugEvent.listen((event) => {
         this.debug.onEvent(event.payload);
@@ -395,6 +468,10 @@ export class Workbench implements PaneHost, DocHost {
       // Stop ends a live debug session first (its process may be gone already).
       if (action === "stopRun" && this.debug.stop()) return;
       if (this.requireProject()) this.runs.run(action);
+      return;
+    }
+    if (BOOKMARK_ACTIONS.has(action)) {
+      if (this.requireProject()) this.bookmarks.run(action);
       return;
     }
     if (DEBUG_ACTIONS.has(action)) {
@@ -647,12 +724,14 @@ export class Workbench implements PaneHost, DocHost {
     try {
       const project = unwrap(await commands.openProject(path));
       this.closeEverything();
+      this.http.projectOpened();
       this.projectLabel = project.name;
       this.topBar.setProject(project.name, project.root);
       document.title = `${this.info.name} — ${project.name}`;
       this.hasProject = true;
       void this.git.load();
       void this.debug.loadBreakpoints();
+      void this.bookmarks.load();
       this.tree.setRoot(unwrap(await commands.listDir("")), {
         name: project.name,
         path: project.root,
@@ -701,6 +780,7 @@ export class Workbench implements PaneHost, DocHost {
         const doc = new DocModel(opened, this);
         this.docs.set(path, doc);
         this.debug.docOpened(doc);
+        doc.setBookmarks(this.bookmarks.marksFor(path));
         this.notify(opened.restored ? `Restored unsaved changes in ${doc.name}` : "");
         return doc;
       } catch (error: unknown) {
@@ -761,8 +841,10 @@ export class Workbench implements PaneHost, DocHost {
     this.docs.clear();
     this.focusedGroup = this.createGroup();
     this.problems.setAll([]);
+    this.todo.reset();
     this.terminal.reset();
     this.runs.reset();
+    this.npm.reset();
     this.debug.reset();
     this.git.reset();
     this.serverStatus = null;
@@ -792,6 +874,7 @@ export class Workbench implements PaneHost, DocHost {
 
   onStatus(): void {
     this.updateChrome();
+    this.todo.edited();
   }
 
   onError(doc: DocModel, message: string): void {
@@ -1131,17 +1214,91 @@ export class Workbench implements PaneHost, DocHost {
     bottom("terminal", "Terminal", ">_", "terminal", this.terminal.element, "toggleTerminal");
     bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
     bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
+    this.layout.register({
+      id: "todo",
+      title: "TODO",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.todo.element,
+      glyph: "T",
+      icon: uiIcon("circle-alert"),
+      open: () => {
+        this.toggleTodo();
+      },
+      close: () => {
+        this.todo.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
+    this.layout.register({
+      id: "bookmarks",
+      title: "Bookmarks",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.bookmarks.window.element,
+      glyph: "⚑",
+      shortcut: this.shortcutFor("toggleBookmarksWindow"),
+      open: () => {
+        this.runAction("toggleBookmarksWindow");
+      },
+      close: () => {
+        this.bookmarks.window.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
+    this.layout.register({
+      id: "http",
+      title: "Response",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.http.window.element,
+      glyph: "↔",
+      open: () => {
+        this.http.open();
+      },
+      close: () => {
+        this.http.window.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
+    this.layout.register({
+      id: "npm",
+      title: "Dependencies",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.npm.window.element,
+      glyph: "N",
+      open: () => {
+        this.npm.toggle();
+      },
+      close: () => {
+        this.npm.window.hide();
+        this.active?.view.focus();
+      },
+    });
+  }
+
+  /** Shows the TODO window, or hides it when it is open. */
+  private toggleTodo(): void {
+    if (!this.requireProject()) return;
+    if (!this.todo.visible) this.showBottom(this.todo.element);
+    this.todo.toggle();
+    if (!this.todo.visible) this.active?.view.focus();
   }
 
   /** Bottom tool windows share the space: showing one hides the others. */
   private showBottom(element: HTMLElement | null): void {
     for (const other of [
       this.problems.element,
+      this.todo.element,
       this.terminal.element,
       this.runs.window.element,
+      this.bookmarks.window.element,
+      this.http.window.element,
       this.debug.window.element,
+      this.npm.window.element,
       this.git.commit.element,
       this.git.log.element,
     ]) {
@@ -1161,8 +1318,20 @@ export class Workbench implements PaneHost, DocHost {
     this.runs.runAt(pane, line);
   }
 
+  toggleBookmark(pane: EditorPane, line: number): void {
+    this.bookmarks.toggleAt(pane, line);
+  }
+
+  runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void {
+    void this.http.run(pane, line, mark);
+  }
+
   debugTest(pane: EditorPane, line: number): void {
     this.runs.debugAt(pane, line);
+  }
+
+  runPackageScript(_pane: EditorPane, mark: PackageScriptMark): void {
+    this.npm.runScriptIn(mark.dir, mark.name);
   }
 
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void {

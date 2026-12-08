@@ -221,3 +221,143 @@ async fn a_model_nobody_asked_for_is_not_built_on_file_changes() {
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert!(events.packages_changed().is_empty());
 }
+
+// ---- run icons on package.json scripts ----
+
+fn caret(pos: u32) -> ferrule_ipc::EditorSelection {
+    ferrule_ipc::EditorSelection {
+        ranges: vec![ferrule_ipc::SelectionRange {
+            anchor: pos,
+            head: pos,
+        }],
+        main: 0,
+    }
+}
+
+/// Replaces the whole text (`old`) of an open document with `new`, unsaved;
+/// returns the new version.
+async fn type_over(
+    session: &Arc<Session>,
+    doc_id: ferrule_ipc::DocId,
+    version: u32,
+    old: &str,
+    new: &str,
+) -> u32 {
+    let to = u32::try_from(old.encode_utf16().count()).unwrap();
+    session
+        .apply_changes(
+            doc_id,
+            version,
+            vec![ferrule_ipc::ChangeTransaction {
+                edits: vec![ferrule_ipc::TextEdit {
+                    from: 0,
+                    to,
+                    insert: new.to_owned(),
+                }],
+                kind: ferrule_ipc::EditKind::Other,
+                selection_before: caret(0),
+                selection_after: caret(0),
+            }],
+        )
+        .await
+        .unwrap()
+        .version
+}
+
+fn simple(marks: &[ferrule_ipc::PackageScriptMark]) -> Vec<(u32, &str, &str)> {
+    marks
+        .iter()
+        .map(|m| (m.line, m.name.as_str(), m.dir.as_str()))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_scripts_of_an_open_package_json_are_marked_with_their_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events) = open(dir.path()).await;
+
+    // A workspace package: its scripts, the folder of the package.
+    let core = session
+        .open_document("packages/core/package.json".into())
+        .await
+        .unwrap();
+    let marks = session.package_script_marks(core.doc_id).unwrap();
+    assert_eq!(
+        simple(&marks),
+        [(4, "build", "packages/core"), (5, "test", "packages/core")]
+    );
+
+    // The root package: an empty folder.
+    let root = session.open_document("package.json".into()).await.unwrap();
+    let marks = session.package_script_marks(root.doc_id).unwrap();
+    assert_eq!(simple(&marks), [(6, "build", ""), (7, "test", "")]);
+}
+
+#[tokio::test]
+async fn the_marks_follow_the_unsaved_buffer_not_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events) = open(dir.path()).await;
+    let doc = session
+        .open_document("packages/core/package.json".into())
+        .await
+        .unwrap();
+    let on_disk =
+        fs::read_to_string(dir.path().join("monorepo/packages/core/package.json")).unwrap();
+
+    // A name with escaped quotes, and a script moved down by new lines.
+    let typed = "{\n  \"name\": \"x\",\n\n\n  \"scripts\": {\n    \"say \\\"hi\\\"\": \"echo hi\"\n  }\n}\n";
+    let version = type_over(&session, doc.doc_id, doc.version, &doc.text, typed).await;
+    assert!(version > doc.version);
+    let marks = session.package_script_marks(doc.doc_id).unwrap();
+    assert_eq!(simple(&marks), [(5, "say \"hi\"", "packages/core")]);
+    // Nothing was saved.
+    assert_eq!(
+        fs::read_to_string(dir.path().join("monorepo/packages/core/package.json")).unwrap(),
+        on_disk
+    );
+
+    // A package.json without scripts has no marks.
+    type_over(
+        &session,
+        doc.doc_id,
+        version,
+        typed,
+        "{ \"name\": \"x\" }\n",
+    )
+    .await;
+    assert!(session.package_script_marks(doc.doc_id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn other_documents_have_no_script_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _events) = open(dir.path()).await;
+    // A file with another name, even if it looks like a manifest.
+    fs::write(
+        dir.path().join("monorepo/packages/app/package.lock.json"),
+        "{ \"scripts\": { \"a\": \"b\" } }",
+    )
+    .unwrap();
+    let other = session
+        .open_document("packages/app/package.lock.json".into())
+        .await
+        .unwrap();
+    assert!(
+        session
+            .package_script_marks(other.doc_id)
+            .unwrap()
+            .is_empty()
+    );
+    let readme = session.open_document("README.md".into()).await.unwrap();
+    assert!(
+        session
+            .package_script_marks(readme.doc_id)
+            .unwrap()
+            .is_empty()
+    );
+    // An unknown document is an error, not an empty list.
+    let missing = session
+        .package_script_marks(ferrule_ipc::DocId(9999))
+        .unwrap_err();
+    assert_eq!(missing.kind, IpcErrorKind::NotFound);
+}

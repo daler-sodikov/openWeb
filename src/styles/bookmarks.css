@@ -1,0 +1,77 @@
+/* Bookmarks: the gutter column and the Bookmarks window. */
+
+.cm-bookmark-gutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-size-16);
+  cursor: pointer;
+}
+.bookmark-marker {
+  color: var(--fr-info);
+  font-weight: 600;
+  line-height: 1;
+}
+.bookmark-spacer {
+  visibility: hidden;
+}
+.bookmark-stale {
+  color: var(--fr-text-muted);
+  text-decoration: line-through;
+}
+
+.bookmarks-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.bookmarks-window[hidden],
+.bookmarks-empty[hidden],
+.bookmark-editor[hidden],
+.bookmarks-window .vlist[hidden] {
+  display: none;
+}
+.bookmarks-title {
+  font-weight: 600;
+  margin-right: auto;
+}
+.bookmarks-empty {
+  padding: var(--ui-size-8);
+  color: var(--fr-text-muted);
+}
+.bookmarks-window .vlist {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.bookmark-editor {
+  margin: var(--ui-size-2) var(--ui-size-8);
+  padding: var(--ui-size-1) var(--ui-size-4);
+  border: var(--ui-size-1) solid var(--fr-border);
+  border-radius: var(--ui-size-3);
+  background: var(--fr-surface-2);
+  color: var(--fr-text);
+  font: inherit;
+}
+.bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-size-8);
+  padding: 0 var(--ui-size-8);
+  white-space: nowrap;
+}
+.bookmark-row-glyph {
+  min-width: var(--ui-size-16);
+  color: var(--fr-info);
+  font-weight: 600;
+  text-align: center;
+}
+.bookmark-row-where {
+  font-family: var(--fr-font-code);
+}
+.bookmark-row-note {
+  overflow: hidden;
+  color: var(--fr-text-muted);
+  text-overflow: ellipsis;
+}

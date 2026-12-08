@@ -16,6 +16,92 @@ All notable changes to this project are documented here. The format follows
 - Test only: "dragging keeps the editor scroll position" scrolled before the
   editor's first measurement on a macOS runner. It now waits for it.
 
+### Added (B-T13: M5b close-out)
+
+- `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
+  `FERRULE_E2E_REAL_RUNS=1`): a breakpoint on a real script is verified and hit,
+  the variables show the program's values, Step Over moves to the next line and
+  Stop ends the session; Resume runs the program to its end; `close_project`
+  ends a paused session. Each lists the processes whose command line mentions
+  the project folder afterwards and expects none. (Not run by the author; Jim
+  runs Playwright.)
+- `ferrule-perf --only debug`: idle CPU and memory without a session and with
+  a paused one (Shift+F9, trust answered by key), the window closed with the
+  session paused, and a check that no debuggee is left. Recorded runs in
+  `perf/RESULTS.md`: a paused session adds no measurable CPU or memory; the
+  budgets are missed with or without it (~730 MiB, ~26 %), more than on
+  2026-11-04; the cause is not measured and is an open item.
+- Docs: M5b evidence per item, what M5b verified and the decisions to review
+  (`docs/ARCHITECTURE.md`), macOS and Windows CI listed as open.
+
+### Added (P3R-T18: TODO tool window and editor highlighting)
+
+- A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
+- Markers in comments are highlighted in the editor (bold, underlined tag; the comment color is unchanged). Rust finds them (`todo_list` for the current file); the editor only draws them and keeps them in place while typing.
+- `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
+- Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
+
+### Added (P3R-T19: bookmarks UI)
+
+- A bookmark column in the editor gutter: a flag, or the mnemonic digit; a click toggles. Rust moves the markers when lines are inserted or removed above them and stores them with the project.
+- Key actions, IntelliJ-style defaults: toggle F11 (F3 on macOS), toggle with mnemonic Ctrl+F11 (Alt+F3) then press 0 to 9, jump with Ctrl+0 to Ctrl+9, next F2, previous Shift+F2, Bookmarks window Alt+2 (Cmd+2). All are in Find Action / Search Everywhere. A test checks that no two actions share a key.
+- A Bookmarks tool window: every bookmark of the project (virtualized), Enter or click to jump, F2 to edit the description, Delete to remove, all by keyboard.
+- The `bookmark_*` session methods are now Tauri commands and `bookmarks-changed-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/bookmarks/bookmarks-model.test.ts`, `e2e/ui/bookmarks.spec.ts`, the keymap tests in `crates/settings`.
+- Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
+- A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
+
+### Added (P3R-T12: HTTP client UI)
+
+- A run icon in the gutter of every request in a `.http` file (a disabled `!` on a block with a syntax error), and Ctrl+Enter (Cmd+Enter on macOS) sends the request at the caret. The list of requests comes from Rust (`http_requests`, the same parser that sends them).
+- A Response tool window: status, time and size, Headers and Body tabs, JSON pretty-printed by Rust (`http_body(id, pretty)`; other text is shown as received), a virtualized body, Copy, Save to a file (`http_save_body`, refuses to replace a file), Cancel (or Escape) while a request runs, and the last 10 responses of each file.
+- An environment picker in the window (names only, never values); the choice also drives `.http` completion and diagnostics (`set_http_environment`).
+- The `http_*` session methods are now Tauri commands, and `http-finished-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/http/http-model.test.ts`, `crates/core/tests/integration/http.rs` (three new tests), `e2e/ui/http-client.spec.ts` (local server started by the test).
+- Demo: open `fixtures/http/ui.http` in a project that has an `http-client.env.json` with a `host` and a `name`, click the green triangle next to a request, pick an environment in the Response window, and send again: you should see the status, time, size and the pretty JSON body.
+- The chosen environment is forgotten when a project is opened or closed (in Rust and in the picker), so it cannot carry into the next project. Tests in `crates/core/tests/integration/http.rs`, written, not run by the author.
+
+### Added (P3R-T14: Dependencies tool window)
+
+- A Dependencies window (stripe button "N", bottom): the project's packages
+  and workspaces, the dependencies of the selected package by section
+  (`dependencies`, `devDependencies`, `peerDependencies`,
+  `optionalDependencies`) with the declared range and the installed version
+  (`not installed` is flagged), and its scripts. Lists are virtualized and
+  work with the keyboard (arrows; Delete removes, `U` updates a dependency;
+  Enter runs a script; Escape closes).
+- Buttons: Install, Check for updates (asks the registry only when pressed,
+  asks to trust the project first, can be cancelled, then shows a "latest x"
+  badge per outdated package), Update all, add a package to a section, and
+  update or remove a single dependency. Install, add, remove and update run as
+  runs: the output is in the Run window.
+- A script's run button reuses the matching run configuration (the detected one
+  for the root package, a stored one for a workspace package) or stores a new one
+  for that package. The window follows `package.json` changes on disk.
+- Run icons in the gutter of an open `package.json`, one per script. Rust finds
+  them in the open buffer (`Session::package_script_marks`: line, name with JSON
+  escapes resolved, package folder; unsaved edits count; any other document gets
+  none), the editor only draws them and keeps them on their line while typing.
+  A click runs the script like the window's run button.
+- Tauri commands `package_model`, `package_command`, `package_outdated`,
+  `cancel_package_outdated` and `package_script_marks`, and
+  `packages-changed-event`, are registered (logic-free wrappers over the core API
+  of P3R-T02 and P3R-T13); the TypeScript types are generated.
+- Tests: `src/npm/npm-model.test.ts`; unit tests of the finder in
+  `crates/lang-js` and core tests in `crates/core/tests/integration/packages.rs`
+  (escaped quotes in a name, no scripts, unsaved buffer, other documents);
+  `e2e/ui/npm.spec.ts` on
+  `fixtures/monorepo` (listing, script runs and configurations, outdated check
+  with trust, add/update/remove commands and the list following the file,
+  keyboard). `e2e/fake-bin` is a fake `bun` (`bun`, `bun.cmd`, `fake-bun.ts`) that
+  `playwright.config.ts` puts first on the backend's `PATH`, except with real
+  runs.
+- Demo: `bun tauri dev`, open `fixtures/monorepo`, click the "N" button in the
+  bottom stripe: you see the root and two workspace packages; select
+  `@mono/app` to see its dependency sections, and press Run next to a script.
+  Open `packages/core/package.json`: a green ▶ is in the gutter of each script;
+  click one to run it.
+
 ### Added (P3R-T06: commit graph in the History window)
 
 - `ferrule_git::assign_lanes` computes the lanes of each commit (dot column, lines passing through, lines ending at the commit, lines to its parents) from commits in git's order and a small state, one id per lane, so a page continues from the previous one. Golden tests cover linear, branching, merge, octopus and multi-root histories, and paging.

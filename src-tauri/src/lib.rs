@@ -12,29 +12,33 @@ use std::time::Duration;
 
 mod events;
 
+pub use events::PackagesChangedEvent;
 pub use events::{
-    DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
-    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
+    BookmarksChangedEvent, DebugEventMessage, FsChanged, GitRemoteFinishedEvent,
+    GitRemoteProgressEvent, GitStatusEvent, HttpFinishedEvent, IndexStatus, ProblemsChanged,
+    RunFinishedEvent, ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent,
+    TodoChangedEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
 use ferrule_ipc::{
-    AppInfo, BreakpointInfo, CaretDirection, CaretInfo, ChangeTransaction, CodeActionView,
-    CompletionDetails, CompletionList, DebugEvaluation, DebugScope, DebugVariablesPage, DebugWatch,
-    DirEntry, DocDiagnostics, DocId, DocStatus, DocumentEdit, DocumentReload, DocumentReplace,
-    EditorSelection, FileProblems, FindResults, FoldRanges, FrontendReadyReport, GitBlame,
-    GitBranch, GitCommit, GitDeleteResult, GitDiff, GitDiffMode, GitFetchRequest, GitGraphPage,
-    GitGraphRequest, GitLineChanges, GitOutgoing, GitPullRequest, GitPushRequest, GitRemoteStarted,
-    GitStash, GitStashFile, GitStatus, Highlights, HistoryContent, HistoryDiffAgainst,
-    HistoryRevision, HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
-    OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
-    RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
-    StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
-    TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TraceSample, UsageResults, WorkspaceEditResult,
+    AppInfo, BookmarkInfo, BookmarkToggled, BreakpointInfo, CaretDirection, CaretInfo,
+    ChangeTransaction, CodeActionView, CompletionDetails, CompletionList, DebugEvaluation,
+    DebugScope, DebugVariablesPage, DebugWatch, DirEntry, DocDiagnostics, DocId, DocStatus,
+    DocumentEdit, DocumentReload, DocumentReplace, EditorSelection, FileProblems, FindResults,
+    FoldRanges, FrontendReadyReport, GitBlame, GitBranch, GitCommit, GitDeleteResult, GitDiff,
+    GitDiffMode, GitFetchRequest, GitGraphPage, GitGraphRequest, GitLineChanges, GitOutgoing,
+    GitPullRequest, GitPushRequest, GitRemoteStarted, GitStash, GitStashFile, GitStatus,
+    Highlights, HistoryContent, HistoryDiffAgainst, HistoryRevision, HistorySnapshot, HoverResult,
+    HttpBody, HttpEnvironments, HttpRequestMark, HttpRunRequest, HttpRunStarted, IpcError,
+    KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport,
+    ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult,
+    RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus,
+    SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo,
+    TerminalKey, TerminalLink, TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks,
+    TestTarget, TextSearch, TodoPage, TodoQuery, TraceSample, UsageResults, WorkspaceEditResult,
 };
+use ferrule_ipc::{OutdatedReport, PackageModel, PackageOperation, PackageScriptMark};
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
 use tracing_subscriber::EnvFilter;
@@ -860,6 +864,13 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// One page of TODO markers (files with their markers, in path order).
+#[tauri::command]
+#[specta::specta]
+async fn todo_list(session: SessionState<'_>, query: TodoQuery) -> Result<TodoPage, IpcError> {
+    session.todo_list(query).await
+}
+
 /// The local-history revisions of a file, or of a folder, newest first.
 #[tauri::command]
 #[specta::specta]
@@ -957,6 +968,157 @@ async fn git_push(
 #[specta::specta]
 async fn git_remote_cancel(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
     session.git_remote_cancel(id).await
+}
+
+/// The project's bookmarks.
+#[tauri::command]
+#[specta::specta]
+async fn bookmarks(session: SessionState<'_>) -> Result<Vec<BookmarkInfo>, IpcError> {
+    session.bookmarks().await
+}
+
+/// Adds a bookmark at a line, or removes the one there.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_toggle(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<BookmarkToggled, IpcError> {
+    session.bookmark_toggle(path, line).await
+}
+
+/// Gives a bookmark a mnemonic (0 to 9) or none.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_set_mnemonic(
+    session: SessionState<'_>,
+    id: u32,
+    mnemonic: Option<u32>,
+) -> Result<BookmarkInfo, IpcError> {
+    session.bookmark_set_mnemonic(id, mnemonic).await
+}
+
+/// Sets a bookmark's description.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_set_description(
+    session: SessionState<'_>,
+    id: u32,
+    description: String,
+) -> Result<BookmarkInfo, IpcError> {
+    session.bookmark_set_description(id, description).await
+}
+
+/// Deletes a bookmark.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_remove(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.bookmark_remove(id).await
+}
+
+/// The bookmark after a position, wrapping around.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_next(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_next(path, line).await
+}
+
+/// The bookmark before a position, wrapping around.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_previous(
+    session: SessionState<'_>,
+    path: String,
+    line: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_previous(path, line).await
+}
+
+/// The bookmark with mnemonic `n`.
+#[tauri::command]
+#[specta::specta]
+async fn bookmark_by_mnemonic(
+    session: SessionState<'_>,
+    n: u32,
+) -> Result<Option<BookmarkInfo>, IpcError> {
+    session.bookmark_by_mnemonic(n).await
+}
+
+/// The environments next to an `.http` document.
+#[tauri::command]
+#[specta::specta]
+async fn http_environments(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<HttpEnvironments, IpcError> {
+    session.http_environments(doc_id).await
+}
+
+/// Sends one request of an `.http` document (only on an explicit call).
+#[tauri::command]
+#[specta::specta]
+async fn http_run(
+    session: SessionState<'_>,
+    request: HttpRunRequest,
+) -> Result<HttpRunStarted, IpcError> {
+    session.http_run(request).await
+}
+
+/// Cancels a request in flight.
+#[tauri::command]
+#[specta::specta]
+async fn http_cancel(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_cancel(id).await
+}
+
+/// Deletes the spill file of a large response body.
+#[tauri::command]
+#[specta::specta]
+async fn http_discard(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_discard(id).await
+}
+
+/// Chooses the environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn set_http_environment(session: SessionState<'_>, name: Option<String>) -> Result<(), IpcError> {
+    session.set_http_environment(name)
+}
+
+/// The environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn http_environment(session: SessionState<'_>) -> Result<Option<String>, IpcError> {
+    session.http_environment()
+}
+
+/// The requests of an `.http` document (gutter run icons).
+#[tauri::command]
+#[specta::specta]
+fn http_requests(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<Vec<HttpRequestMark>, IpcError> {
+    session.http_requests(doc_id)
+}
+
+/// A response body as text, pretty-printed JSON on request.
+#[tauri::command]
+#[specta::specta]
+async fn http_body(session: SessionState<'_>, id: u32, pretty: bool) -> Result<HttpBody, IpcError> {
+    session.http_body(id, pretty).await
+}
+
+/// Writes a response body to a file.
+#[tauri::command]
+#[specta::specta]
+async fn http_save_body(session: SessionState<'_>, id: u32, path: String) -> Result<(), IpcError> {
+    session.http_save_body(id, path).await
 }
 
 /// The commits a push would send, from local data.
@@ -1070,6 +1232,54 @@ async fn git_resolve_conflict(
 #[specta::specta]
 async fn git_last_commit_message(session: SessionState<'_>) -> Result<Option<String>, IpcError> {
     session.git_last_commit_message().await
+}
+
+// ---- package manager (P3R-T14) ----
+
+/// The packages of the project: scripts, dependencies and installed versions.
+#[tauri::command]
+#[specta::specta]
+async fn package_model(session: SessionState<'_>) -> Result<PackageModel, IpcError> {
+    session.package_model().await
+}
+
+/// Runs install, add, remove or update for the package in `dir` as a run.
+#[tauri::command]
+#[specta::specta]
+async fn package_command(
+    session: SessionState<'_>,
+    operation: PackageOperation,
+    dir: String,
+    size: TerminalSize,
+) -> Result<StartRun, IpcError> {
+    session.package_command(operation, dir, size).await
+}
+
+/// Asks the package manager which packages of `dir` are outdated.
+#[tauri::command]
+#[specta::specta]
+async fn package_outdated(
+    session: SessionState<'_>,
+    dir: String,
+) -> Result<OutdatedReport, IpcError> {
+    session.package_outdated(dir).await
+}
+
+/// The scripts of an open `package.json` and their lines (gutter run icons).
+#[tauri::command]
+#[specta::specta]
+fn package_script_marks(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<Vec<PackageScriptMark>, IpcError> {
+    session.package_script_marks(doc_id)
+}
+
+/// Ends the outdated check in progress.
+#[tauri::command]
+#[specta::specta]
+async fn cancel_package_outdated(session: SessionState<'_>) -> Result<(), IpcError> {
+    session.cancel_package_outdated().await
 }
 
 /// Stored and detected run configurations.
@@ -1466,6 +1676,23 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_push,
             git_remote_cancel,
             git_outgoing,
+            bookmarks,
+            bookmark_toggle,
+            bookmark_set_mnemonic,
+            bookmark_set_description,
+            bookmark_remove,
+            bookmark_next,
+            bookmark_previous,
+            bookmark_by_mnemonic,
+            http_environments,
+            http_run,
+            http_cancel,
+            http_discard,
+            set_http_environment,
+            http_environment,
+            http_requests,
+            http_body,
+            http_save_body,
             git_stash_push,
             git_stash_list,
             git_stash_files,
@@ -1473,11 +1700,17 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stash_apply,
             git_stash_pop,
             git_stash_drop,
+            todo_list,
             local_history_list,
             local_history_read,
             local_history_diff,
             local_history_snapshot,
             local_history_restore,
+            package_model,
+            package_command,
+            package_outdated,
+            cancel_package_outdated,
+            package_script_marks,
             run_configurations,
             save_run_configuration,
             delete_run_configuration,
@@ -1522,8 +1755,12 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitStatusEvent,
             GitRemoteProgressEvent,
             GitRemoteFinishedEvent,
+            PackagesChangedEvent,
             RunFinishedEvent,
-            DebugEventMessage
+            DebugEventMessage,
+            TodoChangedEvent,
+            BookmarksChangedEvent,
+            HttpFinishedEvent,
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)

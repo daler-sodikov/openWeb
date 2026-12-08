@@ -53,15 +53,22 @@ import {
   type FoldSpan,
   type GitBlameLine,
   type GitHunk,
+  type BookmarkInfo,
   type KeyAction,
+  type HttpRequestMark,
   type KeyBinding,
   type NavKind,
   type SignatureView_Serialize as SignatureView,
+  type PackageScriptMark,
   type TestBlock,
+  type TodoItem,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
+import { bookmarkGutter, setBookmarkMarks } from "../bookmarks/bookmark-gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
 import { executionLine, setExecutionLine } from "../debug/execution-line";
+import { httpGutter, setHttpRequests } from "../http/http-gutter";
+import { packageScriptGutter, setPackageScripts } from "../npm/script-gutter";
 import { setTestBlocks, testGutter } from "../run/gutter";
 import { errorMessage, unwrap } from "../ipc/result";
 import { keyPressed, mark, markNextFrame, takeKey } from "../perf/typing-trace";
@@ -69,6 +76,7 @@ import { editorChromeExtensions, foldMarker } from "./chrome";
 import { type DocModel, type DocPane, mirrored } from "./doc-model";
 import { DoubleModifierGesture } from "./gesture";
 import { highlightField, setHighlights } from "./highlight";
+import { setTodoMarks, todoMarks } from "./todo-marks";
 import {
   colorScheme,
   colorSchemeFlag,
@@ -137,6 +145,12 @@ export interface PaneHost {
   runTest(pane: EditorPane, line: number): void;
   /** Debugs the test block at a zero-based line (the gutter's debug icon). */
   debugTest(pane: EditorPane, line: number): void;
+  /** The bookmark column was clicked: toggle the bookmark of zero-based `line`. */
+  toggleBookmark(pane: EditorPane, line: number): void;
+  /** A request's run icon (or Ctrl+Enter) was used: send the request at one-based `line`. */
+  runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void;
+  /** A run icon of a package.json script was clicked. */
+  runPackageScript(pane: EditorPane, mark: PackageScriptMark): void;
   /** The breakpoint column was clicked: toggle one at zero-based `line`. */
   toggleBreakpoint(pane: EditorPane, line: number): void;
   /** The breakpoint column was right-clicked: edit the breakpoint of `line`. */
@@ -271,6 +285,22 @@ export class EditorPane implements DocPane {
 
   setTestBlocks(blocks: readonly TestBlock[]): void {
     this.view.dispatch({ effects: setTestBlocks.of(blocks) });
+  }
+
+  setTodoMarks(items: readonly TodoItem[]): void {
+    this.view.dispatch({ effects: setTodoMarks.of(items) });
+  }
+
+  setBookmarks(bookmarks: readonly BookmarkInfo[]): void {
+    this.view.dispatch({ effects: setBookmarkMarks.of(bookmarks) });
+  }
+
+  setHttpRequests(requests: readonly HttpRequestMark[]): void {
+    this.view.dispatch({ effects: setHttpRequests.of(requests) });
+  }
+
+  setPackageScripts(scripts: readonly PackageScriptMark[]): void {
+    this.view.dispatch({ effects: setPackageScripts.of(scripts) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -596,8 +626,19 @@ export class EditorPane implements DocPane {
             this.host.editBreakpoint(this, line, event);
           },
         }),
+        bookmarkGutter({
+          toggle: (line) => {
+            this.host.toggleBookmark(this, line);
+          },
+        }),
         lineNumbers(),
+        httpGutter({
+          run: (line, mark) => {
+            this.host.runHttp(this, line, mark);
+          },
+        }),
         executionLine(),
+        todoMarks(),
         testGutter(
           (block) => {
             this.host.runTest(this, block.line);
@@ -606,6 +647,9 @@ export class EditorPane implements DocPane {
             this.host.debugTest(this, block.line);
           },
         ),
+        packageScriptGutter((mark) => {
+          this.host.runPackageScript(this, mark);
+        }),
         gitGutter((hunk, event) => {
           this.host.showHunk(this, hunk, event);
         }),

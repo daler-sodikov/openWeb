@@ -64,6 +64,18 @@ export function chordMatches(
   );
 }
 
+/**
+ * Whether the focused view handles this key itself. Such a view lists its
+ * chords, separated by spaces, in `data-own-keys`; there they win over the
+ * global bindings, which stay in force everywhere else.
+ */
+export function focusedViewOwns(event: KeyboardEvent, mac: boolean): boolean {
+  if (!(event.target instanceof Element)) return false;
+  const view = event.target.closest<HTMLElement>("[data-own-keys]");
+  const chords = view?.dataset.ownKeys?.split(" ") ?? [];
+  return chords.some((chord) => chordMatches(event, chord, mac));
+}
+
 /** Human-readable shortcut (for menus and Search Everywhere). */
 export function formatChord(chord: string, mac: boolean): string {
   const { mods, key } = parseChord(chord, mac);

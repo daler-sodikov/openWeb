@@ -1,0 +1,3 @@
+#!/bin/sh
+# The fake bun of the UI tests (see fake-bun.ts).
+exec node --no-warnings "$(dirname "$0")/fake-bun.ts" "$@"
