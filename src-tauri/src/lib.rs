@@ -14,9 +14,9 @@ mod events;
 
 pub use events::{
     BookmarksChangedEvent, DebugEventMessage, FsChanged, GitRemoteFinishedEvent,
-    GitRemoteProgressEvent, GitStatusEvent, IndexStatus, ProblemsChanged, RunFinishedEvent,
-    ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent,
-    encode as encode_event,
+    GitRemoteProgressEvent, GitStatusEvent, HttpFinishedEvent, IndexStatus, ProblemsChanged,
+    RunFinishedEvent, ServerStatusChanged, TauriSink, TerminalExitedEvent, TerminalFrameEvent,
+    TodoChangedEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -29,7 +29,8 @@ use ferrule_ipc::{
     GitDiffMode, GitFetchRequest, GitGraphPage, GitGraphRequest, GitLineChanges, GitOutgoing,
     GitPullRequest, GitPushRequest, GitRemoteStarted, GitStash, GitStashFile, GitStatus,
     Highlights, HistoryContent, HistoryDiffAgainst, HistoryRevision, HistorySnapshot, HoverResult,
-    IpcError, KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport,
+    HttpBody, HttpEnvironments, HttpRequestMark, HttpRunRequest, HttpRunStarted, IpcError,
+    KeyBinding, NavKind, NavTarget, OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport,
     ProjectInfo, RUN_ID_BASE, RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult,
     RunConfig, RunConfigurations, RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus,
     SignatureView, StartDebug, StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo,
@@ -1046,6 +1047,78 @@ async fn bookmark_by_mnemonic(
     session.bookmark_by_mnemonic(n).await
 }
 
+/// The environments next to an `.http` document.
+#[tauri::command]
+#[specta::specta]
+async fn http_environments(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<HttpEnvironments, IpcError> {
+    session.http_environments(doc_id).await
+}
+
+/// Sends one request of an `.http` document (only on an explicit call).
+#[tauri::command]
+#[specta::specta]
+async fn http_run(
+    session: SessionState<'_>,
+    request: HttpRunRequest,
+) -> Result<HttpRunStarted, IpcError> {
+    session.http_run(request).await
+}
+
+/// Cancels a request in flight.
+#[tauri::command]
+#[specta::specta]
+async fn http_cancel(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_cancel(id).await
+}
+
+/// Deletes the spill file of a large response body.
+#[tauri::command]
+#[specta::specta]
+async fn http_discard(session: SessionState<'_>, id: u32) -> Result<(), IpcError> {
+    session.http_discard(id).await
+}
+
+/// Chooses the environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn set_http_environment(session: SessionState<'_>, name: Option<String>) -> Result<(), IpcError> {
+    session.set_http_environment(name)
+}
+
+/// The environment `.http` analysis assumes.
+#[tauri::command]
+#[specta::specta]
+fn http_environment(session: SessionState<'_>) -> Result<Option<String>, IpcError> {
+    session.http_environment()
+}
+
+/// The requests of an `.http` document (gutter run icons).
+#[tauri::command]
+#[specta::specta]
+fn http_requests(
+    session: SessionState<'_>,
+    doc_id: DocId,
+) -> Result<Vec<HttpRequestMark>, IpcError> {
+    session.http_requests(doc_id)
+}
+
+/// A response body as text, pretty-printed JSON on request.
+#[tauri::command]
+#[specta::specta]
+async fn http_body(session: SessionState<'_>, id: u32, pretty: bool) -> Result<HttpBody, IpcError> {
+    session.http_body(id, pretty).await
+}
+
+/// Writes a response body to a file.
+#[tauri::command]
+#[specta::specta]
+async fn http_save_body(session: SessionState<'_>, id: u32, path: String) -> Result<(), IpcError> {
+    session.http_save_body(id, path).await
+}
+
 /// The commits a push would send, from local data.
 #[tauri::command]
 #[specta::specta]
@@ -1561,6 +1634,15 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             bookmark_next,
             bookmark_previous,
             bookmark_by_mnemonic,
+            http_environments,
+            http_run,
+            http_cancel,
+            http_discard,
+            set_http_environment,
+            http_environment,
+            http_requests,
+            http_body,
+            http_save_body,
             git_stash_push,
             git_stash_list,
             git_stash_files,
@@ -1622,6 +1704,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             DebugEventMessage,
             TodoChangedEvent,
             BookmarksChangedEvent,
+            HttpFinishedEvent,
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)

@@ -20,6 +20,7 @@ import {
   type GitHunk,
   type HoverResult,
   type BookmarkInfo,
+  type HttpRequestMark,
   type LineSeparator,
   type NavKind,
   type NavTarget,
@@ -60,6 +61,8 @@ export interface DocPane {
   setTodoMarks(items: readonly TodoItem[]): void;
   /** The bookmarks of this file, as Rust listed them. */
   setBookmarks(bookmarks: readonly BookmarkInfo[]): void;
+  /** The requests of an `.http` document (gutter run icons). */
+  setHttpRequests(requests: readonly HttpRequestMark[]): void;
   /** The line a paused program is on (zero-based), or null. */
   setExecutionLine(line: number | null): void;
   /** The breakpoints of this file, as Rust sent them. */
@@ -118,6 +121,7 @@ export class DocModel {
   private todoTimer: ReturnType<typeof setTimeout> | undefined;
   private todoItems: readonly TodoItem[] = [];
   private bookmarksValue: readonly BookmarkInfo[] = [];
+  private httpTimer: ReturnType<typeof setTimeout> | undefined;
   /** Latest gutter hunks (for Rollback at the caret). */
   hunks: readonly GitHunk[] = [];
   /** Whether blame is shown for this document. */
@@ -184,6 +188,7 @@ export class DocModel {
     this.scheduleGitChanges(0);
     this.scheduleTestBlocks(0);
     this.scheduleTodos(0);
+    this.scheduleHttpRequests(0);
     if (this.blameOn) this.scheduleBlame(0);
   }
 
@@ -201,6 +206,7 @@ export class DocModel {
     clearTimeout(this.blameTimer);
     clearTimeout(this.testTimer);
     clearTimeout(this.todoTimer);
+    clearTimeout(this.httpTimer);
   }
 
   /** Runs after all queued work for this document has finished. */
@@ -256,6 +262,7 @@ export class DocModel {
     this.scheduleGitChanges(GIT_DEBOUNCE_MS);
     this.scheduleTestBlocks(GIT_DEBOUNCE_MS);
     this.scheduleTodos(GIT_DEBOUNCE_MS);
+    this.scheduleHttpRequests(GIT_DEBOUNCE_MS);
     if (this.blameOn) this.scheduleBlame(GIT_DEBOUNCE_MS);
   }
 
@@ -648,6 +655,23 @@ export class DocModel {
   setBookmarks(bookmarks: readonly BookmarkInfo[]): void {
     this.bookmarksValue = bookmarks;
     for (const pane of this.panes) pane.setBookmarks(bookmarks);
+  }
+
+  /** Asks Rust for the requests of an `.http` file (gutter run icons). */
+  scheduleHttpRequests(delay: number): void {
+    // The language name Rust reports for .http and .rest files (a core test
+    // asserts it); Rust also answers an empty list for any other document.
+    if (this.language !== "HTTP") return;
+    clearTimeout(this.httpTimer);
+    this.httpTimer = setTimeout(() => {
+      void this.enqueue(async () => {
+        if (this.panes.size === 0) return;
+        await this.pushAll();
+        const result = await commands.httpRequests(this.docId);
+        if (result.status === "error") return;
+        for (const pane of this.panes) pane.setHttpRequests(result.data);
+      });
+    }, delay);
   }
 
   toggleBlame(): void {

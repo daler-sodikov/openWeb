@@ -13,6 +13,7 @@ import {
   type FileProblems,
   type FsChangeBatch,
   type GitHunk,
+  type HttpRequestMark,
   type IndexState,
   type KeyAction,
   type KeyBinding,
@@ -40,7 +41,9 @@ import type { MenuState } from "../menu/model";
 import { overlayOpen } from "../menu/overlays";
 import "../styles/bookmarks.css";
 import { BOOKMARK_ACTIONS, BookmarksUi } from "../bookmarks/bookmarks-ui";
+import { HttpUi } from "../http/http-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
+import "../styles/http.css";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
 import { appliedTheme, setTheme } from "../theme/theme";
@@ -104,6 +107,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly git: GitUi;
   private readonly runs: RunUi;
   private readonly bookmarks: BookmarksUi;
+  private readonly http: HttpUi;
   private readonly debug: DebugUi;
   private readonly layout: IslandsLayout;
   private readonly topBar: TopBar;
@@ -228,6 +232,18 @@ export class Workbench implements PaneHost, DocHost {
       activePane: () => this.active,
       docs: () => this.docs.values(),
       showLocation: (path, line, column) => this.showLocation(path, line, column),
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+    });
+    this.http = new HttpUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      activePane: () => this.active,
       showBottom: (element) => {
         this.showBottom(element);
       },
@@ -396,6 +412,9 @@ export class Workbench implements PaneHost, DocHost {
       });
       await events.bookmarksChangedEvent.listen((event) => {
         this.bookmarks.onChanged(event.payload);
+      });
+      await events.httpFinishedEvent.listen((event) => {
+        this.http.onFinished(event.payload);
       });
       await events.debugEvent.listen((event) => {
         this.debug.onEvent(event.payload);
@@ -683,6 +702,7 @@ export class Workbench implements PaneHost, DocHost {
     try {
       const project = unwrap(await commands.openProject(path));
       this.closeEverything();
+      this.http.projectOpened();
       this.projectLabel = project.name;
       this.topBar.setProject(project.name, project.root);
       document.title = `${this.info.name} — ${project.name}`;
@@ -1204,6 +1224,21 @@ export class Workbench implements PaneHost, DocHost {
         this.active?.view.focus();
       },
     });
+    this.layout.register({
+      id: "http",
+      title: "Response",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.http.window.element,
+      glyph: "↔",
+      open: () => {
+        this.http.open();
+      },
+      close: () => {
+        this.http.window.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
@@ -1223,6 +1258,7 @@ export class Workbench implements PaneHost, DocHost {
       this.terminal.element,
       this.runs.window.element,
       this.bookmarks.window.element,
+      this.http.window.element,
       this.debug.window.element,
       this.git.commit.element,
       this.git.log.element,
@@ -1245,6 +1281,10 @@ export class Workbench implements PaneHost, DocHost {
 
   toggleBookmark(pane: EditorPane, line: number): void {
     this.bookmarks.toggleAt(pane, line);
+  }
+
+  runHttp(pane: EditorPane, line: number, mark: HttpRequestMark): void {
+    void this.http.run(pane, line, mark);
   }
 
   debugTest(pane: EditorPane, line: number): void {

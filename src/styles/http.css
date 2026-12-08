@@ -1,0 +1,126 @@
+/* HTTP client: the run icons of `.http` files and the Response window.
+   Colors and sizes come from the variables of src/styles.css and tokens.css. */
+
+.http-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.http-window[hidden],
+.http-save-form[hidden],
+.http-note[hidden],
+.http-headers[hidden],
+.http-window .vlist[hidden] {
+  display: none;
+}
+.http-toolbar {
+  flex-wrap: wrap;
+}
+.http-status {
+  font-weight: 600;
+}
+.http-status[data-state="ok"] {
+  color: var(--fr-git-added);
+}
+.http-status[data-state="redirect"],
+.http-status[data-state="running"] {
+  color: var(--fr-info);
+}
+.http-status[data-state="client"],
+.http-status[data-state="server"],
+.http-status[data-state="failed"] {
+  color: var(--fr-danger);
+}
+.http-meta,
+.http-note,
+.http-save-message {
+  color: var(--fr-text-muted);
+}
+.http-env-label {
+  margin-left: auto;
+  color: var(--fr-text-muted);
+}
+.http-select,
+.http-save-input {
+  padding: var(--ui-size-1) var(--ui-size-4);
+  border: var(--ui-size-1) solid var(--fr-border);
+  border-radius: var(--ui-size-3);
+  background: var(--fr-surface-2);
+  color: var(--fr-text);
+  font: inherit;
+}
+.http-save-form {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-size-4);
+  padding: var(--ui-size-2) var(--ui-size-8);
+}
+.http-save-input {
+  flex: 1;
+  min-width: 0;
+}
+.http-save-message[data-state="failed"] {
+  color: var(--fr-danger);
+}
+.http-tabs {
+  display: flex;
+  gap: var(--ui-size-2);
+  padding: 0 var(--ui-size-8);
+}
+.http-tabs .run-action[aria-selected="true"] {
+  background: var(--fr-surface-3, var(--fr-surface-2));
+  font-weight: 600;
+}
+.http-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.http-note {
+  padding: var(--ui-size-2) var(--ui-size-8);
+}
+.http-headers,
+.http-content .vlist {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--fr-font-code);
+}
+.http-row {
+  padding: 0 var(--ui-size-8);
+  white-space: pre;
+}
+.http-header {
+  display: flex;
+  gap: var(--ui-size-8);
+  padding: 0 var(--ui-size-8);
+}
+.http-header-name {
+  min-width: var(--ui-size-120);
+  color: var(--fr-text-muted);
+}
+.http-header-value {
+  overflow-wrap: anywhere;
+}
+
+/* Gutter run icons. */
+.cm-http-gutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-size-16);
+}
+.http-marker {
+  color: var(--fr-git-added);
+  cursor: pointer;
+  line-height: 1;
+}
+.http-marker:hover {
+  filter: brightness(1.3);
+}
+.http-marker-error {
+  color: var(--fr-danger);
+  cursor: default;
+}
