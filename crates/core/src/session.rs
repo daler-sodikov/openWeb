@@ -1078,6 +1078,8 @@ impl Session {
     /// Reloads a document from disk. The change is one undoable step (only
     /// the differing middle part is replaced, so carets elsewhere stay put);
     /// afterwards the document is unmodified. No edits if the text matches.
+    /// If reloading fails, the autosave of the recovery file is scheduled
+    /// again.
     pub async fn reload_document(
         &self,
         doc_id: DocId,
@@ -1090,7 +1092,8 @@ impl Session {
         let lsp = self.lsp_for(&handle);
         let history = self.runtime().ok().map(|r| r.history.clone());
         let bookmarks = self.runtime().ok().map(|r| r.bookmarks.clone());
-        blocking(move || {
+        let unsaved = handle.clone();
+        let result = blocking(move || {
             let file = ferrule_vfs::read_text(&handle.path).map_err(vfs_error)?;
             let mut state = handle.lock()?;
             if state.doc.version() != version {
@@ -1141,7 +1144,12 @@ impl Session {
                 status: state.status(),
             })
         })
-        .await
+        .await;
+        // An unreadable file or a stale version: the buffer keeps its text.
+        if result.is_err() {
+            self.resume_autosave(unsaved);
+        }
+        result
     }
 
     /// Puts a revision of the document's file into the buffer as one undo
@@ -1333,13 +1341,9 @@ impl Session {
             })
         })
         .await;
-        // The autosave was cancelled above and the text may not be on disk
-        // (the EditorConfig edits included): keep it in the recovery file.
+        // The text may not be on disk, the EditorConfig edits included.
         if result.is_err() {
-            match self.self_arc() {
-                Ok(session) => session.schedule_autosave(unsaved),
-                Err(err) => tracing::warn!(?err, "no autosave after the failed save"),
-            }
+            self.resume_autosave(unsaved);
         }
         // On every path, a failed save included.
         if moved.load(Ordering::Acquire) {
@@ -1482,6 +1486,15 @@ impl Session {
             return Ok(());
         };
         blocking(move || trace.flush(&samples).map_err(|e| io_error(&e))).await
+    }
+
+    /// Schedules the autosave again after a save or reload cancelled it and
+    /// then failed, so that unsaved text still reaches the recovery file.
+    fn resume_autosave(&self, handle: Arc<DocHandle>) {
+        match self.self_arc() {
+            Ok(session) => session.schedule_autosave(handle),
+            Err(err) => tracing::warn!(?err, "autosave could not be scheduled again"),
+        }
     }
 
     fn schedule_autosave(self: &Arc<Self>, handle: Arc<DocHandle>) {

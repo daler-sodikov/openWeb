@@ -311,6 +311,23 @@ async fn a_failed_save_keeps_its_editorconfig_edits_for_recovery() {
 }
 
 #[tokio::test]
+async fn a_failed_reload_keeps_the_typed_text_for_recovery() {
+    let dir = project_dir();
+    let session = slow_autosave_session(dir.path()).await;
+    let doc = session.open_document("src/app.ts".into()).await.unwrap();
+    session
+        .apply_changes(doc.doc_id, 0, vec![typing(0, "// draft\n")])
+        .await
+        .unwrap();
+
+    // Asked for with the version from before the typing.
+    let err = session.reload_document(doc.doc_id, 0).await.unwrap_err();
+    assert_eq!(err.kind, IpcErrorKind::Conflict);
+
+    assert_eq!(recovered_text(dir.path()).await, "// draft\nconst a = 1;\n");
+}
+
+#[tokio::test]
 async fn closing_a_modified_tab_keeps_its_text() {
     let dir = project_dir();
     let session = session(dir.path()).await;
