@@ -18,6 +18,12 @@ through XWayland, `GDK_BACKEND=x11` is set by the harness) or a virtual one
 (`xvfb-run -a cargo run -p ferrule-perf --release`). The app window appears
 while it runs; do not touch mouse or keyboard meanwhile.
 
+`--only typing` measures typing latency alone. `--only debug` (needs `node` on
+`PATH`) measures idle CPU and memory without a session and then with a debug
+session paused (Shift+F9 on a generated `paused.js`, the trust question
+answered with the keyboard), closes the window with the session still paused
+and lists any debuggee left behind.
+
 ## What is measured
 
 | Metric              | Method                                                                                                                                                     |
