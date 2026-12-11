@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format follows
 - Saving could fail with "Access is denied. (os error 5)" on Windows when something had the file open for a moment (a virus scanner, or the project indexer reading it). The atomic write now retries the rename for up to one second, then reports the error as before. Tests written, not run by the author: two Windows-only tests in `crates/vfs/src/text_file.rs`.
 - A failed save or reload from disk could leave the latest text out of the recovery file: both cancelled the pending autosave and nothing scheduled it again. It is now scheduled after a failure, so a crash afterwards loses neither the typed text nor the EditorConfig edits a save had made. Tests written, not run by the author: three in `crates/core/tests/integration/session.rs`.
 
+### Added (P3R-T18: TODO tool window and editor highlighting)
+
+- A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
+- Markers in comments are highlighted in the editor (bold, underlined tag; the comment color is unchanged). Rust finds them (`todo_list` for the current file); the editor only draws them and keeps them in place while typing.
+- `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
+- Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
+
 ### Added (B-T13: M5b close-out)
 
 - `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
