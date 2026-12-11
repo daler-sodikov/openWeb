@@ -1286,7 +1286,12 @@ Open, small:
   `todo_list` call, not watched. Open: macOS/Windows runs.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01; highlighting, variable
   completion, go to definition and diagnostics done, P3R-T11;
-  sending requests and the request UI are not started), npm dependency panel, local history,
+  sending requests in core, P3R-T10; the client UI, P3R-T12: run icons, Ctrl+Enter, Response
+  window, environment picker, history of the last 10 responses per file, copy and save).
+  Open from T12: the tests are written, not run (Jim runs them); the Response window has no
+  stripe icon (no allowed icon fits), no request timeout or redirect setting in the UI, a
+  response body that went to a file shows only its first 4 MiB, history is kept in memory
+  only, and the `.rest` extension is untested in the UI. Not started: npm dependency panel.
 - Local history: store, snapshots on save/reload/refactor/rollback/manual,
   retention and restore as one undo step are done (`crates/local-history`,
   `core`, P3R-T07). The session methods `local_history_*` are not registered

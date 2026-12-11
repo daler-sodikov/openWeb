@@ -1,0 +1,10 @@
+### Users
+GET {{host}}/users
+Accept: application/json
+
+### Slow
+GET {{host}}/slow
+
+### Whoami
+GET {{host}}/whoami
+X-Env: {{name}}

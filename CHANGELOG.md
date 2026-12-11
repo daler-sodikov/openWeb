@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T12: HTTP client UI)
+
+- A run icon in the gutter of every request in a `.http` file (a disabled `!` on a block with a syntax error), and Ctrl+Enter (Cmd+Enter on macOS) sends the request at the caret. The list of requests comes from Rust (`http_requests`, the same parser that sends them).
+- A Response tool window: status, time and size, Headers and Body tabs, JSON pretty-printed by Rust (`http_body(id, pretty)`; other text is shown as received), a virtualized body, Copy, Save to a file (`http_save_body`, refuses to replace a file), Cancel (or Escape) while a request runs, and the last 10 responses of each file.
+- An environment picker in the window (names only, never values); the choice also drives `.http` completion and diagnostics (`set_http_environment`).
+- The `http_*` session methods are now Tauri commands, and `http-finished-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/http/http-model.test.ts`, `crates/core/tests/integration/http.rs` (three new tests), `e2e/ui/http-client.spec.ts` (local server started by the test).
+- Demo: open `fixtures/http/ui.http` in a project that has an `http-client.env.json` with a `host` and a `name`, click the green triangle next to a request, pick an environment in the Response window, and send again: you should see the status, time, size and the pretty JSON body.
+- The chosen environment is forgotten when a project is opened or closed (in Rust and in the picker), so it cannot carry into the next project. Tests in `crates/core/tests/integration/http.rs`, written, not run by the author.
+- Opening the Response window from the bottom bar now loads the environment list and the active file's last response (the view compared the language with `http`; Rust reports `HTTP`). Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
+- The environment picker follows the active `.http` file while the Response window is open; a choice that the new file's folder does not define is dropped, as it already was on send. Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
