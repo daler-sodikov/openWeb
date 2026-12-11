@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P3R-T19: bookmarks UI)
+
+- A bookmark column in the editor gutter: a flag, or the mnemonic digit; a click toggles. Rust moves the markers when lines are inserted or removed above them and stores them with the project.
+- Key actions, IntelliJ-style defaults: toggle F11 (F3 on macOS), toggle with mnemonic Ctrl+F11 (Alt+F3) then press 0 to 9, jump with Ctrl+0 to Ctrl+9, next F2, previous Shift+F2, Bookmarks window Alt+2 (Cmd+2). All are in Find Action / Search Everywhere. A test checks that no two actions share a key.
+- A Bookmarks tool window: every bookmark of the project (virtualized), Enter or click to jump, F2 to edit the description, Delete to remove, all by keyboard.
+- The `bookmark_*` session methods are now Tauri commands and `bookmarks-changed-event` is exported to the generated bindings.
+- Tests written, not run by the author: `src/bookmarks/bookmarks-model.test.ts`, `e2e/ui/bookmarks.spec.ts`, the keymap tests in `crates/settings`.
+- Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
+- A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.

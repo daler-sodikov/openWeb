@@ -95,6 +95,8 @@ export class ConflictResolver extends Popup {
     this.body.className = "cr-body";
     this.body.dataset.testid = "cr-body";
     this.element.append(header, this.error, this.body);
+    // Alt+1 and Alt+2 also open tool windows; here they choose a side.
+    this.element.dataset.ownKeys = "Alt-1 Alt-2 Alt-3";
     this.element.addEventListener("keydown", (event) => {
       this.onKey(event);
     });
@@ -329,7 +331,8 @@ export class ConflictResolver extends Popup {
     const state = this.state;
     if (!state) return;
     // Not F7: the workbench binds it (Step Into) in the capture phase, so a
-    // dialog never sees it. Alt+1/2/3, Alt+Up/Down and Ctrl+Enter are free.
+    // dialog never sees it. Alt+1/2/3 are claimed with `data-own-keys`;
+    // Alt+Up/Down and Ctrl+Enter have no global binding.
     if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       this.go(event.key === "ArrowDown" ? 1 : -1);

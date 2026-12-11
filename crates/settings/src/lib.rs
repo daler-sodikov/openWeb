@@ -133,6 +133,36 @@ pub enum Action {
     ToggleBreakpoint,
     /// Show or hide the Debug tool window.
     ToggleDebugWindow,
+    /// Add or remove a bookmark on the caret's line.
+    ToggleBookmark,
+    /// Bookmark the caret's line with a mnemonic (0 to 9).
+    ToggleBookmarkMnemonic,
+    /// Jump to the next bookmark.
+    NextBookmark,
+    /// Jump to the previous bookmark.
+    PreviousBookmark,
+    /// Show or hide the Bookmarks tool window.
+    ToggleBookmarksWindow,
+    /// Jump to the bookmark with mnemonic 0.
+    GotoBookmark0,
+    /// Jump to the bookmark with mnemonic 1.
+    GotoBookmark1,
+    /// Jump to the bookmark with mnemonic 2.
+    GotoBookmark2,
+    /// Jump to the bookmark with mnemonic 3.
+    GotoBookmark3,
+    /// Jump to the bookmark with mnemonic 4.
+    GotoBookmark4,
+    /// Jump to the bookmark with mnemonic 5.
+    GotoBookmark5,
+    /// Jump to the bookmark with mnemonic 6.
+    GotoBookmark6,
+    /// Jump to the bookmark with mnemonic 7.
+    GotoBookmark7,
+    /// Jump to the bookmark with mnemonic 8.
+    GotoBookmark8,
+    /// Jump to the bookmark with mnemonic 9.
+    GotoBookmark9,
     /// Forget that the project is trusted: the next run asks again.
     RevokeProjectTrust,
 }
@@ -239,12 +269,27 @@ pub fn action_name(action: Action) -> &'static str {
         Action::Pause => "Pause Program",
         Action::ToggleBreakpoint => "Toggle Line Breakpoint",
         Action::ToggleDebugWindow => "Debug Tool Window",
+        Action::ToggleBookmark => "Toggle Bookmark",
+        Action::ToggleBookmarkMnemonic => "Toggle Bookmark with Mnemonic",
+        Action::NextBookmark => "Next Bookmark",
+        Action::PreviousBookmark => "Previous Bookmark",
+        Action::ToggleBookmarksWindow => "Bookmarks Tool Window",
+        Action::GotoBookmark0 => "Go to Bookmark 0",
+        Action::GotoBookmark1 => "Go to Bookmark 1",
+        Action::GotoBookmark2 => "Go to Bookmark 2",
+        Action::GotoBookmark3 => "Go to Bookmark 3",
+        Action::GotoBookmark4 => "Go to Bookmark 4",
+        Action::GotoBookmark5 => "Go to Bookmark 5",
+        Action::GotoBookmark6 => "Go to Bookmark 6",
+        Action::GotoBookmark7 => "Go to Bookmark 7",
+        Action::GotoBookmark8 => "Go to Bookmark 8",
+        Action::GotoBookmark9 => "Go to Bookmark 9",
         Action::RevokeProjectTrust => "Revoke Project Trust",
     }
 }
 
 /// Every action, in display order.
-pub const ALL_ACTIONS: [Action; 60] = [
+pub const ALL_ACTIONS: [Action; 75] = [
     Action::GotoFile,
     Action::GotoSymbol,
     Action::GotoLine,
@@ -304,6 +349,21 @@ pub const ALL_ACTIONS: [Action; 60] = [
     Action::Pause,
     Action::ToggleBreakpoint,
     Action::ToggleDebugWindow,
+    Action::ToggleBookmark,
+    Action::ToggleBookmarkMnemonic,
+    Action::NextBookmark,
+    Action::PreviousBookmark,
+    Action::ToggleBookmarksWindow,
+    Action::GotoBookmark0,
+    Action::GotoBookmark1,
+    Action::GotoBookmark2,
+    Action::GotoBookmark3,
+    Action::GotoBookmark4,
+    Action::GotoBookmark5,
+    Action::GotoBookmark6,
+    Action::GotoBookmark7,
+    Action::GotoBookmark8,
+    Action::GotoBookmark9,
     Action::RevokeProjectTrust,
 ];
 
@@ -417,6 +477,27 @@ pub fn intellij_keymap(os: KeymapOs) -> Vec<KeyBinding> {
             A::ToggleDebugWindow,
             Chord(if mac { "Mod-5" } else { "Alt-5" }),
         ),
+        bind(A::ToggleBookmark, Chord(if mac { "F3" } else { "F11" })),
+        bind(
+            A::ToggleBookmarkMnemonic,
+            Chord(if mac { "Alt-F3" } else { "Ctrl-F11" }),
+        ),
+        bind(A::NextBookmark, Chord("F2")),
+        bind(A::PreviousBookmark, Chord("Shift-F2")),
+        bind(
+            A::ToggleBookmarksWindow,
+            Chord(if mac { "Mod-2" } else { "Alt-2" }),
+        ),
+        bind(A::GotoBookmark0, Chord("Ctrl-0")),
+        bind(A::GotoBookmark1, Chord("Ctrl-1")),
+        bind(A::GotoBookmark2, Chord("Ctrl-2")),
+        bind(A::GotoBookmark3, Chord("Ctrl-3")),
+        bind(A::GotoBookmark4, Chord("Ctrl-4")),
+        bind(A::GotoBookmark5, Chord("Ctrl-5")),
+        bind(A::GotoBookmark6, Chord("Ctrl-6")),
+        bind(A::GotoBookmark7, Chord("Ctrl-7")),
+        bind(A::GotoBookmark8, Chord("Ctrl-8")),
+        bind(A::GotoBookmark9, Chord("Ctrl-9")),
     ]
 }
 
@@ -471,6 +552,21 @@ mod tests {
                 Action::Pause,
                 Action::ToggleBreakpoint,
                 Action::ToggleDebugWindow,
+                Action::ToggleBookmark,
+                Action::ToggleBookmarkMnemonic,
+                Action::NextBookmark,
+                Action::PreviousBookmark,
+                Action::ToggleBookmarksWindow,
+                Action::GotoBookmark0,
+                Action::GotoBookmark1,
+                Action::GotoBookmark2,
+                Action::GotoBookmark3,
+                Action::GotoBookmark4,
+                Action::GotoBookmark5,
+                Action::GotoBookmark6,
+                Action::GotoBookmark7,
+                Action::GotoBookmark8,
+                Action::GotoBookmark9,
             ] {
                 assert_eq!(
                     keymap.iter().filter(|b| b.action == action).count(),
