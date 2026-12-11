@@ -16,7 +16,7 @@ pub use events::PackagesChangedEvent;
 pub use events::{
     DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
     IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
+    TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -34,7 +34,7 @@ use ferrule_ipc::{
     RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
     StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
     TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
-    TraceSample, UsageResults, WorkspaceEditResult,
+    TodoPage, TodoQuery, TraceSample, UsageResults, WorkspaceEditResult,
 };
 use ferrule_ipc::{OutdatedReport, PackageModel, PackageOperation, PackageScriptMark};
 use specta_typescript::Typescript;
@@ -862,6 +862,13 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// One page of TODO markers (files with their markers, in path order).
+#[tauri::command]
+#[specta::specta]
+async fn todo_list(session: SessionState<'_>, query: TodoQuery) -> Result<TodoPage, IpcError> {
+    session.todo_list(query).await
+}
+
 /// The local-history revisions of a file, or of a folder, newest first.
 #[tauri::command]
 #[specta::specta]
@@ -1523,6 +1530,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stash_apply,
             git_stash_pop,
             git_stash_drop,
+            todo_list,
             local_history_list,
             local_history_read,
             local_history_diff,
@@ -1579,7 +1587,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitRemoteFinishedEvent,
             PackagesChangedEvent,
             RunFinishedEvent,
-            DebugEventMessage
+            DebugEventMessage,
+            TodoChangedEvent
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)
