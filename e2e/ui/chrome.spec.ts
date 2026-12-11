@@ -319,17 +319,34 @@ test.describe("editor tabs", () => {
     await openApp(page, project);
     for (const name of names) await openFile(page, name);
     const strip = page.getByTestId("tab-strip").first();
-    // The bar records its scroll position from `scroll` events, which fire on
-    // the next frame; wait for them so a rebuild cannot restore the old one.
+    // Opening the last file schedules a scroll to its tab on the next frame,
+    // and the bar records its scroll position from `scroll` events, which
+    // also fire a frame later. Let the strip settle, then reset it and wait
+    // for the bar to record that, so a rebuild cannot restore an old position.
     await strip.evaluate(
       (el) =>
         new Promise<void>((resolve) => {
-          el.scrollLeft = 0;
-          requestAnimationFrame(() => {
+          const frames = (count: number, done: () => void): void => {
             requestAnimationFrame(() => {
-              resolve();
+              if (count <= 1) done();
+              else frames(count - 1, done);
             });
-          });
+          };
+          let last = -1;
+          let stable = 0;
+          const settle = (): void => {
+            requestAnimationFrame(() => {
+              stable = el.scrollLeft === last ? stable + 1 : 0;
+              last = el.scrollLeft;
+              if (stable < 6) {
+                settle();
+                return;
+              }
+              el.scrollLeft = 0;
+              frames(3, resolve);
+            });
+          };
+          settle();
         }),
     );
     // The first change of a document rebuilds the bar (the dot appears).

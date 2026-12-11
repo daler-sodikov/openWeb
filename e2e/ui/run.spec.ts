@@ -57,6 +57,9 @@ function prepareTools(project: string): void {
       !fs.existsSync(path.join(target, "vitest", "package.json")),
       "vitest is not installed in the repository (bun install)",
     );
+    // The project copy may carry the fixture's own node_modules (CI installs
+    // Jest there); the real runs use the repository's.
+    fs.rmSync(modules, { recursive: true, force: true });
     fs.symlinkSync(target, modules, "junction");
     return;
   }

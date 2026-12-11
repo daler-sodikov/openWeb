@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (B-T43: every test suite runs in GitHub Actions)
+
+- New job `E2E real tools (<os>)` on Linux, macOS and Windows: `e2e/ui/run.spec.ts` and `e2e/ui/debug.spec.ts` with `FERRULE_E2E_REAL_RUNS=1` (real Node and its inspector, real Vitest, Jest and Playwright runs), which the sharded E2E jobs skip.
+- New job `Perf smoke (ubuntu-24.04)`: release build, then `ferrule-perf` on a 300-file project under Xvfb; the table is uploaded as the `perf-results` artifact and shown in the job summary. It is not a gate on the budgets.
+- A test skipped for a missing tool now fails CI: the `cargo test` step fails on any `skipped:` line, and the Playwright jobs set `FERRULE_REQUIRE_TOOLS=1` (`e2e/require-tools-reporter.ts`). The Rust job also installs the Vitest 3, 4 and 5 variants for `vitest_versions.rs`. Skips by platform or mode are listed in the job summary and in `docs/ARCHITECTURE.md` (section 7, CI layout).
+- Perf smoke runs without a D-Bus session bus: with it, the app waited on the runner's `xdg-desktop-portal` for longer than the harness waits for a window (`docs/ARCHITECTURE.md`, CI layout).
+- Not run locally; CI is the check.
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.

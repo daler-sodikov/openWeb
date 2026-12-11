@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
@@ -346,6 +346,19 @@ impl Drop for AppProcess {
     }
 }
 
+/// Why there is no window: whether the app still runs, and what it printed.
+fn no_window(app: &mut Child, log: &Path) -> String {
+    let state = match app.try_wait() {
+        Ok(Some(status)) => format!("the app exited ({status})"),
+        Ok(None) => "the app is still running".to_owned(),
+        Err(error) => format!("the app's state is unknown ({error})"),
+    };
+    let output = fs::read_to_string(log).unwrap_or_default();
+    let lines: Vec<&str> = output.lines().collect();
+    let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+    format!("no window: {state}\n{tail}")
+}
+
 fn launch(args: &Args, project: &Path, data: &Path, x: &X11, full: bool) -> anyhow::Result<Run> {
     launch_file(args, project, data, x, full, "main.ts", None)
 }
@@ -362,6 +375,9 @@ fn launch_file(
     during: Option<&mut dyn FnMut(Window, u32) -> anyhow::Result<()>>,
 ) -> anyhow::Result<Run> {
     let mut run = Run::default();
+    // Kept to explain a start without a window (tracing writes to stdout).
+    let log = data.join("app.log");
+    let output = fs::File::create(&log).context("cannot create the app log")?;
     let start = Instant::now();
     let mut app = AppProcess(
         Command::new(&args.app)
@@ -371,13 +387,14 @@ fn launch_file(
             .env("FERRULE_TYPING_TRACE", data.join(TRACE_FILE))
             .env("GDK_BACKEND", "x11")
             .env_remove("WAYLAND_DISPLAY")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output)
             .spawn()
             .with_context(|| format!("cannot start {}", args.app.display()))?,
     );
     let pid = app.0.id();
-    let window = wait_for(Duration::from_secs(30), || x.find_window(pid)).context("no window")?;
+    let window = wait_for(Duration::from_secs(30), || x.find_window(pid))
+        .with_context(|| no_window(&mut app.0, &log))?;
     wait_for(Duration::from_secs(30), || {
         x.has_content(window, SIDEBAR).then_some(())
     })

@@ -1519,10 +1519,58 @@ starts one full run.
   Chromium step take 196 s was `--with-deps`, which only Linux gets now.
   `bun install`, the TypeScript language server, Node and the Rust toolchain
   are fast and not cached.
+- **Every test runs in CI (B-T43).** Besides the three jobs above there are
+  two more, and a rule that a missing tool is a failure, not a skip:
+
+  | Job                         | OS                | What it runs                                                                                                                                                                                                                      |
+  | --------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `Rust (<os>)`               | Linux, macOS, Win | rustfmt (Linux), clippy twice, `cargo test --workspace` with Node, Bun, npm, Jest, Vitest 3/4/5 and the TypeScript language server installed.                                                                                     |
+  | `JS (<os>)`                 | Linux, macOS, Win | Prettier (Linux), ESLint, tsc, Vitest.                                                                                                                                                                                            |
+  | `E2E (<os>, shard i/2)`     | Linux, macOS, Win | Playwright `smoke` (real desktop binary) and `ui` (Chromium + headless backend with the scripted run and debug backends), with the TypeScript server and Node installed.                                                          |
+  | `E2E real tools (<os>)`     | Linux, macOS, Win | `ui/run.spec.ts` and `ui/debug.spec.ts` with `FERRULE_E2E_REAL_RUNS=1`: real Node and its inspector, real Vitest, Jest and Playwright runs.                                                                                       |
+  | `Perf smoke (ubuntu-24.04)` | Linux             | Release build, then `ferrule-perf` on a 300-file project under Xvfb. It must run and the app must not crash; the budgets are not a gate (shared runners are noisy). The table is the `perf-results` artifact and the job summary. |
+  | `cargo-deny`                | Linux             | Licenses, advisories, bans.                                                                                                                                                                                                       |
+
+- **Perf smoke has no D-Bus session bus.** The benchmark step sets
+  `DBUS_SESSION_BUS_ADDRESS=disabled:`. On the runner, GTK's application
+  registration waits 25 s for `xdg-desktop-portal`, whose GTK backend fails
+  to start there; a start took 31 s to reach the setup hook with the bus and
+  1 s without it, and the harness waits 30 s for a window. Its start-up times
+  therefore leave out the portal and are not comparable with a desktop
+  session's.
+- **A skip for a missing tool fails the job.** Rust tests that need a tool
+  print `skipped: <tool> ...` and pass when it is absent (so a developer
+  machine without Bun still runs the rest). The `cargo test` step runs with
+  `--show-output` and fails if any such line appears. Playwright jobs set
+  `FERRULE_REQUIRE_TOOLS=1`, which adds `e2e/require-tools-reporter.ts`: a
+  test skipped with a reason that names a missing tool or package ("not on
+  PATH", "not installed", "bun install") fails the run. Both write the skips
+  to the job summary. `FERRULE_REQUIRE_TS_SERVER=1` stays for the real-server
+  Rust tests.
+- **Skips that stay, and why.** None of these is a missing tool:
+  - `ui/menu.spec.ts`, macOS: the menu anchors are the Linux and Windows
+    labels; there are no Alt mnemonics (Option+letter types a character); no
+    F10 menu key. Four tests, skipped on macOS only.
+  - `ui/debug.spec.ts` and `ui/run.spec.ts`: tests of the scripted backends
+    skip in the real-tools job (`the scripted debugger needs fake runs`,
+    `the installed Vitest is the repository's`); the real-tool tests skip in
+    the scripted jobs (`needs FERRULE_E2E_REAL_RUNS=1`). Each runs in exactly
+    one job.
+  - `ui/terminal.spec.ts` and `ui/layout.spec.ts`: tests that need a real
+    shell skip when the backend uses the in-memory terminal
+    (`FERRULE_E2E_FAKE_TERMINAL=1`, a developer option; CI never sets it), and
+    a backend built without native terminals skips the terminal tests only
+    outside CI.
+  - Not covered at all: language servers other than
+    `typescript-language-server` (CSS, HTML, JSON, ESLint, Tailwind). No test
+    uses them yet, so CI does not install them; add the install step with the
+    first test. The perf harness reads X11 and `/proc`, so it runs on Linux
+    only (macOS and Windows are in `docs/ROADMAP.md`).
 - **Job names.** No branch has required status checks, so the jobs are
   named for what they check: `Rust (<os>)`, `JS (<os>)`,
-  `E2E (<os>, shard i/2)` and `cargo-deny`. If a branch ever requires checks,
-  require these names (and update them with the workflow).
+  `E2E (<os>, shard i/2)`, `E2E real tools (<os>)`, `Perf smoke (ubuntu-24.04)`
+  and `cargo-deny`. If a branch ever requires checks, require these names
+  (and update them with the workflow).
 - No bundling runs in CI; release bundles are built by hand with
   `bun tauri build`.
 
