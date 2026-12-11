@@ -1270,16 +1270,24 @@ Open, small:
   runs (the cancel test uses a `sh` hook), a real-network check, force with
   lease, autostash, tags.
 - TODO/FIXME: index, settings, paged `todo_list` and `todo-changed-event` are
-  done (`crates/indexer`, `core`, P3R-T08). `todo_list` is not registered as a
-  Tauri command yet and there is no UI; both belong to the TODO tool window
-  task (P3R-T18). Known gaps: markers come from highlight spans of class
+  done (`crates/indexer`, `core`, P3R-T08). The TODO tool window (`src/todo/`),
+  the `todo_list` Tauri command and the editor highlight are done (P3R-T18):
+  grouped by file, virtualized, scope (project, open files, current file) and
+  pattern filters, double click or Enter opens the line, the list reloads on
+  `todo-changed-event` (saved edits) and, for the two open-file scopes, on
+  edits of unsaved text. Known gaps of the window: no keyboard shortcut or
+  menu entry yet (a `toggleTodo` key action is generated from Rust, so it
+  needs `crates/ipc` and the menu model; the stripe button opens it), the
+  scope and pattern choices are not remembered across starts, the pattern
+  filter lists only patterns that have a marker, and the highlight marks the
+  tag only, not the rest of the comment. Tests written, not run by the author:
+  `e2e/ui/todo.spec.ts`. Known gaps of the index: markers come from highlight spans of class
   Comment, so a comment the highlighter splits around an inner token is merged
   only when the spans touch, and a language whose highlight query lacks a
   comment capture finds nothing; Markdown files (code fences included) are
   skipped on purpose; changing the patterns recomputes every file while holding
   the index write lock, so searches wait for it; settings are read on each
-  `todo_list` call, not watched. Open: macOS/Windows runs, a TODO filter by
-  pattern.
+  `todo_list` call, not watched. Open: macOS/Windows runs.
 - HTTP client (`.http` files: parser done in `crates/http-client`, P3R-T01; highlighting, variable
   completion, go to definition and diagnostics done, P3R-T11;
   sending requests and the request UI are not started), npm dependency panel, local history,

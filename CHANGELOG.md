@@ -16,6 +16,13 @@ All notable changes to this project are documented here. The format follows
 - Demo: open a file, press F11 (F3 on macOS) on a line, press Alt+2: the flag appears in the gutter and the window lists `file:line`; insert a line above and the flag follows.
 - A focused view's own key wins over the global binding: F2 in the Bookmarks list edits the description, and Alt+1/2/3 in the conflict resolver choose a side instead of opening a tool window. Tests in `src/ui/keys.test.ts`, written, not run by the author.
 
+### Added (P3R-T18: TODO tool window and editor highlighting)
+
+- A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
+- Markers in comments are highlighted in the editor (bold, underlined tag; the comment color is unchanged). Rust finds them (`todo_list` for the current file); the editor only draws them and keeps them in place while typing.
+- `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
+- Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
+
 ### Added (B-T13: M5b close-out)
 
 - `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with
