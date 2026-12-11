@@ -1,0 +1,59 @@
+/* The TODO tool window and the marker highlight in the editor. Tokens only;
+   the highlight changes weight and adds an underline, never the text color,
+   so comments keep the contrast the palette guarantees. */
+.todo-window .tool-window-header {
+  gap: var(--ui-size-8);
+}
+.todo-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-size-6);
+}
+.todo-filter {
+  padding: 0 var(--ui-size-4);
+  border: var(--ui-size-1) solid var(--fr-border);
+  border-radius: var(--ui-size-3);
+  background: var(--fr-surface);
+  color: var(--fr-text);
+  font-size: var(--ui-size-12);
+}
+.todo-note {
+  padding: var(--ui-size-3) var(--ui-size-10);
+  color: var(--fr-text-muted);
+  font-size: var(--ui-size-12);
+}
+.todo-note[hidden] {
+  display: none;
+}
+.todo-file,
+.todo-item {
+  display: flex;
+  gap: var(--ui-size-8);
+  align-items: center;
+  padding: 0 var(--ui-size-10);
+  white-space: nowrap;
+  font-size: var(--ui-size-12);
+}
+.todo-file {
+  font-weight: 600;
+}
+.todo-item {
+  padding-left: var(--ui-size-26);
+}
+.todo-count,
+.todo-location {
+  color: var(--fr-text-muted);
+  font-weight: 400;
+}
+.todo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-todo {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--fr-warning);
+  text-decoration-thickness: var(--ui-size-2);
+  text-underline-offset: var(--ui-size-2);
+}
