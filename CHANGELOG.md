@@ -672,7 +672,39 @@ Tests written, not run: CI and local runs are frozen until 7 December 2026.
   `cargo deny` fail on every branch; this is the same change as on `m5a`
   (B-T20), applied to `m6`. Only `Cargo.lock` changes.
 
-### Added (M6-1: design tokens, fonts and shared primitives)
+### Security
+
+- `url` 2.5.8 to 2.5.9 (and its dependency `form_urlencoded` 1.2.2 to 1.2.3),
+  for RUSTSEC-2026-0592: stack overflow in `Url::origin()` on deeply nested
+  `blob:` URLs. The advisory came out after our last green run and made
+
+- The window is now a dark frame with rounded panels and 6px gaps (`src/layout/`,
+  `src/styles/layout.css`). A stripe at the left edge has one button per tool
+  window (Project, Problems, Terminal, Commit, Git Log) and a bottom stripe has
+  Run. A button collapses an open window and restores a collapsed one; Alt+1
+  (Cmd+1 on macOS) does the same for Project, the other windows keep their
+  shortcuts. The stripe labels are plain text until the icon set (M6-2) lands.
+- Every panel is resizable: drag handles (the 6px gaps) between the tree and the
+  editor, the editor and the bottom tool window, the editor and a right tool
+  window, and between split editor groups. Handles show a hover and drag
+  state and the right cursor, have min and max sizes (the editor area keeps at
+  least 240 x 120 px), reset on double click and move with the arrow keys
+  (Shift for bigger steps, Home and End for the limits).
+- Sizes are remembered per tool window and per window, and the collapsed state
+  of Project is restored on start (browser `localStorage` key
+  `ferrule.layout.v1.<window>`). Bottom windows are not reopened on start: a
+  terminal or run would have to start a process.
+- A generic registry (`IslandsLayout.register`) places any tool window on the
+  left, right or bottom and gives it a stripe button, so the Debug window plugs
+  in without layout changes.
+- Fixed: the first letters of the toolbar and panel titles were cut off at the
+  left window edge. The page scrolled sideways (`overflow: hidden` still allows
+  programmatic scrolling); it now uses `overflow: clip`.
+- Removed the fixed sizes: the 260px sidebar and the 220px/260px tool window
+  heights.
+- Demo: run `bun tauri dev`, open a folder, press Alt+6, then drag the gap above
+  the Problems window up and down and the gap right of the tree left and right;
+  double-click a gap to reset it, and reopen the app to see the sizes kept.
 
 - `src/styles/tokens.css`: the Ferrule design tokens as `--ui-*` custom
   properties: dark colors from the design spec, an equally complete light
