@@ -26,6 +26,7 @@ import {
   type OpenedDocument_Serialize as OpenedDocument,
   type TestBlock,
   type TextEdit,
+  type TodoItem,
 } from "../ipc/bindings";
 import { BackendError, errorMessage, type IpcResult, unwrap } from "../ipc/result";
 import {
@@ -57,6 +58,8 @@ export interface DocPane {
   setTestBlocks(blocks: readonly TestBlock[]): void;
   /** The requests of an `.http` document (gutter run icons). */
   setHttpRequests(requests: readonly HttpRequestMark[]): void;
+  /** TODO-like markers in comments, drawn as highlights. */
+  setTodoMarks(items: readonly TodoItem[]): void;
   /** The line a paused program is on (zero-based), or null. */
   setExecutionLine(line: number | null): void;
   /** The breakpoints of this file, as Rust sent them. */
@@ -113,6 +116,8 @@ export class DocModel {
   private blameTimer: ReturnType<typeof setTimeout> | undefined;
   private testTimer: ReturnType<typeof setTimeout> | undefined;
   private httpTimer: ReturnType<typeof setTimeout> | undefined;
+  private todoTimer: ReturnType<typeof setTimeout> | undefined;
+  private todoItems: readonly TodoItem[] = [];
   /** Latest gutter hunks (for Rollback at the caret). */
   hunks: readonly GitHunk[] = [];
   /** Whether blame is shown for this document. */
@@ -170,6 +175,7 @@ export class DocModel {
   attach(pane: DocPane): void {
     this.panes.add(pane);
     if (this.executionLineValue !== null) pane.setExecutionLine(this.executionLineValue);
+    if (this.todoItems.length > 0) pane.setTodoMarks(this.todoItems);
     if (this.breakpointsValue.length > 0) pane.setBreakpoints(this.breakpointsValue);
     this.scheduleHighlights();
     this.scheduleFolds(0);
@@ -177,6 +183,7 @@ export class DocModel {
     this.scheduleGitChanges(0);
     this.scheduleTestBlocks(0);
     this.scheduleHttpRequests(0);
+    this.scheduleTodos(0);
     if (this.blameOn) this.scheduleBlame(0);
   }
 
@@ -194,6 +201,7 @@ export class DocModel {
     clearTimeout(this.blameTimer);
     clearTimeout(this.testTimer);
     clearTimeout(this.httpTimer);
+    clearTimeout(this.todoTimer);
   }
 
   /** Runs after all queued work for this document has finished. */
@@ -249,6 +257,7 @@ export class DocModel {
     this.scheduleGitChanges(GIT_DEBOUNCE_MS);
     this.scheduleTestBlocks(GIT_DEBOUNCE_MS);
     this.scheduleHttpRequests(GIT_DEBOUNCE_MS);
+    this.scheduleTodos(GIT_DEBOUNCE_MS);
     if (this.blameOn) this.scheduleBlame(GIT_DEBOUNCE_MS);
   }
 
@@ -625,6 +634,31 @@ export class DocModel {
         const result = await commands.httpRequests(this.docId);
         if (result.status === "error") return;
         for (const pane of this.panes) pane.setHttpRequests(result.data);
+      });
+    }, delay);
+  }
+
+  /** Asks Rust for the TODO markers of this document (highlight in the editor). */
+  scheduleTodos(delay: number): void {
+    clearTimeout(this.todoTimer);
+    this.todoTimer = setTimeout(() => {
+      void this.enqueue(async () => {
+        if (this.panes.size === 0) return;
+        await this.pushAll();
+        const sent = getSyncedVersion(this.hub);
+        const result = await commands.todoList({
+          scope: "currentFile",
+          docId: this.docId,
+          offset: 0,
+          limit: 1,
+        });
+        if (result.status === "error") return;
+        if (!this.isSynced(sent)) {
+          this.scheduleTodos(DIAGNOSTICS_RETRY_MS);
+          return;
+        }
+        this.todoItems = result.data.files.flatMap((file) => file.items);
+        for (const pane of this.panes) pane.setTodoMarks(this.todoItems);
       });
     }, delay);
   }

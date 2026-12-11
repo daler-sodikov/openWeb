@@ -59,6 +59,7 @@ import {
   type NavKind,
   type SignatureView_Serialize as SignatureView,
   type TestBlock,
+  type TodoItem,
 } from "../ipc/bindings";
 import { blameGutter, gitGutter, setBlame, setGitHunks } from "../git/gutter";
 import { breakpointGutter, setBreakpointMarks } from "../debug/breakpoint-gutter";
@@ -71,6 +72,7 @@ import { editorChromeExtensions, foldMarker } from "./chrome";
 import { type DocModel, type DocPane, mirrored } from "./doc-model";
 import { DoubleModifierGesture } from "./gesture";
 import { highlightField, setHighlights } from "./highlight";
+import { setTodoMarks, todoMarks } from "./todo-marks";
 import {
   colorScheme,
   colorSchemeFlag,
@@ -279,6 +281,10 @@ export class EditorPane implements DocPane {
 
   setHttpRequests(requests: readonly HttpRequestMark[]): void {
     this.view.dispatch({ effects: setHttpRequests.of(requests) });
+  }
+
+  setTodoMarks(items: readonly TodoItem[]): void {
+    this.view.dispatch({ effects: setTodoMarks.of(items) });
   }
 
   setBreakpoints(breakpoints: readonly BreakpointInfo[]): void {
@@ -611,6 +617,7 @@ export class EditorPane implements DocPane {
           },
         }),
         executionLine(),
+        todoMarks(),
         testGutter(
           (block) => {
             this.host.runTest(this, block.line);

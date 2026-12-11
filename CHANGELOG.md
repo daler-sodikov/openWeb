@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format follows
 - Opening the Response window from the bottom bar now loads the environment list and the active file's last response (the view compared the language with `http`; Rust reports `HTTP`). Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
 - The environment picker follows the active `.http` file while the Response window is open; a choice that the new file's folder does not define is dropped, as it already was on send. Test in `e2e/ui/http-client.spec.ts`, written, not run by the author.
 
+### Added (P3R-T18: TODO tool window and editor highlighting)
+
+- A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
+- Markers in comments are highlighted in the editor (bold, underlined tag; the comment color is unchanged). Rust finds them (`todo_list` for the current file); the editor only draws them and keeps them in place while typing.
+- `todo_list` is now a Tauri command and `todo-changed-event` is in the generated bindings (thin wrapper in `src-tauri/src/lib.rs`; `src/ipc/bindings.ts` is generated, not committed).
+- Tests written, not run by the author: `src/todo/todo-model.test.ts`, `src/editor/todo-marks.test.ts` (both run with vitest and pass), `e2e/ui/todo.spec.ts`.
+
 ### Added (B-T13: M5b close-out)
 
 - `e2e/ui/debug.spec.ts`: three `real Node:` tests (run with

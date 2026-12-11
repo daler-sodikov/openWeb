@@ -15,7 +15,7 @@ mod events;
 pub use events::{
     DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
     HttpFinishedEvent, IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged,
-    TauriSink, TerminalExitedEvent, TerminalFrameEvent, encode as encode_event,
+    TauriSink, TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -33,8 +33,8 @@ use ferrule_ipc::{
     RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations, RunInfo, SaveResult,
     SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug, StartRun, StartupTarget,
     TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink, TerminalList,
-    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TraceSample,
-    UsageResults, WorkspaceEditResult,
+    TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch, TodoPage, TodoQuery,
+    TraceSample, UsageResults, WorkspaceEditResult,
 };
 use specta_typescript::Typescript;
 use tauri::{Manager, Runtime, State};
@@ -861,6 +861,13 @@ async fn git_commit(
     session.git_commit(message, amend, paths).await
 }
 
+/// One page of TODO markers (files with their markers, in path order).
+#[tauri::command]
+#[specta::specta]
+async fn todo_list(session: SessionState<'_>, query: TodoQuery) -> Result<TodoPage, IpcError> {
+    session.todo_list(query).await
+}
+
 /// The local-history revisions of a file, or of a folder, newest first.
 #[tauri::command]
 #[specta::specta]
@@ -1555,6 +1562,7 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             git_stash_apply,
             git_stash_pop,
             git_stash_drop,
+            todo_list,
             local_history_list,
             local_history_read,
             local_history_diff,
@@ -1606,7 +1614,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitRemoteFinishedEvent,
             RunFinishedEvent,
             DebugEventMessage,
-            HttpFinishedEvent
+            HttpFinishedEvent,
+            TodoChangedEvent
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)

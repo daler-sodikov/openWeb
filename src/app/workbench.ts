@@ -50,6 +50,7 @@ import { TopBar, type TopBarHost } from "../topbar/top-bar";
 import { TreeView } from "../tree/tree-view";
 import { uiIcon, type UiIconName } from "../ui/icons";
 import { chordMatches, formatChord } from "../ui/keys";
+import { TodoWindow } from "../todo/todo-window";
 import { ProblemsPanel } from "./problems";
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -99,6 +100,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly statusServer = el("button", "status-server", "status-server");
   private readonly statusProblems = el("button", "status-problems", "status-problems");
   private readonly problems: ProblemsPanel;
+  private readonly todo: TodoWindow;
   private readonly terminal: TerminalWindow;
   private readonly git: GitUi;
   private readonly runs: RunUi;
@@ -141,6 +143,12 @@ export class Workbench implements PaneHost, DocHost {
     this.renderWelcome();
     this.problems = new ProblemsPanel((path, line, column) => {
       this.openLocation(path, line, column);
+    });
+    this.todo = new TodoWindow({
+      openLocation: (path, line, column) => {
+        this.openLocation(path, line, column);
+      },
+      currentDocId: () => this.active?.doc.docId ?? null,
     });
     this.problems.onChange = () => {
       this.renderProblemCounts();
@@ -372,6 +380,9 @@ export class Workbench implements PaneHost, DocHost {
       });
       await events.problemsChanged.listen((event) => {
         this.onProblemsChanged(event.payload);
+      });
+      await events.todoChangedEvent.listen(() => {
+        this.todo.changed();
       });
       await events.terminalFrameEvent.listen((event) => {
         // Runs have their own id range; their output goes to the Run window.
@@ -781,6 +792,7 @@ export class Workbench implements PaneHost, DocHost {
     this.docs.clear();
     this.focusedGroup = this.createGroup();
     this.problems.setAll([]);
+    this.todo.reset();
     this.terminal.reset();
     this.runs.reset();
     this.debug.reset();
@@ -812,6 +824,7 @@ export class Workbench implements PaneHost, DocHost {
 
   onStatus(): void {
     this.updateChrome();
+    this.todo.edited();
   }
 
   onError(doc: DocModel, message: string): void {
@@ -1152,6 +1165,22 @@ export class Workbench implements PaneHost, DocHost {
     bottom("terminal", "Terminal", ">_", "terminal", this.terminal.element, "toggleTerminal");
     bottom("commit", "Commit", "C", "check", this.git.commit.element, "toggleCommit");
     bottom("git-log", "Git Log", "G", "git-branch", this.git.log.element, "toggleGitLog");
+    this.layout.register({
+      id: "todo",
+      title: "TODO",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.todo.element,
+      glyph: "T",
+      icon: uiIcon("circle-alert"),
+      open: () => {
+        this.toggleTodo();
+      },
+      close: () => {
+        this.todo.element.hidden = true;
+        this.active?.view.focus();
+      },
+    });
     bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
     this.layout.register({
       id: "http",
@@ -1171,10 +1200,19 @@ export class Workbench implements PaneHost, DocHost {
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
   }
 
+  /** Shows the TODO window, or hides it when it is open. */
+  private toggleTodo(): void {
+    if (!this.requireProject()) return;
+    if (!this.todo.visible) this.showBottom(this.todo.element);
+    this.todo.toggle();
+    if (!this.todo.visible) this.active?.view.focus();
+  }
+
   /** Bottom tool windows share the space: showing one hides the others. */
   private showBottom(element: HTMLElement | null): void {
     for (const other of [
       this.problems.element,
+      this.todo.element,
       this.terminal.element,
       this.runs.window.element,
       this.http.window.element,
