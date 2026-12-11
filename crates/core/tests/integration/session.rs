@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferrule_core::{NoEvents, Session};
 use ferrule_ipc::{
@@ -193,6 +193,98 @@ async fn multi_cursor_commands() {
         .await
         .unwrap_err();
     assert_eq!(err.kind, IpcErrorKind::Conflict);
+}
+
+/// How long a test waits for the autosave to write a recovery file.
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The names in the recovery directory under `dir`.
+fn recovery_files(dir: &Path) -> std::io::Result<Vec<String>> {
+    fs::read_dir(dir.join("data/recovery"))?
+        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect()
+}
+
+/// Waits until the autosave has put a recovery file in place. The write (temp
+/// file, flush, rename) runs on a blocking thread and has no fixed duration; a
+/// `.json` file that exists is complete, because it arrives by rename. A failed
+/// write is only logged and never retried, so it ends in the panic here.
+async fn wait_for_recovery_file(dir: &Path) {
+    let start = Instant::now();
+    loop {
+        let files = recovery_files(dir);
+        if files
+            .as_ref()
+            .is_ok_and(|names| names.iter().any(|name| name.ends_with(".json")))
+        {
+            return;
+        }
+        assert!(
+            start.elapsed() < RECOVERY_TIMEOUT,
+            "no recovery file after {RECOVERY_TIMEOUT:?}: {files:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Temporary (B-T48): the same measurement under load, many scenarios at once
+/// as in a parallel test run. Always fails, to print the numbers in the CI log.
+#[test]
+fn diagnose_recovery_write_time() {
+    let workers: Vec<_> = (0..16)
+        .map(|_| {
+            std::thread::spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(measure_recovery_writes(15))
+            })
+        })
+        .collect();
+    let mut times = Vec::new();
+    let mut not_restored = 0;
+    for worker in workers {
+        let (worker_times, worker_not_restored) = worker.join().unwrap();
+        times.extend(worker_times);
+        not_restored += worker_not_restored;
+    }
+    times.sort();
+    let over = times.iter().filter(|t| **t > AUTOSAVE * 10).count();
+    let count = times.len();
+    panic!(
+        "DIAGNOSTIC LOAD min {:?} median {:?} p90 {:?} max {:?}, over 200 ms: {over}/{count}, \
+         present but not restored: {not_restored}",
+        times[0],
+        times[count / 2],
+        times[count * 9 / 10],
+        times[count - 1]
+    );
+}
+
+async fn measure_recovery_writes(rounds: usize) -> (Vec<Duration>, usize) {
+    let mut times = Vec::new();
+    let mut not_restored = 0;
+    for _ in 0..rounds {
+        let dir = project_dir();
+        let first = session(dir.path()).await;
+        let doc = first.open_document("src/app.ts".into()).await.unwrap();
+        let start = Instant::now();
+        first
+            .apply_changes(doc.doc_id, 0, vec![typing(0, "// draft\n")])
+            .await
+            .unwrap();
+        wait_for_recovery_file(dir.path()).await;
+        times.push(start.elapsed());
+        let second = session(dir.path()).await;
+        let doc = second.open_document("src/app.ts".into()).await.unwrap();
+        if !doc.restored {
+            not_restored += 1;
+        }
+        first.close_project().await.unwrap();
+        second.close_project().await.unwrap();
+    }
+    (times, not_restored)
 }
 
 #[tokio::test]
