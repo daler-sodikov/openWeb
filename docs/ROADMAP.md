@@ -1327,6 +1327,23 @@ Open, small:
   not resolved; Windows has run none of this yet (npm and Yarn shims go
   through `cmd.exe`, which refuses scoped names with `^`, `%`, `&` and the
   like).
+- Dependencies tool window (P3R-T14): packages and workspaces, dependencies by
+  section with declared and installed versions, outdated badges after an
+  explicit check (with the trust question), install, add, remove and update
+  as runs (output in the Run window), scripts with run buttons that reuse or
+  create run configurations, all lists virtualized and keyboard operable
+  (`src/npm`, `e2e/ui/npm.spec.ts`). The package commands and
+  `PackagesChangedEvent` are registered in `src-tauri` (own block). The
+  Playwright backend runs with fake runs, which only print a command, so the
+  spec checks the command a button started and lets `e2e/fake-bin` (a fake
+  `bun` for Linux, macOS and Windows) change `package.json` as the manager
+  would; only the outdated check really starts it (`bun` found on the
+  backend's `PATH`). The gutter run icons on the scripts of an open
+  `package.json` come from `package_script_marks` (core, reads the buffer with
+  the JSON grammar; the finder is in `ferrule-lang-js`). Not done: no shortcut and no
+  Search Everywhere entry for the window (that needs `KeyAction` variants in
+  settings); the window hides when a command starts, because the Run window
+  takes the bottom space; macOS and Windows runs.
 - HTTP client (`.http` files), local history, TODO,
   sending requests done in the same crate and in `core`, P3R-T10. The executor
   has no IPC commands yet: `http_run`, `http_cancel`, `http_environments` and

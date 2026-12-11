@@ -13,6 +13,7 @@ import {
   type FileProblems,
   type FsChangeBatch,
   type GitHunk,
+  type PackageScriptMark,
   type IndexState,
   type KeyAction,
   type KeyBinding,
@@ -38,6 +39,7 @@ import { DEBUG_ACTIONS, DebugUi } from "../debug/debug-ui";
 import { IslandsLayout } from "../layout";
 import type { MenuState } from "../menu/model";
 import { overlayOpen } from "../menu/overlays";
+import { NpmUi } from "../npm/npm-ui";
 import { RUN_ACTIONS, RunUi } from "../run/run-ui";
 import { StatusBar } from "../statusbar/status-bar";
 import { TerminalWindow } from "../terminal/window";
@@ -102,6 +104,7 @@ export class Workbench implements PaneHost, DocHost {
   private readonly git: GitUi;
   private readonly runs: RunUi;
   private readonly debug: DebugUi;
+  private readonly npm: NpmUi;
   private readonly layout: IslandsLayout;
   private readonly topBar: TopBar;
   private readonly statusBar: StatusBar;
@@ -217,6 +220,21 @@ export class Workbench implements PaneHost, DocHost {
       debugStarted: (session) => {
         this.debug.started(session);
       },
+    });
+    this.npm = new NpmUi({
+      notify: (message) => {
+        this.notify(message);
+      },
+      showBottom: (element) => {
+        this.showBottom(element);
+      },
+      focusEditor: () => {
+        this.active?.view.focus();
+      },
+      showPopup: (popup) => {
+        this.showPopup(popup);
+      },
+      launch: (call, options) => this.runs.launch(call, options),
     });
     this.debug = new DebugUi({
       notify: (message) => {
@@ -375,6 +393,10 @@ export class Workbench implements PaneHost, DocHost {
       });
       await events.runFinishedEvent.listen((event) => {
         this.runs.onFinished(event.payload);
+        this.npm.onRunFinished();
+      });
+      await events.packagesChangedEvent.listen(() => {
+        this.npm.onPackagesChanged();
       });
       await events.debugEvent.listen((event) => {
         this.debug.onEvent(event.payload);
@@ -775,6 +797,7 @@ export class Workbench implements PaneHost, DocHost {
     this.todo.reset();
     this.terminal.reset();
     this.runs.reset();
+    this.npm.reset();
     this.debug.reset();
     this.git.reset();
     this.serverStatus = null;
@@ -1162,6 +1185,21 @@ export class Workbench implements PaneHost, DocHost {
     });
     bottom("run", "Run", "▶", "play", this.runs.window.element, "toggleRunWindow", "bottom");
     bottom("debug", "Debug", "D", "bug", this.debug.window.element, "toggleDebugWindow", "bottom");
+    this.layout.register({
+      id: "npm",
+      title: "Dependencies",
+      side: "bottom",
+      stripe: "bottom",
+      element: this.npm.window.element,
+      glyph: "N",
+      open: () => {
+        this.npm.toggle();
+      },
+      close: () => {
+        this.npm.window.hide();
+        this.active?.view.focus();
+      },
+    });
   }
 
   /** Shows the TODO window, or hides it when it is open. */
@@ -1180,6 +1218,7 @@ export class Workbench implements PaneHost, DocHost {
       this.terminal.element,
       this.runs.window.element,
       this.debug.window.element,
+      this.npm.window.element,
       this.git.commit.element,
       this.git.log.element,
     ]) {
@@ -1201,6 +1240,10 @@ export class Workbench implements PaneHost, DocHost {
 
   debugTest(pane: EditorPane, line: number): void {
     this.runs.debugAt(pane, line);
+  }
+
+  runPackageScript(_pane: EditorPane, mark: PackageScriptMark): void {
+    this.npm.runScriptIn(mark.dir, mark.name);
   }
 
   showHunk(pane: EditorPane, hunk: GitHunk, event: MouseEvent): void {
