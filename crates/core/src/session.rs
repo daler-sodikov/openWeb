@@ -245,6 +245,8 @@ pub struct Session {
     started: Instant,
     data_dir: PathBuf,
     pub(crate) settings_file: PathBuf,
+    /// The settings schema's files and change events.
+    pub(crate) settings: Arc<crate::settings::Settings>,
     terminal_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     run_backend: Option<Arc<dyn ferrule_terminal::Backend>>,
     debug_connector: Option<Arc<dyn crate::debug::DebugConnector>>,
@@ -382,6 +384,10 @@ impl Session {
             autosave_delay,
             started: Instant::now(),
             data_dir,
+            settings: Arc::new(crate::settings::Settings::new(
+                settings_file.clone(),
+                sink.clone(),
+            )),
             settings_file,
             run_backend: run_backend.or_else(|| terminal_backend.clone()),
             debug_connector,
@@ -459,6 +465,7 @@ impl Session {
         let data_dir = self.data_dir.clone();
         let sink = self.sink.clone();
         let settings_file = self.settings_file.clone();
+        let settings = self.settings.clone();
         let session = Arc::downgrade(self);
         let backends = crate::project_runtime::Backends {
             terminal: self.terminal_backend.clone(),
@@ -472,6 +479,7 @@ impl Session {
                 &data_dir,
                 sink,
                 settings_file,
+                settings,
                 session,
                 backends,
             )))
@@ -528,6 +536,8 @@ impl Session {
         if let Ok(mut slot) = runtime.index_task.lock() {
             *slot = Some(task);
         }
+        // The project's settings file applies now.
+        self.settings_layers_changed().await;
         Ok(ipc::ProjectInfo {
             name: project.name().to_owned(),
             root: project.root().to_string_lossy().into_owned(),
@@ -556,6 +566,8 @@ impl Session {
             Some(runtime) => runtime.shut_down().await,
             None => Vec::new(),
         };
+        // The project's settings file no longer applies.
+        self.settings_layers_changed().await;
         Ok(ipc::ProjectCloseReport { still_running })
     }
 

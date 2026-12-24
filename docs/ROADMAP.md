@@ -1234,6 +1234,27 @@ Open, small:
 
 ## After M5 (feature scope phases 3 and 4)
 
+- Settings schema (SET-1, P4P-T04): every setting is declared once in
+  `crates/settings` (`SCHEMA`: key, type, default, category, description,
+  allowed values or range, scope user/project/both); layers are the defaults,
+  the user `settings.json`, the project `.ferrule/settings.json` and, per
+  document, EditorConfig. `core` serves the schema, the effective values with
+  their source layer and ignored values with the reason, writes and resets one
+  key (unknown keys and key order kept, atomic write, a file that is not valid
+  JSON is refused, not overwritten), and sends `settings-changed-event` after
+  a write, an edit by hand (seen by the project watcher) or a project open or
+  close. Program paths (`typescript.serverPath`, `terminal.*`, `git.path`) and
+  `localHistory.*` are user-only; `todo.*` may also be set per project. The
+  five existing reads (TypeScript server, terminal shell, git, TODO, local
+  history) go through the schema; one intended difference: a single value of
+  the wrong type now drops only that key, not the whole file. Tauri commands
+  `settings_schema`, `settings_values`, `settings_set`, `settings_reset` and
+  `settings-changed-event` are registered (thin wrappers). Open: the settings
+  UI (SET-2), the layout state still in `localStorage`,
+  features re-reading a changed value without a restart (TODO patterns, local
+  history limits), the user file's folder is watched only if it exists when the
+  project is indexed, and no test was written or run for SET-1 (by the user's
+  instruction of 2026-12-24; the user tests by hand).
 - Commit graph: lanes, labels, branch and author filters and paging are done (P3R-T06). Open: the perf run and all new tests have not been run; date order can show a lane left open when commit dates run backwards; deep pages without a commit-graph file cost about 300 ms at 100 000 commits.
 - Git stash: push (message, untracked), list, files, diff, apply, pop and drop
   are done in `crates/git`, `core` and the Commit window (P3R-T05). Known gaps:

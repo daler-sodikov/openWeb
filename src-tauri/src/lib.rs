@@ -14,8 +14,8 @@ mod events;
 
 pub use events::{
     DebugEventMessage, FsChanged, GitRemoteFinishedEvent, GitRemoteProgressEvent, GitStatusEvent,
-    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, TauriSink,
-    TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent, encode as encode_event,
+    IndexStatus, ProblemsChanged, RunFinishedEvent, ServerStatusChanged, SettingsChangedEvent,
+    TauriSink, TerminalExitedEvent, TerminalFrameEvent, TodoChangedEvent, encode as encode_event,
 };
 
 use ferrule_core::{Session, SessionConfig};
@@ -30,7 +30,8 @@ use ferrule_ipc::{
     HistoryRevision, HistorySnapshot, HoverResult, IpcError, KeyBinding, NavKind, NavTarget,
     OpenedDocument, PROTOCOL_VERSION, ProjectCloseReport, ProjectInfo, RUN_ID_BASE,
     RefactoringPreview, RemoteUpdate, RenameTarget, ReplaceResult, RunConfig, RunConfigurations,
-    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SignatureView, StartDebug,
+    RunInfo, SaveResult, SearchResults, SearchTab, ServerStatus, SettingDescriptor,
+    SettingEffective, SettingReset, SettingWrite, SettingsValues, SignatureView, StartDebug,
     StartRun, StartupTarget, TERMINAL_FLAGS, TerminalCell, TerminalInfo, TerminalKey, TerminalLink,
     TerminalList, TerminalSelectionKind, TerminalSize, TestBlocks, TestTarget, TextSearch,
     TodoPage, TodoQuery, TraceSample, UsageResults, WorkspaceEditResult,
@@ -867,6 +868,41 @@ async fn todo_list(session: SessionState<'_>, query: TodoQuery) -> Result<TodoPa
     session.todo_list(query).await
 }
 
+/// Every declared setting: key, type, default, category, description,
+/// allowed values and the files it may be set in.
+#[tauri::command]
+#[specta::specta]
+async fn settings_schema() -> Vec<SettingDescriptor> {
+    ferrule_core::settings_schema()
+}
+
+/// Every setting's effective value and the layer it comes from.
+#[tauri::command]
+#[specta::specta]
+async fn settings_values(session: SessionState<'_>) -> Result<SettingsValues, IpcError> {
+    session.settings_values().await
+}
+
+/// Sets one setting in the user or project settings file.
+#[tauri::command]
+#[specta::specta]
+async fn settings_set(
+    session: SessionState<'_>,
+    write: SettingWrite,
+) -> Result<SettingEffective, IpcError> {
+    session.settings_set(write).await
+}
+
+/// Removes one setting from the user or project settings file.
+#[tauri::command]
+#[specta::specta]
+async fn settings_reset(
+    session: SessionState<'_>,
+    reset: SettingReset,
+) -> Result<SettingEffective, IpcError> {
+    session.settings_reset(reset).await
+}
+
 /// The local-history revisions of a file, or of a folder, newest first.
 #[tauri::command]
 #[specta::specta]
@@ -1519,6 +1555,10 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             debug_at,
             test_blocks,
             runs,
+            settings_schema,
+            settings_values,
+            settings_set,
+            settings_reset,
         ])
         .events(tauri_specta::collect_events![
             FsChanged,
@@ -1532,7 +1572,8 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             GitRemoteFinishedEvent,
             RunFinishedEvent,
             DebugEventMessage,
-            TodoChangedEvent
+            TodoChangedEvent,
+            SettingsChangedEvent
         ])
         .constant("PROTOCOL_VERSION", PROTOCOL_VERSION)
         .constant("TERMINAL_FLAGS", TERMINAL_FLAGS)

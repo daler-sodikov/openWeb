@@ -318,8 +318,18 @@ impl LanguageService {
         let found = match find_in_dir(&local_bin, program) {
             Some(path) => path,
             None => {
-                let settings = ferrule_settings::load_user_settings(&self.settings_file)?;
-                match settings.typescript_server_path {
+                let settings =
+                    crate::settings::read_settings(&self.settings_file, Some(self.project.root()));
+                // An unreadable user file is an error here, as before: the
+                // user set something, and the server may be the one meant.
+                if let Some((_, problem)) = settings
+                    .file_problems()
+                    .iter()
+                    .find(|(layer, _)| *layer == ferrule_settings::Layer::User)
+                {
+                    return Err(problem.clone());
+                }
+                match settings.path(ferrule_settings::keys::TYPESCRIPT_SERVER_PATH) {
                     Some(path) if is_executable(&path) => path,
                     Some(path) => {
                         return Err(format!(

@@ -1,14 +1,24 @@
 //! Layered settings and keymap presets.
 //!
 //! Contents: the IntelliJ-style key bindings, EditorConfig resolution
-//! ([`resolve_editorconfig`]) and the user settings file
-//! ([`load_user_settings`]). Project settings files come later
-//! (`docs/ROADMAP.md`).
+//! ([`resolve_editorconfig`]), the settings schema ([`SCHEMA`]: every
+//! setting declared once), the layered resolution of the user and project
+//! settings files ([`resolve_settings`]), the edits that write one setting
+//! ([`set_in_text`], [`remove_in_text`]) and the typed views features read
+//! ([`UserSettings`]). This crate does no writing; `ferrule-core` writes the
+//! files and sends the change events.
 
 mod editorconfig;
+mod layers;
+mod schema;
 mod user;
 
 pub use editorconfig::{EditorConfig, EndOfLine, IndentStyle, resolve as resolve_editorconfig};
+pub use layers::{
+    Effective, Layer, LayerContent, LayerFile, Resolved, SettingError, SettingErrorKind,
+    SettingValue, remove_in_text, resolve as resolve_settings, set_in_text, validate, writable,
+};
+pub use schema::{DefaultValue, SCHEMA, SettingDef, SettingKind, SettingScope, keys, setting};
 pub use user::{LocalHistorySettings, TodoScope, TodoSettings, UserSettings, load_user_settings};
 
 /// Editor actions that have key bindings.

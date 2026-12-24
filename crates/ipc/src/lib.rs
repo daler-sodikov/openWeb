@@ -2903,6 +2903,187 @@ pub struct BookmarksChanged {
     pub bookmarks: Vec<BookmarkInfo>,
 }
 
+/// Where a setting's effective value comes from (`settings_values`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingLayer {
+    /// The built-in default.
+    Default,
+    /// The user settings file (`settings.json` in the app config folder).
+    User,
+    /// The project settings file (`.ferrule/settings.json`).
+    Project,
+}
+
+/// A settings file that can be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingTarget {
+    /// The user settings file.
+    User,
+    /// The open project's settings file.
+    Project,
+}
+
+/// The files a setting may be set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingScope {
+    /// Only the user settings (everything that names a program to run).
+    User,
+    /// Only the project settings.
+    Project,
+    /// Either; the project value wins.
+    Both,
+}
+
+/// A setting's value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum SettingValue {
+    /// No value: the feature's own fallback applies.
+    Unset,
+    /// A boolean.
+    Bool {
+        /// The value.
+        value: bool,
+    },
+    /// A whole number.
+    Integer {
+        /// The value.
+        value: u32,
+    },
+    /// A string, a path or one of an enum's values.
+    String {
+        /// The value.
+        value: String,
+    },
+    /// A list of strings.
+    StringList {
+        /// The value.
+        value: Vec<String>,
+    },
+}
+
+/// A setting's type, with its allowed values or range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum SettingKind {
+    /// `true` or `false`.
+    Bool,
+    /// A whole number in `min..=max`.
+    Integer {
+        /// Smallest allowed value.
+        min: u32,
+        /// Largest allowed value.
+        max: u32,
+    },
+    /// Any string.
+    String,
+    /// A path to a file.
+    Path,
+    /// A list of strings.
+    StringList,
+    /// One of `values`.
+    Enum {
+        /// The allowed values.
+        values: Vec<String>,
+    },
+}
+
+/// The declaration of one setting (`settings_schema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingDescriptor {
+    /// Dotted key (`todo.scope`).
+    pub key: String,
+    /// Type and allowed values.
+    pub kind: SettingKind,
+    /// The built-in default.
+    pub default: SettingValue,
+    /// Where the settings UI lists it.
+    pub category: String,
+    /// One sentence for the settings UI.
+    pub description: String,
+    /// The files it may be set in.
+    pub scope: SettingScope,
+}
+
+/// A setting's effective value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingEffective {
+    /// Dotted key.
+    pub key: String,
+    /// The value that applies.
+    pub value: SettingValue,
+    /// The layer it comes from.
+    pub source: SettingLayer,
+    /// Values in the settings files that were ignored, and why (wrong type,
+    /// out of range, or not allowed in that file).
+    pub problems: Vec<String>,
+}
+
+/// A settings file whose values do not apply at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsFileProblem {
+    /// The file.
+    pub layer: SettingTarget,
+    /// Why (unreadable, not valid JSON, not an object).
+    pub message: String,
+}
+
+/// Every setting's effective value (`settings_values`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsValues {
+    /// In schema order.
+    pub values: Vec<SettingEffective>,
+    /// Files that are ignored entirely.
+    pub file_problems: Vec<SettingsFileProblem>,
+    /// The user settings file, for display.
+    pub user_file: String,
+    /// The project settings file, for display; `None` without a project.
+    pub project_file: Option<String>,
+}
+
+/// Sets one setting in one file (`settings_set`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingWrite {
+    /// The file to write.
+    pub target: SettingTarget,
+    /// Dotted key.
+    pub key: String,
+    /// The new value; [`SettingValue::Unset`] is refused (use
+    /// `settings_reset`).
+    pub value: SettingValue,
+}
+
+/// Removes one setting from one file, so a lower layer applies again
+/// (`settings_reset`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingReset {
+    /// The file to change.
+    pub target: SettingTarget,
+    /// Dotted key.
+    pub key: String,
+}
+
+/// Effective values changed (`settings-changed-event`): by a write through
+/// IPC, by an edit of a settings file on disk, or because a project with
+/// its own settings was opened or closed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsChanged {
+    /// The settings whose value, source or problems changed.
+    pub values: Vec<SettingEffective>,
+    /// Files that are ignored entirely, after the change.
+    pub file_problems: Vec<SettingsFileProblem>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

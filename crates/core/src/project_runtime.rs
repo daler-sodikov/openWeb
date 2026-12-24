@@ -55,8 +55,12 @@ pub(crate) struct ProjectRuntime {
     pub runs: Arc<crate::runs::Runs>,
     /// Debug sessions (each one is also a run).
     pub debug: Arc<crate::debug::Debugs>,
-    /// The user settings file (the TODO patterns are read from it).
+    /// The user settings file (the TODO patterns are read from it, and
+    /// from the project settings file).
     pub settings_file: PathBuf,
+    /// The session's settings: edits of the settings files found by the
+    /// watcher are reported through it.
+    pub settings: Arc<crate::settings::Settings>,
     /// Snapshots of the project's files (local history).
     pub history: Arc<crate::history::LocalHistory>,
     /// The package model (`package.json` files, lock files).
@@ -123,6 +127,7 @@ impl ProjectRuntime {
         data_dir: &Path,
         sink: Arc<dyn EventSink>,
         settings_file: PathBuf,
+        settings: Arc<crate::settings::Settings>,
         session: Weak<Session>,
         backends: Backends,
     ) -> Self {
@@ -154,12 +159,11 @@ impl ProjectRuntime {
         );
         let debug = crate::debug::Debugs::new(sink.clone(), debug_connector, breakpoints);
         let cancel = CancellationToken::new();
-        let history_settings = ferrule_settings::load_user_settings(&settings_file)
-            .map(|s| s.local_history)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "settings unreadable; local history uses its defaults");
-                ferrule_settings::LocalHistorySettings::default()
-            });
+        let history_settings = {
+            let resolved = crate::settings::read_settings(&settings_file, Some(project.root()));
+            crate::settings::warn_file_problems(&resolved, "local history");
+            resolved.local_history()
+        };
         let history = Arc::new(crate::history::LocalHistory::open(
             data_dir.join("history").join(&hash),
             &history_settings,
@@ -205,6 +209,7 @@ impl ProjectRuntime {
             runs,
             debug,
             settings_file: todo_settings_file,
+            settings,
             history,
             packages: crate::packages::Packages::default(),
             http,
@@ -384,7 +389,8 @@ pub(crate) fn index_project(
     let cached = Index::load_cache(&runtime.cache_file, &root);
     let cancel = runtime.cancel.clone();
     let started = std::time::Instant::now();
-    let matcher = crate::todo::matcher_from_settings(&runtime.settings_file).0;
+    let matcher =
+        crate::todo::matcher_from_settings(&runtime.settings_file, Some(root.as_path())).0;
     let Some((index, stats)) =
         Index::build_with(&root, registry, matcher, cached, &|| cancel.is_cancelled())
     else {
@@ -422,6 +428,18 @@ pub(crate) fn index_project(
                     tracing::warn!(?dir, %err, "cannot watch directory");
                 }
             }
+            // Edits of the settings files by hand: the project's `.ferrule`
+            // folder (also when `.gitignore` excludes it) and the folder of
+            // the user file. A folder that does not exist yet is not watched.
+            let settings_dirs = [
+                Some(root.join(".ferrule")),
+                runtime.settings.user_dir().map(Path::to_path_buf),
+            ];
+            for dir in settings_dirs.into_iter().flatten().filter(|d| d.is_dir()) {
+                if let Err(err) = watcher.watch_dir(&dir) {
+                    tracing::warn!(?dir, %err, "cannot watch the settings folder");
+                }
+            }
             tracing::info!(dirs = watcher.watched_count(), "watching project");
             if let Ok(mut watcher_slot) = runtime.watcher.lock() {
                 *watcher_slot = Some(watcher);
@@ -438,6 +456,31 @@ pub(crate) fn index_project(
     }));
 }
 
+/// Re-reads the settings when a batch touches a settings file, and starts
+/// watching a `.ferrule` folder that was just created. Skipped once the
+/// project is closing: its settings no longer apply.
+fn settings_files_changed(runtime: &ProjectRuntime, paths: &[PathBuf]) {
+    if runtime.cancel.is_cancelled() {
+        return;
+    }
+    let root = runtime.project.root();
+    if !paths
+        .iter()
+        .any(|path| runtime.settings.is_settings_path(path, root))
+    {
+        return;
+    }
+    let dir = root.join(".ferrule");
+    if dir.is_dir()
+        && let Ok(mut slot) = runtime.watcher.lock()
+        && let Some(watcher) = slot.as_mut()
+        && let Err(err) = watcher.watch_dir(&dir)
+    {
+        tracing::warn!(?dir, %err, "cannot watch the settings folder");
+    }
+    runtime.settings.refresh(Some(root));
+}
+
 /// Updates the index and the watched directories for a batch of changed
 /// paths, then tells the frontend.
 fn on_fs_change(
@@ -447,6 +490,7 @@ fn on_fs_change(
     paths: Vec<PathBuf>,
 ) {
     let project = &runtime.project;
+    settings_files_changed(runtime, &paths);
     let paths: Vec<PathBuf> = paths
         .into_iter()
         .filter(|p| p.starts_with(project.root()))

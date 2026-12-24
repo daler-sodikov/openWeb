@@ -1,6 +1,7 @@
 //! The TODO view's data: markers in comments, from the project index (the
 //! whole project) or from the open documents' current text. Patterns, case
-//! sensitivity and the default scope come from the user settings.
+//! sensitivity and the default scope come from the settings (`todo.*`, user
+//! or project file).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,15 +16,15 @@ use crate::session::{Session, blocking};
 /// Files per page when the request does not say.
 const DEFAULT_PAGE: u32 = 50;
 
-/// The matcher for the settings file, and the scope it asks for. A
-/// settings file that cannot be read gives the defaults.
-pub(crate) fn matcher_from_settings(settings_file: &Path) -> (Arc<TodoMatcher>, TodoScope) {
-    let settings = ferrule_settings::load_user_settings(settings_file)
-        .map(|s| s.todo)
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "settings unreadable; the TODO view uses its defaults");
-            ferrule_settings::TodoSettings::default()
-        });
+/// The matcher for the settings, and the scope they ask for. A settings
+/// file that cannot be read gives the defaults.
+pub(crate) fn matcher_from_settings(
+    settings_file: &Path,
+    project_root: Option<&Path>,
+) -> (Arc<TodoMatcher>, TodoScope) {
+    let resolved = crate::settings::read_settings(settings_file, project_root);
+    crate::settings::warn_file_problems(&resolved, "the TODO view");
+    let settings = resolved.todo();
     let defaults = TodoConfig::default();
     let config = TodoConfig {
         patterns: settings.patterns.unwrap_or(defaults.patterns),
@@ -102,7 +103,8 @@ impl Session {
     pub async fn todo_list(&self, query: ipc::TodoQuery) -> Result<ipc::TodoPage, IpcError> {
         let runtime = self.runtime()?;
         let registry = self.registry.clone();
-        let (matcher, default_scope) = matcher_from_settings(&self.settings_file);
+        let (matcher, default_scope) =
+            matcher_from_settings(&self.settings_file, Some(runtime.project.root()));
         let scope = query.scope.map_or(default_scope, scope_from_ipc);
         let invalid = matcher.invalid().to_vec();
 
