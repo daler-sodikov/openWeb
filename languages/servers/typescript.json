@@ -1,0 +1,33 @@
+{
+  "id": "typescript",
+  "name": "TypeScript",
+  "priority": 0,
+  "program": "typescript-language-server",
+  "args": ["--stdio"],
+  "setting": "typescript.serverPath",
+  "installHint": "install it with `bun add -g typescript-language-server typescript` (or npm/pnpm), or set typescript.serverPath in settings.json",
+  "languages": {
+    "ts": "typescript",
+    "mts": "typescript",
+    "cts": "typescript",
+    "tsx": "typescriptreact",
+    "js": "javascript",
+    "mjs": "javascript",
+    "cjs": "javascript",
+    "jsx": "javascriptreact"
+  },
+  "watch": ["json"],
+  "startWhen": null,
+  "initializationOptions": {
+    "hostInfo": "ferrule",
+    "preferences": {
+      "includeCompletionsForModuleExports": true,
+      "includeCompletionsWithInsertText": true,
+      "includeCompletionsWithSnippetText": true,
+      "includeAutomaticOptionalChainCompletions": true,
+      "importModuleSpecifierPreference": "shortest",
+      "quotePreference": "auto"
+    }
+  },
+  "settings": null
+}

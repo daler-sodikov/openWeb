@@ -8,20 +8,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ferrule_buffer::{LinePos, Rope};
-use ferrule_ipc::{self as ipc, DocId, IpcError, IpcErrorKind};
+use ferrule_ipc::{self as ipc, DocId, IpcError};
 use ferrule_lsp_client::lsp_types::request::{
     GotoDefinition, GotoImplementation, GotoTypeDefinition, HoverRequest, Request,
 };
 use ferrule_lsp_client::lsp_types::{
-    GotoDefinitionParams, GotoDefinitionResponse, HoverContents, HoverParams, MarkedString,
-    MarkupKind, PartialResultParams, Position, Range, TextDocumentIdentifier,
-    TextDocumentPositionParams, Uri, WorkDoneProgressParams,
+    GotoDefinitionParams, GotoDefinitionResponse, HoverContents, HoverParams,
+    HoverProviderCapability, ImplementationProviderCapability, MarkedString, MarkupKind,
+    PartialResultParams, Position, Range, ServerCapabilities, TextDocumentIdentifier,
+    TextDocumentPositionParams, TypeDefinitionProviderCapability, Uri, WorkDoneProgressParams,
 };
 use ferrule_lsp_client::{PendingRequest, Supervisor, uri_to_path};
 
 use crate::convert::{buffer_error, to_u32, to_usize};
 use crate::hover_html::{plain_text_html, render_markdown};
-use crate::lsp::{LanguageService, diagnostic_spans, lsp_error};
+use crate::lsp::{diagnostic_spans, is_script, lsp_error};
+use crate::lsp_servers::{LspServers, offered, wait_all};
 use crate::session::{DocHandle, DocState, Session, blocking};
 
 fn check_version(state: &DocState, version: u32) -> Result<(), IpcError> {
@@ -94,66 +96,129 @@ where
     supervisor.start_request::<R>(params).map_err(lsp_error)
 }
 
+fn offers_hover(caps: &ServerCapabilities) -> bool {
+    !matches!(
+        caps.hover_provider,
+        None | Some(HoverProviderCapability::Simple(false))
+    )
+}
+
+fn offers_navigation(kind: ipc::NavKind) -> fn(&ServerCapabilities) -> bool {
+    match kind {
+        ipc::NavKind::Definition => {
+            |caps: &ServerCapabilities| offered(caps.definition_provider.as_ref())
+        }
+        ipc::NavKind::TypeDefinition => |caps: &ServerCapabilities| {
+            !matches!(
+                caps.type_definition_provider,
+                None | Some(TypeDefinitionProviderCapability::Simple(false))
+            )
+        },
+        ipc::NavKind::Implementation => |caps: &ServerCapabilities| {
+            !matches!(
+                caps.implementation_provider,
+                None | Some(ImplementationProviderCapability::Simple(false))
+            )
+        },
+    }
+}
+
+/// Escapes text for HTML.
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 impl Session {
-    /// The open document and the project's language service.
-    fn insight(&self, doc_id: DocId) -> Result<(Arc<DocHandle>, Arc<LanguageService>), IpcError> {
+    /// The open document and the project's language servers.
+    fn insight(&self, doc_id: DocId) -> Result<(Arc<DocHandle>, Arc<LspServers>), IpcError> {
         let runtime = self.runtime()?;
         let handle = self.doc(doc_id)?;
         Ok((handle, runtime.lsp.clone()))
     }
 
-    /// Hover / Quick Documentation at a UTF-16 offset of `version`. `None`
-    /// when there is nothing to show or the server is not running; a newer
-    /// hover for the same document cancels this one (`Cancelled`).
+    /// Hover / Quick Documentation at a UTF-16 offset of `version`, from
+    /// every server of the document that offers it (the main server's
+    /// first, the others under their names). `None` when there is nothing
+    /// to show or no server is running; a newer hover for the same document
+    /// cancels this one (`Cancelled`).
     pub async fn hover(
         &self,
         doc_id: DocId,
         version: u32,
         offset: u32,
     ) -> Result<Option<ipc::HoverResult>, IpcError> {
-        let (handle, service) = self.insight(doc_id)?;
+        let (handle, servers) = self.insight(doc_id)?;
         let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
             return Ok(None);
         };
-        let token = service.hover_token(doc_id);
+        let token = servers.hover_token(doc_id);
         let h = handle.clone();
+        let s = servers.clone();
         let pending = blocking(move || {
             let mut state = h.lock()?;
             check_version(&state, version)?;
-            let Some(supervisor) = service.prepare_request(&h, &mut state) else {
-                return Ok(None);
-            };
             let params = HoverParams {
                 text_document_position_params: text_position(&uri, position(&state, offset)),
                 work_done_progress_params: WorkDoneProgressParams::default(),
             };
-            supervisor
-                .start_request::<HoverRequest>(params)
-                .map(Some)
-                .map_err(lsp_error)
+            let mut pending = Vec::new();
+            for target in s.targets(&h, &mut state, offers_hover, true) {
+                match target
+                    .supervisor
+                    .start_request::<HoverRequest>(params.clone())
+                {
+                    Ok(request) => pending.push((target.service, request)),
+                    Err(err) => {
+                        tracing::debug!(server = target.service.name(), %err, "hover not sent")
+                    }
+                }
+            }
+            Ok::<_, IpcError>(pending)
         })
         .await?;
-        let Some(pending) = pending else {
+        if pending.is_empty() {
             return Ok(None);
-        };
-        let Some(hover) = pending.wait(&token).await.map_err(lsp_error)? else {
+        }
+        let answers = wait_all(pending, &token).await?;
+        let hovers: Vec<_> = answers
+            .into_iter()
+            .filter_map(|(service, hover)| Some((servers.label(&handle, &service), hover?)))
+            .collect();
+        if hovers.is_empty() {
             return Ok(None);
-        };
+        }
         let registry = self.registry.clone();
         blocking(move || {
-            let html = match hover_markdown(hover.contents) {
-                Ok(markdown) => render_markdown(&markdown, &registry),
-                Err(plain) => plain_text_html(&plain),
-            };
-            if html.trim().is_empty() {
+            let mut sections: Vec<String> = Vec::new();
+            let mut range = None;
+            for (label, hover) in hovers {
+                let html = match hover_markdown(hover.contents) {
+                    Ok(markdown) => render_markdown(&markdown, &registry),
+                    Err(plain) => plain_text_html(&plain),
+                };
+                if html.trim().is_empty() || sections.iter().any(|s| s.ends_with(&html)) {
+                    continue;
+                }
+                range = range.or(hover.range);
+                sections.push(match label {
+                    Some(name) if !sections.is_empty() => {
+                        format!("<p><em>{}</em></p>{html}", escape_html(name))
+                    }
+                    _ => html,
+                });
+            }
+            if sections.is_empty() {
                 return Ok(None);
             }
+            let html = sections.join("<hr>");
             let state = handle.lock()?;
             let doc = &state.doc;
             let offset_of = |p: Position| {
                 to_u32(doc.offset_of(LinePos::new(p.line as usize, p.character as usize)))
             };
-            let (from, to) = match hover.range {
+            let (from, to) = match range {
                 Some(range) => (offset_of(range.start), offset_of(range.end)),
                 None => (offset, offset),
             };
@@ -168,7 +233,8 @@ impl Session {
     }
 
     /// Go to Declaration / Type Declaration / Implementation at a UTF-16
-    /// offset of `version`. A newer navigation cancels this one.
+    /// offset of `version`, answered by the first server of the document
+    /// that offers it. A newer navigation cancels this one.
     pub async fn goto_definition(
         &self,
         doc_id: DocId,
@@ -183,22 +249,23 @@ impl Session {
                 ipc::NavKind::TypeDefinition | ipc::NavKind::Implementation => Ok(Vec::new()),
             };
         }
-        let (handle, service) = self.insight(doc_id)?;
+        let (handle, servers) = self.insight(doc_id)?;
         let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
             return Ok(Vec::new());
         };
-        let token = service.nav_token();
-        let status = service.status();
+        let token = servers.nav_token();
         let h = handle.clone();
         let pending = blocking(move || {
             let mut state = h.lock()?;
             check_version(&state, version)?;
-            let Some(supervisor) = service.prepare_request(&h, &mut state) else {
-                return Err(IpcError::new(
-                    IpcErrorKind::Conflict,
-                    format!("{} is not ready ({})", status.name, status.message),
-                ));
+            let Some(target) = servers
+                .targets(&h, &mut state, offers_navigation(kind), false)
+                .into_iter()
+                .next()
+            else {
+                return Err(servers.unavailable(&h, "this navigation"));
             };
+            let supervisor = target.supervisor;
             let params = GotoDefinitionParams {
                 text_document_position_params: text_position(&uri, position(&state, offset)),
                 work_done_progress_params: WorkDoneProgressParams::default(),
@@ -263,12 +330,12 @@ impl Session {
         if crate::http_lang::is_http(&handle) {
             return self.http_diagnostics(handle).await;
         }
-        let (handle, service) = self.insight(doc_id)?;
+        let (handle, servers) = self.insight(doc_id)?;
         blocking(move || {
-            let diagnostics = service.diagnostics_for(&handle.rel_path);
+            let diagnostics = servers.diagnostics_for(&handle.rel_path);
             let state = handle.lock()?;
             let mut items = diagnostic_spans(&state.doc, &diagnostics);
-            if handle.lsp_language.is_some() && !handle.read_only {
+            if is_script(&handle.path) && !handle.read_only {
                 items.extend(unused_import_spans(&state.doc, &handle.path, &items));
                 items.sort_by_key(|d| (d.from, d.to));
             }
@@ -280,7 +347,7 @@ impl Session {
         .await
     }
 
-    /// Problems of every file, as last published by the server.
+    /// Problems of every file, as last published by the servers (merged).
     pub async fn problems(&self) -> Result<Vec<ipc::FileProblems>, IpcError> {
         Ok(self.runtime()?.lsp.problems())
     }
@@ -288,15 +355,16 @@ impl Session {
     /// Status of the project's language servers.
     pub async fn language_servers(&self) -> Result<Vec<ipc::ServerStatus>, IpcError> {
         Ok(match self.runtime() {
-            Ok(runtime) => vec![runtime.lsp.status()],
+            Ok(runtime) => runtime.lsp.statuses(),
             Err(_) => Vec::new(),
         })
     }
 
-    /// Restarts the TypeScript server (also after it gave up).
+    /// Restarts the project's language servers (also after one gave up),
+    /// checking again which ones the project needs.
     pub async fn restart_language_server(&self) -> Result<(), IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        service.restart().await;
+        let servers = self.runtime()?.lsp.clone();
+        servers.restart().await;
         Ok(())
     }
 }

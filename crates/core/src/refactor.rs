@@ -2,7 +2,7 @@
 //! 4.8): completion, signature help, usages, rename, code actions,
 //! organize/sort imports and formatting.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,21 +15,23 @@ use ferrule_lsp_client::lsp_types::request::{
 };
 use ferrule_lsp_client::lsp_types::{
     self as lsp, CodeActionContext, CodeActionKind, CodeActionOrCommand, CodeActionParams,
-    CodeActionTriggerKind, CompletionContext, CompletionParams, CompletionResponse,
-    CompletionTriggerKind, DocumentFormattingParams, Documentation, ExecuteCommandParams,
-    FormattingOptions, MarkupKind, OneOf, ParameterLabel, PartialResultParams, Position,
-    PrepareRenameResponse, ReferenceContext, ReferenceParams, RenameParams, SignatureHelpContext,
-    SignatureHelpParams, SignatureHelpTriggerKind, TextDocumentIdentifier,
-    TextDocumentPositionParams, Uri, WorkDoneProgressParams, WorkspaceEdit,
+    CodeActionProviderCapability, CodeActionTriggerKind, CompletionContext, CompletionParams,
+    CompletionResponse, CompletionTextEdit, CompletionTriggerKind, DocumentFormattingParams,
+    Documentation, ExecuteCommandParams, FormattingOptions, MarkupKind, OneOf, ParameterLabel,
+    PartialResultParams, Position, PrepareRenameResponse, ReferenceContext, ReferenceParams,
+    RenameParams, ServerCapabilities, SignatureHelpContext, SignatureHelpParams,
+    SignatureHelpTriggerKind, TextDocumentIdentifier, TextDocumentPositionParams, Uri,
+    WorkDoneProgressParams, WorkspaceEdit,
 };
 use ferrule_lsp_client::{LspError, PendingRequest, Supervisor, uri_to_path};
 use tokio_util::sync::CancellationToken;
 
-use crate::completion::{CompletionSession, accept_edit, rank};
+use crate::completion::{CompletionSession, accept_edit, rank_labelled};
 use crate::convert::{buffer_error, to_u32, to_usize};
 use crate::edits::{self, Expect, FileEdits, is_library};
 use crate::hover_html::{plain_text_html, render_markdown};
-use crate::lsp::{LanguageService, Refactoring, lsp_error};
+use crate::lsp::{LanguageService, lsp_error};
+use crate::lsp_servers::{LspServers, Refactoring, offered, wait_all};
 use crate::session::{DocHandle, DocState, Session, blocking};
 
 /// Retries of `completionItem/resolve` the server cancelled (project loading).
@@ -113,77 +115,115 @@ pub(crate) fn line_text(rope: &Rope, line: u32) -> String {
     text.trim().to_owned()
 }
 
+fn offers_signature_help(caps: &ServerCapabilities) -> bool {
+    caps.signature_help_provider.is_some()
+}
+
+fn offers_references(caps: &ServerCapabilities) -> bool {
+    offered(caps.references_provider.as_ref())
+}
+
+fn offers_rename(caps: &ServerCapabilities) -> bool {
+    offered(caps.rename_provider.as_ref())
+}
+
+fn offers_formatting(caps: &ServerCapabilities) -> bool {
+    offered(caps.document_formatting_provider.as_ref())
+}
+
+fn offers_code_actions(caps: &ServerCapabilities) -> bool {
+    !matches!(
+        caps.code_action_provider,
+        None | Some(CodeActionProviderCapability::Simple(false))
+    )
+}
+
+/// What makes two completion items of different servers the same item:
+/// the label and the text accepting it inserts.
+fn completion_key(item: &lsp::CompletionItem) -> (String, String) {
+    let insert = match &item.text_edit {
+        Some(CompletionTextEdit::Edit(edit)) => edit.new_text.clone(),
+        Some(CompletionTextEdit::InsertAndReplace(edit)) => edit.new_text.clone(),
+        None => item
+            .insert_text
+            .clone()
+            .unwrap_or_else(|| item.label.clone()),
+    };
+    (item.label.clone(), insert)
+}
+
 /// A request prepared under the document lock: the server has the current
 /// text and the request is already queued after it.
 struct Prepared<T> {
     pending: PendingRequest<T>,
     handle: Arc<DocHandle>,
-    service: Arc<LanguageService>,
 }
 
 impl Session {
     /// Runs `build` with the document locked, synced and flushed to the
-    /// server; `None` when the document has no server or it is not running.
+    /// first server of the document that offers the feature (`wants`);
+    /// `None` when there is none or it is not running.
     async fn prepare<T: Send + 'static>(
         &self,
         doc_id: DocId,
         version: Option<u32>,
+        wants: fn(&ServerCapabilities) -> bool,
         build: impl FnOnce(&Supervisor, &DocState, &Uri) -> Result<PendingRequest<T>, IpcError>
         + Send
         + 'static,
     ) -> Result<Option<Prepared<T>>, IpcError> {
         let runtime = self.runtime()?;
         let handle = self.doc(doc_id)?;
-        let service = runtime.lsp.clone();
+        let servers = runtime.lsp.clone();
         let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
             return Ok(None);
         };
         let h = handle.clone();
-        let s = service.clone();
         let pending = blocking(move || {
             let mut state = h.lock()?;
             if let Some(version) = version {
                 check_version(&state, version)?;
             }
-            let Some(supervisor) = s.prepare_request(&h, &mut state) else {
+            let Some(target) = servers
+                .targets(&h, &mut state, wants, false)
+                .into_iter()
+                .next()
+            else {
                 return Ok(None);
             };
-            build(&supervisor, &state, &uri).map(Some)
+            build(&target.supervisor, &state, &uri).map(Some)
         })
         .await?;
-        Ok(pending.map(|pending| Prepared {
-            pending,
-            handle,
-            service,
-        }))
+        Ok(pending.map(|pending| Prepared { pending, handle }))
     }
 
-    /// Like [`Session::prepare`], but a server that is not running is an
-    /// error naming its state (for explicit actions such as Rename).
+    /// Like [`Session::prepare`], but no server to answer is an error
+    /// naming why (for explicit actions such as Rename; `what` names it).
     async fn prepare_required<T: Send + 'static>(
         &self,
         doc_id: DocId,
         version: u32,
+        wants: fn(&ServerCapabilities) -> bool,
+        what: &str,
         build: impl FnOnce(&Supervisor, &DocState, &Uri) -> Result<PendingRequest<T>, IpcError>
         + Send
         + 'static,
     ) -> Result<Prepared<T>, IpcError> {
-        let status = self.runtime()?.lsp.status();
-        self.prepare(doc_id, Some(version), build)
-            .await?
-            .ok_or_else(|| {
-                IpcError::new(
-                    IpcErrorKind::Conflict,
-                    format!("{} is not ready ({})", status.name, status.message),
-                )
-            })
+        let servers = self.runtime()?.lsp.clone();
+        match self.prepare(doc_id, Some(version), wants, build).await? {
+            Some(prepared) => Ok(prepared),
+            None => Err(servers.unavailable(&self.doc(doc_id)?, what)),
+        }
     }
 
     // Completion
 
-    /// Asks the server for completions at `offset`; `trigger` is the typed
-    /// trigger character (`None`: invoked with Ctrl+Space or by typing a
-    /// word). A newer request for the same document cancels this one.
+    /// Asks the document's servers for completions at `offset` and merges
+    /// their items (an item another server listed already is left out;
+    /// items of a server after the main one carry its name); `trigger` is
+    /// the typed trigger character (`None`: invoked with Ctrl+Space or by
+    /// typing a word). A newer request for the same document cancels this
+    /// one.
     pub async fn completion(
         &self,
         doc_id: DocId,
@@ -197,72 +237,109 @@ impl Session {
                 .http_completion(handle, doc_id, version, offset, trigger)
                 .await;
         }
-        let service = self.runtime()?.lsp.clone();
-        // A typed character only opens completion if the server lists it as
-        // a trigger (`.` in TypeScript, not `;`); answered without a request.
-        if let Some(c) = &trigger {
-            let triggers = service
-                .capabilities()
-                .and_then(|caps| caps.completion_provider.clone())
-                .and_then(|p| p.trigger_characters)
-                .unwrap_or_default();
-            if !triggers.contains(c) {
-                return Ok(None);
-            }
+        let servers = self.runtime()?.lsp.clone();
+        let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
+            return Ok(None);
+        };
+        // A typed character only asks the servers that list it as a trigger
+        // (`.` in TypeScript, not `;`); with none, it is answered without a
+        // request.
+        let typed = trigger.clone();
+        let offers = move |caps: &ServerCapabilities| {
+            caps.completion_provider
+                .as_ref()
+                .is_some_and(|p| match &typed {
+                    None => true,
+                    Some(c) => p.trigger_characters.as_ref().is_some_and(|t| t.contains(c)),
+                })
+        };
+        if trigger.is_some() && servers.first_offering(&handle, offers.clone()).is_none() {
+            return Ok(None);
         }
-        let token = service.token("completion", doc_id);
-        let from_box = Arc::new(std::sync::Mutex::new((0_usize, String::new())));
-        let from_out = from_box.clone();
-        let Some(prepared) = self
-            .prepare(doc_id, Some(version), move |supervisor, state, uri| {
-                let rope = state.doc.rope();
-                let at = to_usize(offset);
-                let from = word_start(rope, at);
-                let prefix = rope
-                    .slice(
-                        rope.utf16_cu_to_char(from)
-                            ..rope.utf16_cu_to_char(at.min(rope.len_utf16_cu())),
-                    )
-                    .to_string();
-                if let Ok(mut slot) = from_out.lock() {
-                    *slot = (from, prefix);
+        let token = servers.token("completion", doc_id);
+        let h = handle.clone();
+        let s = servers.clone();
+        let (from, prefix, pending) = blocking(move || {
+            let mut state = h.lock()?;
+            check_version(&state, version)?;
+            let rope = state.doc.rope();
+            let at = to_usize(offset);
+            let from = word_start(rope, at);
+            let end = rope.utf16_cu_to_char(at.min(rope.len_utf16_cu()));
+            let prefix = rope.slice(rope.utf16_cu_to_char(from)..end).to_string();
+            let params = CompletionParams {
+                text_document_position: text_position(&uri, position(&state, offset)),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+                partial_result_params: PartialResultParams::default(),
+                context: Some(CompletionContext {
+                    trigger_kind: if trigger.is_some() {
+                        CompletionTriggerKind::TRIGGER_CHARACTER
+                    } else {
+                        CompletionTriggerKind::INVOKED
+                    },
+                    trigger_character: trigger,
+                }),
+            };
+            let mut pending = Vec::new();
+            for target in s.targets(&h, &mut state, offers, true) {
+                match target
+                    .supervisor
+                    .start_request::<Completion>(params.clone())
+                {
+                    Ok(request) => pending.push((target.service, request)),
+                    Err(err) => {
+                        let server = target.service.name();
+                        tracing::debug!(server, %err, "completion not sent");
+                    }
                 }
-                let params = CompletionParams {
-                    text_document_position: text_position(uri, position(state, offset)),
-                    work_done_progress_params: WorkDoneProgressParams::default(),
-                    partial_result_params: PartialResultParams::default(),
-                    context: Some(CompletionContext {
-                        trigger_kind: if trigger.is_some() {
-                            CompletionTriggerKind::TRIGGER_CHARACTER
-                        } else {
-                            CompletionTriggerKind::INVOKED
-                        },
-                        trigger_character: trigger,
-                    }),
-                };
-                supervisor
-                    .start_request::<Completion>(params)
-                    .map_err(lsp_error)
-            })
-            .await?
-        else {
+            }
+            Ok((from, prefix, pending))
+        })
+        .await?;
+        if pending.is_empty() {
             return Ok(None);
-        };
-        let Some(response) = prepared.pending.wait(&token).await.map_err(lsp_error)? else {
+        }
+        let answers = wait_all(pending, &token).await?;
+        let mut answered = false;
+        let mut items: Vec<lsp::CompletionItem> = Vec::new();
+        let mut origins: Vec<Option<usize>> = Vec::new();
+        let mut labels: Vec<Option<&'static str>> = Vec::new();
+        let mut earlier: HashSet<(String, String)> = HashSet::new();
+        for (service, response) in answers {
+            let Some(response) = response else {
+                continue;
+            };
+            answered = true;
+            let list = match response {
+                CompletionResponse::Array(items) => items,
+                CompletionResponse::List(list) => list.items,
+            };
+            let label = servers.label(&handle, &service);
+            let mut keys = Vec::with_capacity(list.len());
+            for item in list {
+                let key = completion_key(&item);
+                if earlier.contains(&key) {
+                    continue;
+                }
+                keys.push(key);
+                items.push(item);
+                origins.push(Some(service.index));
+                labels.push(label);
+            }
+            earlier.extend(keys);
+        }
+        if !answered {
             return Ok(None);
-        };
-        let items = match response {
-            CompletionResponse::Array(items) => items,
-            CompletionResponse::List(list) => list.items,
-        };
-        let (from, prefix) = from_box.lock().map(|s| s.clone()).unwrap_or_default();
-        let id = prepared.service.next_id();
-        let (views, total) = rank(&items, &prefix);
-        prepared.service.store_completion(CompletionSession {
+        }
+        let id = servers.next_id();
+        let (views, total) = rank_labelled(&items, &labels, &prefix);
+        servers.store_completion(CompletionSession {
             id,
             doc: doc_id,
             from,
             resolved: vec![false; items.len()],
+            origins,
+            labels,
             items,
         });
         Ok(Some(ipc::CompletionList {
@@ -279,10 +356,10 @@ impl Session {
         session: u32,
         prefix: String,
     ) -> Result<Option<ipc::CompletionList>, IpcError> {
-        let service = self.runtime()?.lsp.clone();
+        let servers = self.runtime()?.lsp.clone();
         blocking(move || {
-            Ok(service.with_completion(session, |s| {
-                let (items, total) = rank(&s.items, &prefix);
+            Ok(servers.with_completion(session, |s| {
+                let (items, total) = rank_labelled(&s.items, &s.labels, &prefix);
                 ipc::CompletionList {
                     session,
                     from: to_u32(s.from),
@@ -294,23 +371,30 @@ impl Session {
         .await
     }
 
-    /// Resolves an item (once) through `completionItem/resolve`.
+    /// Resolves an item (once) through `completionItem/resolve` of the
+    /// server that listed it.
     async fn resolved_item(
         &self,
-        service: &Arc<LanguageService>,
+        servers: &Arc<LspServers>,
         session: u32,
         index: u32,
     ) -> Result<lsp::CompletionItem, IpcError> {
-        let (item, resolved) = service
+        let (item, resolved, origin) = servers
             .with_completion(session, |s| {
                 let i = index as usize;
-                s.items.get(i).cloned().map(|item| (item, s.resolved[i]))
+                s.items
+                    .get(i)
+                    .cloned()
+                    .map(|item| (item, s.resolved[i], s.origins.get(i).copied().flatten()))
             })
             .flatten()
             .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "completion item is gone"))?;
         if resolved {
             return Ok(item);
         }
+        let Some(service) = origin.and_then(|server| servers.service(server)) else {
+            return Ok(item);
+        };
         let supports = service
             .capabilities()
             .and_then(|c| c.completion_provider.clone())
@@ -345,7 +429,7 @@ impl Session {
         if service.status().state != ipc::ServerStateKind::Ready {
             return Ok(resolved);
         }
-        service.with_completion(session, |s| {
+        servers.with_completion(session, |s| {
             if let Some(slot) = s.items.get_mut(index as usize) {
                 *slot = resolved.clone();
                 s.resolved[index as usize] = true;
@@ -360,8 +444,8 @@ impl Session {
         session: u32,
         index: u32,
     ) -> Result<ipc::CompletionDetails, IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        let item = self.resolved_item(&service, session, index).await?;
+        let servers = self.runtime()?.lsp.clone();
+        let item = self.resolved_item(&servers, session, index).await?;
         let registry = self.registry.clone();
         blocking(move || {
             Ok(ipc::CompletionDetails {
@@ -382,9 +466,9 @@ impl Session {
         index: u32,
         caret: u32,
     ) -> Result<ipc::DocumentEdit, IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        let item = self.resolved_item(&service, session, index).await?;
-        let from = service
+        let servers = self.runtime()?.lsp.clone();
+        let item = self.resolved_item(&servers, session, index).await?;
+        let from = servers
             .with_completion(session, |s| s.from)
             .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "completion session is gone"))?;
         let handle = self.doc(doc_id)?;
@@ -407,12 +491,15 @@ impl Session {
         offset: u32,
         trigger: Option<String>,
     ) -> Result<Option<ipc::SignatureView>, IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        // A typed character only opens parameter info if the server lists it
-        // (`(` and `,` in TypeScript); answered without a request otherwise.
+        let servers = self.runtime()?.lsp.clone();
+        let handle = self.doc(doc_id)?;
+        // A typed character only opens parameter info if the server that
+        // answers lists it (`(` and `,` in TypeScript); answered without a
+        // request otherwise.
         if let Some(c) = &trigger {
-            let provider = service
-                .capabilities()
+            let provider = servers
+                .first_offering(&handle, offers_signature_help)
+                .and_then(|service| service.capabilities())
                 .and_then(|caps| caps.signature_help_provider.clone());
             let listed = provider.is_some_and(|p| {
                 p.trigger_characters
@@ -425,27 +512,32 @@ impl Session {
                 return Ok(None);
             }
         }
-        let token = service.token("signature", doc_id);
+        let token = servers.token("signature", doc_id);
         let Some(prepared) = self
-            .prepare(doc_id, Some(version), move |supervisor, state, uri| {
-                let params = SignatureHelpParams {
-                    context: Some(SignatureHelpContext {
-                        trigger_kind: if trigger.is_some() {
-                            SignatureHelpTriggerKind::TRIGGER_CHARACTER
-                        } else {
-                            SignatureHelpTriggerKind::INVOKED
-                        },
-                        trigger_character: trigger,
-                        is_retrigger: false,
-                        active_signature_help: None,
-                    }),
-                    text_document_position_params: text_position(uri, position(state, offset)),
-                    work_done_progress_params: WorkDoneProgressParams::default(),
-                };
-                supervisor
-                    .start_request::<SignatureHelpRequest>(params)
-                    .map_err(lsp_error)
-            })
+            .prepare(
+                doc_id,
+                Some(version),
+                offers_signature_help,
+                move |supervisor, state, uri| {
+                    let params = SignatureHelpParams {
+                        context: Some(SignatureHelpContext {
+                            trigger_kind: if trigger.is_some() {
+                                SignatureHelpTriggerKind::TRIGGER_CHARACTER
+                            } else {
+                                SignatureHelpTriggerKind::INVOKED
+                            },
+                            trigger_character: trigger,
+                            is_retrigger: false,
+                            active_signature_help: None,
+                        }),
+                        text_document_position_params: text_position(uri, position(state, offset)),
+                        work_done_progress_params: WorkDoneProgressParams::default(),
+                    };
+                    supervisor
+                        .start_request::<SignatureHelpRequest>(params)
+                        .map_err(lsp_error)
+                },
+            )
             .await?
         else {
             return Ok(None);
@@ -516,22 +608,28 @@ impl Session {
         let symbol = Arc::new(std::sync::Mutex::new(String::new()));
         let symbol_out = symbol.clone();
         let prepared = self
-            .prepare_required(doc_id, version, move |supervisor, state, uri| {
-                if let Ok(mut slot) = symbol_out.lock() {
-                    *slot = word_at(state.doc.rope(), to_usize(offset)).2;
-                }
-                let params = ReferenceParams {
-                    text_document_position: text_position(uri, position(state, offset)),
-                    work_done_progress_params: WorkDoneProgressParams::default(),
-                    partial_result_params: PartialResultParams::default(),
-                    context: ReferenceContext {
-                        include_declaration: true,
-                    },
-                };
-                supervisor
-                    .start_request::<References>(params)
-                    .map_err(lsp_error)
-            })
+            .prepare_required(
+                doc_id,
+                version,
+                offers_references,
+                "Find Usages",
+                move |supervisor, state, uri| {
+                    if let Ok(mut slot) = symbol_out.lock() {
+                        *slot = word_at(state.doc.rope(), to_usize(offset)).2;
+                    }
+                    let params = ReferenceParams {
+                        text_document_position: text_position(uri, position(state, offset)),
+                        work_done_progress_params: WorkDoneProgressParams::default(),
+                        partial_result_params: PartialResultParams::default(),
+                        context: ReferenceContext {
+                            include_declaration: true,
+                        },
+                    };
+                    supervisor
+                        .start_request::<References>(params)
+                        .map_err(lsp_error)
+                },
+            )
             .await?;
         let locations = prepared
             .pending
@@ -606,7 +704,8 @@ impl Session {
         let supports_prepare = self
             .runtime()?
             .lsp
-            .capabilities()
+            .first_offering(&handle, offers_rename)
+            .and_then(|service| service.capabilities())
             .and_then(|c| c.rename_provider.clone())
             .is_some_and(
                 |p| matches!(p, OneOf::Right(options) if options.prepare_provider == Some(true)),
@@ -627,14 +726,20 @@ impl Session {
             return blocking(fallback).await;
         }
         let prepared = self
-            .prepare_required(doc_id, version, move |supervisor, state, uri| {
-                supervisor
-                    .start_request::<PrepareRenameRequest>(text_position(
-                        uri,
-                        position(state, offset),
-                    ))
-                    .map_err(lsp_error)
-            })
+            .prepare_required(
+                doc_id,
+                version,
+                offers_rename,
+                "Rename",
+                move |supervisor, state, uri| {
+                    supervisor
+                        .start_request::<PrepareRenameRequest>(text_position(
+                            uri,
+                            position(state, offset),
+                        ))
+                        .map_err(lsp_error)
+                },
+            )
             .await?;
         let response = prepared
             .pending
@@ -695,16 +800,22 @@ impl Session {
         new_name: String,
     ) -> Result<ipc::RefactoringPreview, IpcError> {
         let prepared = self
-            .prepare_required(doc_id, version, move |supervisor, state, uri| {
-                let params = RenameParams {
-                    text_document_position: text_position(uri, position(state, offset)),
-                    new_name,
-                    work_done_progress_params: WorkDoneProgressParams::default(),
-                };
-                supervisor
-                    .start_request::<Rename>(params)
-                    .map_err(lsp_error)
-            })
+            .prepare_required(
+                doc_id,
+                version,
+                offers_rename,
+                "Rename",
+                move |supervisor, state, uri| {
+                    let params = RenameParams {
+                        text_document_position: text_position(uri, position(state, offset)),
+                        new_name,
+                        work_done_progress_params: WorkDoneProgressParams::default(),
+                    };
+                    supervisor
+                        .start_request::<Rename>(params)
+                        .map_err(lsp_error)
+                },
+            )
             .await?;
         let edit = prepared
             .pending
@@ -714,16 +825,13 @@ impl Session {
             .ok_or_else(|| {
                 IpcError::new(IpcErrorKind::Conflict, "this symbol cannot be renamed")
             })?;
-        self.preview(prepared.service, &edit).await
+        self.preview(&edit).await
     }
 
-    async fn preview(
-        &self,
-        service: Arc<LanguageService>,
-        edit: &WorkspaceEdit,
-    ) -> Result<ipc::RefactoringPreview, IpcError> {
+    async fn preview(&self, edit: &WorkspaceEdit) -> Result<ipc::RefactoringPreview, IpcError> {
         let (files, skipped) = edits::collect(edit);
         let session = self.self_arc()?;
+        let servers = self.runtime()?.lsp.clone();
         blocking(move || {
             let expected = edits::snapshot(&session, &files)?;
             let preview_files: Vec<ipc::PreviewFile> = files
@@ -737,8 +845,8 @@ impl Session {
                 })
                 .collect();
             let total = preview_files.iter().map(|f| f.count).sum();
-            let id = service.next_id();
-            service.store_refactoring(
+            let id = servers.next_id();
+            servers.store_refactoring(
                 id,
                 Refactoring {
                     files,
@@ -759,8 +867,8 @@ impl Session {
     /// view (one undo step each), closed files are rewritten unless they
     /// changed since the preview.
     pub async fn apply_refactoring(&self, id: u32) -> Result<ipc::WorkspaceEditResult, IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        let refactoring = service
+        let servers = self.runtime()?.lsp.clone();
+        let refactoring = servers
             .take_refactoring(id)
             .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "the preview is gone"))?;
         let session = self.self_arc()?;
@@ -787,7 +895,10 @@ impl Session {
 
     // Code actions
 
-    /// Quick fixes and refactorings for the range `from..to`.
+    /// Quick fixes and refactorings for the range `from..to`, from every
+    /// server of the document (one another server offered already, same
+    /// title and kind, is left out; those of a server after the main one
+    /// carry its name).
     pub async fn code_actions(
         &self,
         doc_id: DocId,
@@ -795,55 +906,81 @@ impl Session {
         from: u32,
         to: u32,
     ) -> Result<Vec<ipc::CodeActionView>, IpcError> {
-        let service = self.runtime()?.lsp.clone();
+        let servers = self.runtime()?.lsp.clone();
+        let handle = self.doc(doc_id)?;
         let actions = self
             .request_code_actions(doc_id, version, Some((from, to)), None)
             .await?;
-        Ok(actions
-            .into_iter()
-            .map(|action| {
-                let id = service.next_id();
-                let view = match &action {
-                    CodeActionOrCommand::Command(cmd) => ipc::CodeActionView {
-                        id,
-                        title: cmd.title.clone(),
-                        kind: String::new(),
-                        preferred: false,
-                        disabled: None,
-                    },
-                    CodeActionOrCommand::CodeAction(a) => ipc::CodeActionView {
-                        id,
-                        title: a.title.clone(),
-                        kind: a
-                            .kind
-                            .as_ref()
-                            .map(|k| k.as_str().to_owned())
-                            .unwrap_or_default(),
-                        preferred: a.is_preferred.unwrap_or(false),
-                        disabled: a.disabled.as_ref().map(|d| d.reason.clone()),
-                    },
-                };
-                service.store_code_action(id, action);
-                view
-            })
-            .collect())
+        let mut seen: Vec<(usize, String, String)> = Vec::new();
+        let mut views = Vec::new();
+        for (service, action) in actions {
+            let (title, kind) = match &action {
+                CodeActionOrCommand::Command(cmd) => (cmd.title.clone(), String::new()),
+                CodeActionOrCommand::CodeAction(a) => (
+                    a.title.clone(),
+                    a.kind
+                        .as_ref()
+                        .map(|k| k.as_str().to_owned())
+                        .unwrap_or_default(),
+                ),
+            };
+            if seen
+                .iter()
+                .any(|(server, t, k)| *server != service.index && *t == title && *k == kind)
+            {
+                continue;
+            }
+            seen.push((service.index, title.clone(), kind.clone()));
+            let title = match servers.label(&handle, &service) {
+                Some(name) => format!("{title} ({name})"),
+                None => title,
+            };
+            let id = servers.next_id();
+            let (preferred, disabled) = match &action {
+                CodeActionOrCommand::Command(_) => (false, None),
+                CodeActionOrCommand::CodeAction(a) => (
+                    a.is_preferred.unwrap_or(false),
+                    a.disabled.as_ref().map(|d| d.reason.clone()),
+                ),
+            };
+            views.push(ipc::CodeActionView {
+                id,
+                title,
+                kind,
+                preferred,
+                disabled,
+            });
+            servers.store_code_action(id, service.index, action);
+        }
+        Ok(views)
     }
 
+    /// Code actions from every server of the document that offers them,
+    /// main server first; each server gets its own diagnostics of the range
+    /// as context.
     async fn request_code_actions(
         &self,
         doc_id: DocId,
         version: u32,
         range: Option<(u32, u32)>,
         only: Option<Vec<CodeActionKind>>,
-    ) -> Result<Vec<CodeActionOrCommand>, IpcError> {
+    ) -> Result<Vec<(Arc<LanguageService>, CodeActionOrCommand)>, IpcError> {
         let handle = self.doc(doc_id)?;
-        let service = self.runtime()?.lsp.clone();
-        let diagnostics = service.diagnostics_for(&handle.rel_path);
-        let prepared = self
-            .prepare_required(doc_id, version, move |supervisor, state, uri| {
-                let (from, to) = range.unwrap_or((0, to_u32(state.doc.len_utf16())));
-                let range = lsp::Range::new(position(state, from), position(state, to));
-                let overlapping = diagnostics
+        let servers = self.runtime()?.lsp.clone();
+        let Some(uri) = handle.uri.clone().filter(|_| handle.lsp_language.is_some()) else {
+            return Err(servers.unavailable(&handle, "code actions"));
+        };
+        let h = handle.clone();
+        let s = servers.clone();
+        let pending = blocking(move || {
+            let mut state = h.lock()?;
+            check_version(&state, version)?;
+            let (from, to) = range.unwrap_or((0, to_u32(state.doc.len_utf16())));
+            let range = lsp::Range::new(position(&state, from), position(&state, to));
+            let mut pending = Vec::new();
+            for target in s.targets(&h, &mut state, offers_code_actions, true) {
+                let overlapping = s
+                    .diagnostics_of(&h.rel_path, &target.service)
                     .into_iter()
                     .filter(|d| d.range.start <= range.end && range.start <= d.range.end)
                     .collect();
@@ -852,36 +989,54 @@ impl Session {
                     range,
                     context: CodeActionContext {
                         diagnostics: overlapping,
-                        only,
+                        only: only.clone(),
                         trigger_kind: Some(CodeActionTriggerKind::INVOKED),
                     },
                     work_done_progress_params: WorkDoneProgressParams::default(),
                     partial_result_params: PartialResultParams::default(),
                 };
-                supervisor
-                    .start_request::<CodeActionRequest>(params)
-                    .map_err(lsp_error)
+                match target.supervisor.start_request::<CodeActionRequest>(params) {
+                    Ok(request) => pending.push((target.service, request)),
+                    Err(err) => {
+                        let server = target.service.name();
+                        tracing::debug!(server, %err, "code actions not sent");
+                    }
+                }
+            }
+            Ok(pending)
+        })
+        .await?;
+        if pending.is_empty() {
+            return Err(servers.unavailable(&handle, "code actions"));
+        }
+        let answers = wait_all(pending, &CancellationToken::new()).await?;
+        Ok(answers
+            .into_iter()
+            .flat_map(|(service, actions)| {
+                actions
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(move |action| (service.clone(), action))
             })
-            .await?;
-        Ok(prepared
-            .pending
-            .wait(&CancellationToken::new())
-            .await
-            .map_err(lsp_error)?
-            .unwrap_or_default())
+            .collect())
     }
 
-    /// Applies a code action listed by [`Session::code_actions`].
+    /// Applies a code action listed by [`Session::code_actions`], through
+    /// the server that offered it.
     pub async fn apply_code_action(&self, id: u32) -> Result<ipc::WorkspaceEditResult, IpcError> {
-        let service = self.runtime()?.lsp.clone();
-        let action = service
+        let servers = self.runtime()?.lsp.clone();
+        let (server, action) = servers
             .take_code_action(id)
             .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "the code action is gone"))?;
-        self.run_code_action(&service, action).await
+        let service = servers
+            .service(server)
+            .ok_or_else(|| IpcError::new(IpcErrorKind::NotFound, "the code action is gone"))?;
+        self.run_code_action(&servers, &service, action).await
     }
 
     async fn run_code_action(
         &self,
+        servers: &Arc<LspServers>,
         service: &Arc<LanguageService>,
         action: CodeActionOrCommand,
     ) -> Result<ipc::WorkspaceEditResult, IpcError> {
@@ -908,8 +1063,8 @@ impl Session {
         let mut edits: Vec<WorkspaceEdit> = edit.take().into_iter().collect();
         if let Some(command) = command {
             // The server answers with workspace/applyEdit while this runs.
-            let _command_guard = service.command_lock.lock().await;
-            service.begin_capture();
+            let _command_guard = servers.command_lock.lock().await;
+            servers.begin_capture();
             let token = CancellationToken::new();
             let run = supervisor.request::<ExecuteCommand>(
                 ExecuteCommandParams {
@@ -920,7 +1075,7 @@ impl Session {
                 &token,
             );
             let outcome = tokio::time::timeout(COMMAND_TIMEOUT, run).await;
-            edits.extend(service.end_capture());
+            edits.extend(servers.end_capture());
             match outcome {
                 Err(_) => {
                     return Err(IpcError::new(
@@ -953,7 +1108,7 @@ impl Session {
         doc_id: DocId,
         version: u32,
     ) -> Result<ipc::WorkspaceEditResult, IpcError> {
-        let service = self.runtime()?.lsp.clone();
+        let servers = self.runtime()?.lsp.clone();
         let actions = self
             .request_code_actions(
                 doc_id,
@@ -962,14 +1117,14 @@ impl Session {
                 Some(vec![CodeActionKind::SOURCE_ORGANIZE_IMPORTS]),
             )
             .await?;
-        let Some(action) = actions.into_iter().next() else {
+        let Some((service, action)) = actions.into_iter().next() else {
             return Ok(ipc::WorkspaceEditResult {
                 open_documents: Vec::new(),
                 files_written: Vec::new(),
                 skipped: Vec::new(),
             });
         };
-        self.run_code_action(&service, action).await
+        self.run_code_action(&servers, &service, action).await
     }
 
     /// Sorts the import block in-process (oxc), without the server.
@@ -1017,20 +1172,26 @@ impl Session {
         version: u32,
     ) -> Result<ipc::WorkspaceEditResult, IpcError> {
         let prepared = self
-            .prepare_required(doc_id, version, move |supervisor, state, uri| {
-                let params = DocumentFormattingParams {
-                    text_document: TextDocumentIdentifier { uri: uri.clone() },
-                    options: FormattingOptions {
-                        tab_size: state.tab_width(),
-                        insert_spaces: !state.indent_unit().starts_with('\t'),
-                        ..FormattingOptions::default()
-                    },
-                    work_done_progress_params: WorkDoneProgressParams::default(),
-                };
-                supervisor
-                    .start_request::<Formatting>(params)
-                    .map_err(lsp_error)
-            })
+            .prepare_required(
+                doc_id,
+                version,
+                offers_formatting,
+                "Reformat Code",
+                move |supervisor, state, uri| {
+                    let params = DocumentFormattingParams {
+                        text_document: TextDocumentIdentifier { uri: uri.clone() },
+                        options: FormattingOptions {
+                            tab_size: state.tab_width(),
+                            insert_spaces: !state.indent_unit().starts_with('\t'),
+                            ..FormattingOptions::default()
+                        },
+                        work_done_progress_params: WorkDoneProgressParams::default(),
+                    };
+                    supervisor
+                        .start_request::<Formatting>(params)
+                        .map_err(lsp_error)
+                },
+            )
             .await?;
         let edits = prepared
             .pending

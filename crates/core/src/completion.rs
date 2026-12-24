@@ -24,6 +24,12 @@ pub(crate) struct CompletionSession {
     pub items: Vec<CompletionItem>,
     /// Whether an item was resolved already (details, auto-import edits).
     pub resolved: Vec<bool>,
+    /// The server (index) that listed each item; `None` for items made
+    /// in-process.
+    pub origins: Vec<Option<usize>>,
+    /// The source label shown with each item (the server's name when it
+    /// is not the document's main server).
+    pub labels: Vec<Option<&'static str>>,
 }
 
 fn kind_name(kind: Option<CompletionItemKind>) -> &'static str {
@@ -50,6 +56,16 @@ fn kind_name(kind: Option<CompletionItemKind>) -> &'static str {
 /// Items matching `prefix`, best first: exact label, fuzzy score, then the
 /// server's `preselect`, `sortText`, and shorter labels.
 pub(crate) fn rank(items: &[CompletionItem], prefix: &str) -> (Vec<ipc::CompletionItemView>, u32) {
+    rank_labelled(items, &[], prefix)
+}
+
+/// [`rank`] with a source label per item (`labels[i]` for `items[i]`;
+/// missing or `None`: no label), shown after the item's detail.
+pub(crate) fn rank_labelled(
+    items: &[CompletionItem],
+    labels: &[Option<&'static str>],
+    prefix: &str,
+) -> (Vec<ipc::CompletionItemView>, u32) {
     let prefix: String = prefix.chars().filter(|c| !c.is_whitespace()).collect();
     let mut scored: Vec<(bool, i64, usize, Vec<usize>)> = items
         .iter()
@@ -93,15 +109,20 @@ pub(crate) fn rank(items: &[CompletionItem], prefix: &str) -> (Vec<ipc::Completi
                     .tags
                     .as_ref()
                     .is_some_and(|t| t.contains(&CompletionItemTag::DEPRECATED));
+            let detail = item
+                .label_details
+                .as_ref()
+                .and_then(|d| d.description.clone())
+                .or_else(|| item.detail.clone());
+            let source = labels.get(index).copied().flatten();
             ipc::CompletionItemView {
                 index: to_u32(index),
                 label: item.label.clone(),
                 kind: kind_name(item.kind).to_owned(),
-                detail: item
-                    .label_details
-                    .as_ref()
-                    .and_then(|d| d.description.clone())
-                    .or_else(|| item.detail.clone()),
+                detail: match (detail, source) {
+                    (Some(detail), Some(source)) => Some(format!("{detail} · {source}")),
+                    (detail, source) => detail.or_else(|| source.map(str::to_owned)),
+                },
                 matched: positions.into_iter().map(to_u32).collect(),
                 deprecated,
             }

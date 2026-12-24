@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P4P-T01: several language servers per document)
+
+- Language server definitions live in `languages/servers/*.json` (program, arguments, settings key, install hint, file extensions and language ids, watched extensions, start condition, `initializationOptions`, `workspace/configuration` answers) and are embedded by `ferrule-core`. TypeScript moved there from code; Tailwind CSS (`tailwindcss-language-server`) is new.
+- A project runs every server a document needs: each is an external process, started the first time a document it serves opens, only when its start condition holds (a file such as `tailwind.config.js`, or a dependency such as `tailwindcss`, at the root or in a workspace package; checked again when `package.json` or such a file changes), and restarted with back-off when it crashes. A server that is needed but not installed shows its install hint in its status.
+- Requests are routed per document: open/change/save/close and watched files go to every server of the document; navigation, references, rename, formatting and signature help go to the first server (by priority) that offers them; completion, hover and code actions go to all and are merged (an item another server returned already is dropped; items of a server after the document's main one carry its name: after the detail of a completion item, in parentheses after a code action title, as a heading of its hover section). Diagnostics are kept per server and merged per file (duplicates dropped, a missing `source` filled with the server's name when several servers reported). Completion resolve and code action apply go back to the server that listed the item.
+- `language_servers` lists every server the project uses; Restart TypeScript Server restarts all of them and checks their start conditions again.
+- No tests written or run for this change (per the task; it is tested by hand).
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.

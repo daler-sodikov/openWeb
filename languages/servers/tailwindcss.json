@@ -1,0 +1,67 @@
+{
+  "id": "tailwindcss",
+  "name": "Tailwind CSS",
+  "priority": 50,
+  "program": "tailwindcss-language-server",
+  "args": ["--stdio"],
+  "setting": "tailwindcss.serverPath",
+  "installHint": "install it with `bun add -g @tailwindcss/language-server` (or npm/pnpm), or set tailwindcss.serverPath in settings.json",
+  "languages": {
+    "html": "html",
+    "htm": "html",
+    "css": "css",
+    "scss": "scss",
+    "sass": "sass",
+    "less": "less",
+    "ts": "typescript",
+    "mts": "typescript",
+    "cts": "typescript",
+    "tsx": "typescriptreact",
+    "js": "javascript",
+    "mjs": "javascript",
+    "cjs": "javascript",
+    "jsx": "javascriptreact",
+    "vue": "vue",
+    "svelte": "svelte",
+    "astro": "astro",
+    "mdx": "mdx"
+  },
+  "watch": ["json"],
+  "startWhen": {
+    "files": [
+      "tailwind.config.js",
+      "tailwind.config.cjs",
+      "tailwind.config.mjs",
+      "tailwind.config.ts",
+      "tailwind.config.cts",
+      "tailwind.config.mts"
+    ],
+    "dependencies": ["tailwindcss", "@tailwindcss/vite", "@tailwindcss/postcss", "@tailwindcss/cli"]
+  },
+  "initializationOptions": null,
+  "settings": {
+    "editor": { "tabSize": 2 },
+    "tailwindCSS": {
+      "emmetCompletions": false,
+      "includeLanguages": {},
+      "classAttributes": ["class", "className", "ngClass", "class:list"],
+      "suggestions": true,
+      "hovers": true,
+      "codeActions": true,
+      "colorDecorators": true,
+      "showPixelEquivalents": true,
+      "rootFontSize": 16,
+      "validate": true,
+      "lint": {
+        "cssConflict": "warning",
+        "invalidApply": "error",
+        "invalidScreen": "error",
+        "invalidVariant": "error",
+        "invalidConfigPath": "error",
+        "invalidTailwindDirective": "error",
+        "recommendedVariantOrder": "warning"
+      },
+      "experimental": { "classRegex": [] }
+    }
+  }
+}

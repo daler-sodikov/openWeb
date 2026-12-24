@@ -166,6 +166,9 @@ impl Session {
                     doc: doc_id,
                     from: state.doc.byte_to_utf16(found.from),
                     resolved: vec![false; items.len()],
+                    // Analysed in-process: nothing to resolve on a server.
+                    origins: vec![None; items.len()],
+                    labels: vec![None; items.len()],
                     items,
                 },
                 prefix,

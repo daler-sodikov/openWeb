@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::events::{EventSink, SessionEvent};
 use crate::lsp::{LanguageService, SyncKey};
+use crate::lsp_servers::LspServers;
 use crate::project_runtime::{ProjectRuntime, index_project};
 use crate::trace::TypingTrace;
 
@@ -60,8 +61,9 @@ pub(crate) struct DocState {
     tab_width: u32,
     auto_close: Vec<String>,
     editorconfig: EditorConfig,
-    /// The language server run that has this document open, if any.
-    pub lsp_key: Option<SyncKey>,
+    /// The language server runs that have this document open, by server
+    /// index.
+    pub lsp_keys: HashMap<usize, SyncKey>,
 }
 
 impl DocState {
@@ -107,7 +109,7 @@ pub(crate) struct DocHandle {
     pub rel_path: String,
     /// `file:` URI for the language server.
     pub uri: Option<Uri>,
-    /// LSP language id if the project's language server handles the file.
+    /// LSP language id if a language server definition handles the file.
     pub lsp_language: Option<&'static str>,
     /// Library code (outside the project or in `node_modules`): no edits.
     pub read_only: bool,
@@ -290,7 +292,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 fn text_changed(
     follow: Option<&Session>,
     handle: &Arc<DocHandle>,
-    lsp: Option<&Arc<LanguageService>>,
+    lsp: Option<&Arc<LspServers>>,
     state: &mut DocState,
     byte_edits: &[ferrule_buffer::ByteEdit],
     changes: &[ferrule_buffer::LspChange],
@@ -432,11 +434,11 @@ impl Session {
     /// Whether `service` belongs to the current project.
     pub(crate) fn is_current_service(&self, service: &Arc<LanguageService>) -> bool {
         self.runtime()
-            .is_ok_and(|runtime| Arc::ptr_eq(&runtime.lsp, service))
+            .is_ok_and(|runtime| runtime.lsp.contains(service))
     }
 
-    /// The project's language service if it handles `doc`.
-    fn lsp_for(&self, doc: &DocHandle) -> Option<Arc<LanguageService>> {
+    /// The project's language servers if one may handle `doc`.
+    fn lsp_for(&self, doc: &DocHandle) -> Option<Arc<LspServers>> {
         doc.lsp_language?;
         self.runtime().ok().map(|runtime| runtime.lsp.clone())
     }
@@ -698,7 +700,7 @@ impl Session {
                     auto_close,
                     editorconfig,
                     indent_rules,
-                    lsp_key: None,
+                    lsp_keys: HashMap::new(),
                 },
                 name,
             ))
@@ -754,16 +756,11 @@ impl Session {
             Slot::New(handle) => handle,
         };
         if handle.lsp_language.is_some() {
-            // Start the server (if needed) and open the document on it in the
-            // background; the editor never waits for it.
-            let service = runtime.lsp.clone();
+            // Start the servers (if needed) and open the document on them in
+            // the background; the editor never waits for it.
+            let servers = runtime.lsp.clone();
             let doc = handle.clone();
-            tokio::task::spawn_blocking(move || {
-                service.ensure_started();
-                if let Ok(mut state) = doc.lock() {
-                    service.sync(&doc, &mut state, &[]);
-                }
-            });
+            tokio::task::spawn_blocking(move || servers.open(&doc));
         }
         handle.opened()
     }

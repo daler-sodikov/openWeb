@@ -10,7 +10,8 @@
 //! - [`find_in_dir`], [`find_on_path`], [`is_node_script`]: locating server
 //!   executables.
 //!
-//! Nothing here knows a particular server; definitions live in `lang-*`.
+//! Nothing here knows a particular server; definitions live in
+//! `languages/servers/*.json` (read by `ferrule-core`).
 
 mod connection;
 mod discover;

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use crate::lsp::LanguageService;
+use crate::lsp_servers::LspServers;
 use crate::session::Session;
 use std::time::Duration;
 
@@ -45,8 +45,8 @@ pub(crate) struct ProjectRuntime {
     cache_file: PathBuf,
     project_file: PathBuf,
     pub recent: Mutex<Vec<String>>,
-    /// The project's TypeScript language server.
-    pub lsp: Arc<LanguageService>,
+    /// The project's language servers (`languages/servers/`).
+    pub lsp: Arc<LspServers>,
     /// The project's terminals.
     pub terminals: ferrule_terminal::Terminals,
     /// The Git repository containing the project.
@@ -184,13 +184,7 @@ impl ProjectRuntime {
         let git = Arc::new(crate::git::GitState::new(sink.clone()));
         let git_remotes =
             crate::git_remote::GitRemotes::new(sink.clone(), git.clone(), cancel.child_token());
-        let lsp = Arc::new(LanguageService::new(
-            ferrule_lang_js::typescript_server(),
-            project.clone(),
-            sink,
-            settings_file,
-            session,
-        ));
+        let lsp = Arc::new(LspServers::new(&project, &sink, &settings_file, session));
         Self {
             project,
             lsp,
@@ -265,7 +259,7 @@ impl ProjectRuntime {
             .await
             .is_err()
         {
-            still_running.push("the TypeScript language server".to_owned());
+            still_running.push("the language servers".to_owned());
         }
         if !finished(&self.git_start).await {
             still_running.push("Git repository discovery".to_owned());

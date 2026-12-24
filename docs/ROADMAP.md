@@ -438,6 +438,18 @@ Open M3b items:
 
 ### Later in the TypeScript track
 
+- [x] Several language servers per document and per language (LSP-M,
+      P4P-T01): definitions in `languages/servers/*.json` (program, languages,
+      start condition, install hint, settings), one supervisor each, sync to
+      every server of a document, single-answer requests to the first server
+      that offers them, completion/hover/code actions/diagnostics merged with
+      source labels and de-duplicated. Ships TypeScript and Tailwind CSS.
+      Open: not run by the author (no tests, per the task; tested by hand);
+      the Restart TypeScript Server action restarts all servers but keeps its
+      name (frontend); `ferrule_lang_js::typescript_server()` is no longer used
+      by `core` and can go; per-server status in the status bar shows only
+      what `language_servers` lists (no UI change); Vue, ESLint and the
+      CSS/HTML/JSON servers are left to the framework tasks.
 - [ ] Extract variable/function/component
 - [ ] ESLint and Prettier integration; Emmet
 
