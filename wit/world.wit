@@ -1,0 +1,27 @@
+package ferrule:plugin@0.1.0;
+
+/// A Ferrule plugin: a WebAssembly component that imports the host's
+/// interfaces and exports `guest`.
+///
+/// Every interface below is always linked, granted or not, so one component
+/// loads the same way for every user; the gated ones (`filesystem`,
+/// `network`) answer `denied` until the user grants the permission. A
+/// component may also import WASI 0.2 (`wasi:cli`, `wasi:clocks`,
+/// `wasi:random`, `wasi:io`), as toolchains add those: the host links them
+/// with nothing granted (no preopened directories, no sockets, an empty
+/// environment, no arguments; standard output and error go to the plugin
+/// log). A component that imports anything else is refused at load time.
+///
+/// See docs/PLUGINS.md for the manifest, the permission model and the
+/// versioning rule.
+world plugin-world {
+    import log;
+    import editor;
+    import notifications;
+    import settings;
+    import permissions;
+    import filesystem;
+    import network;
+
+    export guest;
+}

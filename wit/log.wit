@@ -1,0 +1,19 @@
+package ferrule:plugin@0.1.0;
+
+/// The plugin's log, for its author. Lines go to the IDE's log (`tracing`,
+/// target `plugin`, with the plugin id) and to the plugin's page in the
+/// plugin manager. Nothing is shown to the user unasked; use
+/// `notifications` for that. No permission is needed.
+interface log {
+    /// Severity, as in the IDE's own log.
+    enum level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Writes one line. The host cuts very long lines and limits the rate.
+    write: func(level: level, message: string);
+}

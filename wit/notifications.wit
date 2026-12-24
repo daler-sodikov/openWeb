@@ -1,0 +1,23 @@
+package ferrule:plugin@0.1.0;
+
+/// Messages to the user, shown like the IDE's own notices (the status bar
+/// notice line and its log), with the plugin's name as the source.
+///
+/// No permission is needed. The host limits how many notifications one
+/// plugin shows in a short time and drops the rest (they are still written
+/// to the plugin log), so a looping plugin cannot flood the window.
+interface notifications {
+    /// How the notice is presented.
+    enum level {
+        /// Something happened ("42 words").
+        info,
+        /// Something may need attention.
+        warning,
+        /// Something failed.
+        error,
+    }
+
+    /// Shows a notice. `title` is a few words; `message` may be empty.
+    /// Both are plain text: no markup is interpreted.
+    notify: func(level: level, title: string, message: string);
+}

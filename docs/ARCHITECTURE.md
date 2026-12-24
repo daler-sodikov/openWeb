@@ -80,7 +80,7 @@ ferrule-app (src-tauri) ──► core ──► ipc
 | `git`         | Status, diff, blame, log, branches, commit, conflicts. Read paths via `gix`; write paths may shell out to the `git` binary.                                                                                                                              | `vfs`                               |
 | `terminal`    | PTY processes, VT parsing, terminal grid state and incremental updates for the view.                                                                                                                                                                     | none                                |
 | `run-debug`   | Run configurations (Node, npm scripts, Jest, Vitest, Playwright), process supervision, test-result parsing, debug sessions.                                                                                                                              | `dap-client`, `project`, `settings` |
-| `plugin-host` | `wasmtime` component-model host for plugins built against `wit/`.                                                                                                                                                                                        | `settings`                          |
+| `plugin-host` | `wasmtime` component-model host for plugins built against `wit/` (API design: ADR-001, section 9).                                                                                                                                                       | `settings`                          |
 | `ipc`         | Serializable DTOs shared with the frontend (`specta::Type` derives), error type, protocol version. No logic.                                                                                                                                             | none                                |
 | `core`        | `Session`: owns open projects and documents, starts language servers, routes events, holds cancellation tokens, maps domain types to `ipc` DTOs. The only crate that knows about all others.                                                             | all of the above                    |
 
@@ -1542,3 +1542,110 @@ Detailed task lists live in [ROADMAP.md](ROADMAP.md).
 The rest of the feature scope in `CLAUDE.md` (HTTP client, local history,
 frameworks, settings UI, themes, plugins, auto-update, i18n) follows M5 and
 is planned in ROADMAP.md.
+
+## 9. Decision records
+
+Decisions that shape more than one milestone, with the reasons and the
+alternatives that were weighed. Each record is written before the code it
+governs and is changed only by a newer record.
+
+### ADR-001: Plugin API (PLG-1)
+
+Status: proposed (P4P-T03, 2026-12-24). Design only; the host is PLG-2
+(P4P-T18), host functions PLG-3 (P4P-T19), examples and the plugin manager
+PLG-4 (P4P-T20). The contract for plugin authors is
+[PLUGINS.md](PLUGINS.md); the interfaces are the WIT package
+`ferrule:plugin@0.1.0` in [`wit/`](../wit).
+
+**Context.** `CLAUDE.md` fixes the mechanism: WASM components hosted by
+`wasmtime`, interfaces in `wit/`. The first API has to cover commands in Find
+Action and the keymap, read-only editor access, edits that undo like any
+other, notifications and settings, with no file or network access unless
+the user grants it. It must not weaken the core rules: Rust owns the text,
+the UI never blocks, user data is never lost.
+
+**Decision.**
+
+1. **One world, `plugin-world`.** It imports `log`, `editor`,
+   `notifications`, `settings`, `permissions`, `filesystem` and `network`
+   (all sharing `types`) and exports `guest` (`activate`, `deactivate`,
+   `run-command`, `settings-changed`). Every interface is always linked;
+   permission checks happen per call. So a component loads the same way
+   for every user, and granting or revoking needs no reload.
+2. **Static contributions in a manifest** (`ferrule-plugin.json`). Commands,
+   default key bindings, settings, activation events and permissions are
+   data, not code. Find Action, the keymap (KEY-1) and the settings dialog
+   (SET-1/SET-2) list them without instantiating anything, and plugins
+   activate lazily on their first command, a listed language, or startup.
+   Command ids become actions `<plugin id>.<command id>`. A plugin's default
+   key never replaces an existing binding; user bindings win.
+3. **The text stays in Rust.** Plugins get snapshots with a version and
+   request edits against a `base-version`. A stale request is refused, never
+   merged. An accepted one is a single buffer transaction (`EditKind::Other`)
+   on the same path as view transactions, so it is one undo step and views,
+   language servers, recovery files and local history follow as usual.
+   Offsets are UTF-16 code units like `TextEdit` and the buffer, so the host
+   converts nothing.
+4. **Deny by default.** Reading and editing open documents, commands,
+   settings, logs and notices need no permission: they stay inside the
+   window and every change can be undone. `readFiles`, `writeFiles` (project
+   root only, symbolic links resolved) and `network` (HTTPS to the hosts the
+   manifest lists) need a grant. The grant is asked once before first
+   activation, can be revoked at any time, and is asked again for whatever
+   an update adds. Plugins cannot ask at run time. WASI 0.2 imports are
+   linked with nothing granted (no preopens, no sockets, empty environment),
+   so the narrow `filesystem` and `network` interfaces are the only ways out.
+5. **Isolation and budgets.** One instance per plugin per window. Calls are
+   serialized per plugin, made off the UI thread, and bounded by a memory
+   limit and an epoch-based time budget. A trap or timeout deactivates the
+   plugin and tells the user. `plugin-host` exposes a trait for the host
+   services that `core` implements, so `core` depends on `plugin-host` and
+   not the reverse (the crate graph stays acyclic).
+6. **Versioning.** The API version is the WIT package version; manifests
+   name `api = "MAJOR.MINOR"`. During 0.x the host loads only its exact
+   minor. From 1.0 a minor only adds interfaces or functions (types are
+   never changed in place, as any change breaks component type checks),
+   marked `@since`. Plugins built for `1.N` load on hosts `1.M` with
+   `M >= N`. A breaking change needs a major, and the previous major keeps
+   loading for one more release.
+
+**Alternatives weighed.**
+
+- _`wasi:filesystem` with a preopened project directory, and `wasi:http`._
+  Standard and well supported by toolchains, but harder to gate per call,
+  and preopens give the whole tree, including `.git` and `node_modules`
+  writes, with no project-relative error model. Rejected for 0.1; the
+  narrow interfaces can later be backed by WASI internally.
+- _Registering commands at run time_ (an imported `commands.register`).
+  It would need every plugin activated at startup just to fill Find Action,
+  costing start time and memory against the performance budget. Rejected.
+- _Plugins holding a document resource and editing it directly._ It would
+  need a second writer to the buffer with its own undo history. Rejected in
+  favour of version-checked requests.
+- _Per-call permission prompts._ They interrupt the user mid-task and teach
+  them to click through. Rejected in favour of one grant per install or
+  update.
+- _A plugin process per plugin._ Stronger isolation, but more memory per
+  plugin, and wasmtime's sandbox already confines memory and imports.
+  Rejected for now; it can come back if a host bug ever leaks.
+
+**Consequences.** No UI contributions (tool windows, panels, gutter icons)
+in 0.1, no setting the selection, no reading closed files without
+`readFiles`, no processes. Each of these needs its own record. Large documents
+are read in ranges (`too-large`). UTF-16 offsets are a cost for plugins
+written in UTF-8 languages; the PLG-4 template will carry a small conversion
+helper.
+
+**Decisions to review (maintainer).**
+
+1. UTF-16 offsets in the API (alternative: UTF-8 bytes, with the host
+   converting).
+2. Own `filesystem` and `network` interfaces instead of the WASI standard
+   ones.
+3. One instance per window rather than per app (simpler isolation per
+   project; costs memory when several windows are open).
+4. Opening and editing documents needs no permission.
+5. Exact-minor matching during 0.x (plugins break on every 0.x minor).
+6. Distribution is out of scope: plugins are installed from a local folder
+   or archive in PLG-4. No registry, signing or automatic updates for
+   plugins yet.

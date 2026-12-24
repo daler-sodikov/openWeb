@@ -1,0 +1,67 @@
+package ferrule:plugin@0.1.0;
+
+/// HTTPS requests, for plugins granted `network`, to the hosts their
+/// manifest lists. There is no other way to the network: the host gives the
+/// plugin's WASI environment no sockets.
+///
+/// The host makes the request, so its proxy and certificate settings apply.
+/// Plain `http://` is refused, except to `localhost`, `127.0.0.1` and `[::1]`
+/// when the manifest lists them. Redirects are followed only to listed
+/// hosts.
+interface network {
+    /// The request method.
+    enum http-method {
+        get,
+        head,
+        post,
+        put,
+        patch,
+        delete,
+    }
+
+    /// A header line.
+    record header {
+        name: string,
+        value: string,
+    }
+
+    /// A request.
+    record http-request {
+        method: http-method,
+        /// An absolute `https://` URL (see the interface comment for `http://`).
+        url: string,
+        headers: list<header>,
+        body: option<list<u8>>,
+        /// How long to wait for the whole response, in milliseconds. The
+        /// host caps it; `none` is the host's default.
+        timeout-ms: option<u32>,
+    }
+
+    /// A response. Any status counts as a response, `404` and `500` too.
+    record http-response {
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    /// Why no response came.
+    variant network-error {
+        /// `network` was not granted (or was revoked).
+        denied,
+        /// The URL's host is not in the manifest's list, or a redirect
+        /// left the list.
+        host-not-allowed,
+        /// The URL cannot be parsed, or it is plain `http://` to a host
+        /// other than a listed loopback name.
+        invalid-url,
+        /// No complete response in time.
+        timeout,
+        /// The response body is larger than the host accepts.
+        too-large,
+        /// Connecting or reading failed; the message says why.
+        failed(string),
+    }
+
+    /// Sends the request and waits for the whole response.
+    fetch: func(request: http-request) -> result<http-response, network-error>;
+}

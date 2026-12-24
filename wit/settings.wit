@@ -1,0 +1,23 @@
+package ferrule:plugin@0.1.0;
+
+/// The values of the settings the plugin contributes in its manifest.
+///
+/// A plugin reads only its own settings, by the key it declared (without
+/// the `plugins.<plugin id>.` prefix the settings file uses). The user
+/// changes them in the settings dialog or the settings file; the plugin
+/// hears about it through `guest.settings-changed`. Plugins do not write
+/// settings in this version of the API.
+interface settings {
+    /// A setting's value, of the type the manifest declared.
+    variant value {
+        boolean(bool),
+        integer(s64),
+        number(f64),
+        text(string),
+        text-list(list<string>),
+    }
+
+    /// The current value: the user's, else the manifest's default. `none`
+    /// for a key the manifest does not declare.
+    get: func(key: string) -> option<value>;
+}

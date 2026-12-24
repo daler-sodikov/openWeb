@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P4P-T03: plugin API design, PLG-1)
+
+- The plugin API as a WIT package, `ferrule:plugin@0.1.0` in `wit/`: the
+  world `plugin-world` imports `editor` (open documents, text and selection
+  with versions, edits checked against a base version and applied as one
+  undo step), `notifications`, `settings`, `log`, `permissions`, and the
+  gated `filesystem` (project root only) and `network` (HTTPS to listed
+  hosts); plugins export `guest` (activate, deactivate, run a command,
+  settings changed). Design only: nothing loads plugins yet.
+- `docs/PLUGINS.md`: the manifest (`ferrule-plugin.json`: commands with
+  default keys for Find Action and the keymap, settings, activation,
+  permissions), the lifecycle, the deny-by-default permission model, the
+  sandbox and the versioning rule for the API.
+- `docs/ARCHITECTURE.md` section 9, ADR-001: the reasons, the alternatives
+  weighed and the decisions for the maintainer to review.
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.
