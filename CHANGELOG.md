@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (P4P-T04: SET-1 settings schema, typed read/write, change events)
+
+- Every setting is declared once in `crates/settings` (`SCHEMA`): key, type, default, category, description, allowed values or range, and scope (user, project or both). Resolution is project file (`.ferrule/settings.json`), then user file (`settings.json`), then default; EditorConfig is unchanged and stays per document.
+- `ferrule-core`: `settings_schema()`, `Session::settings_values` (each setting's effective value, its source layer and the file values that were ignored, with the reason), `Session::settings_set` and `Session::settings_reset` for the user or project file, and `settings-changed-event` (`SessionEvent::SettingsChanged`) after a write, an edit of a settings file by hand, or a project open or close. The DTOs are in `crates/ipc` (`SettingDescriptor`, `SettingEffective`, `SettingsValues`, `SettingWrite`, `SettingReset`, `SettingsChanged`).
+- Writes change only the one key: unknown keys, the order of keys and the other values stay, the file is written atomically and stays plain indented JSON. A file that is not valid JSON, or a key whose parent is not an object, is refused with a message rather than overwritten. Wrong types, out-of-range numbers, unknown enum values and settings that may not be set in that file are refused with a clear error.
+- Settings that name a program to run (`typescript.serverPath`, `terminal.shellPath`, `terminal.shellArgs`, `git.path`) can only be set in the user file, so a project folder cannot choose what Ferrule executes; `todo.*` can also be set per project.
+
+### Changed (P4P-T04)
+
+- The TypeScript server, terminal shell, git, TODO and local history settings are read through the schema. Same values and defaults as before, with one intended difference: a single value of the wrong type (for example `"git": { "path": 5 }`) is now ignored and reported for that key only, instead of making the whole file unreadable.
+- No tests were written or run for this change (per the user's instruction of 2026-12-24; the user tests by hand).
+
 ### Added (P3R-T18: TODO tool window and editor highlighting)
 
 - A TODO tool window (stripe button, bottom): the markers of the project grouped by file, virtualized, with a scope filter (project, open files, current file) and a pattern filter. A double click or Enter opens the file at the marker. It reloads on `todo-changed-event`, and for the open-file scopes also while unsaved text is edited.

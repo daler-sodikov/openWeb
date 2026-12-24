@@ -28,6 +28,7 @@ mod refactor;
 mod runs;
 mod search;
 mod session;
+mod settings;
 mod terminal;
 mod todo;
 mod trace;
@@ -37,6 +38,7 @@ pub use debug::fake as fake_debug;
 pub use debug::{BoxFuture, CdpConnector, Connection, DebugBackend, DebugConnector};
 pub use events::{EventSink, NoEvents, SessionEvent};
 pub use session::{DEFAULT_AUTOSAVE_DELAY, Session, SessionConfig, SessionError};
+pub use settings::settings_schema;
 
 use ferrule_ipc::{
     AppInfo, FrontendReadyReport, IpcError, IpcErrorKind, PROTOCOL_VERSION, Platform,

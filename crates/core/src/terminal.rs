@@ -141,13 +141,11 @@ fn info_to_ipc(info: ferrule_terminal::TerminalInfo) -> ipc::TerminalInfo {
 /// The shell for new terminals: the `terminal.shellPath` setting, else the
 /// environment's.
 fn shell_spec(settings_file: &Path, cwd: PathBuf) -> SpawnSpec {
-    let setting = match ferrule_settings::load_user_settings(settings_file) {
-        Ok(settings) => settings.terminal_shell,
-        Err(err) => {
-            tracing::warn!(%err, "settings unreadable; detecting the shell");
-            None
-        }
-    };
+    let resolved = crate::settings::read_settings(settings_file, Some(cwd.as_path()));
+    for (_, err) in resolved.file_problems() {
+        tracing::warn!(%err, "settings unreadable; detecting the shell");
+    }
+    let setting = resolved.user_settings().terminal_shell;
     let shell = detect_shell(
         setting,
         Os::current(),

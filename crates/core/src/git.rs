@@ -510,11 +510,15 @@ impl Session {
         Ok(self.runtime()?.git.clone())
     }
 
-    /// The `git` program: `git.path` from the settings, else `git`.
+    /// The `git` program: `git.path` from the settings, else `git`. A
+    /// settings file that cannot be read gives `git`.
     pub(crate) fn git_program(&self) -> PathBuf {
-        ferrule_settings::load_user_settings(&self.settings_file)
+        let root = self
+            .runtime()
             .ok()
-            .and_then(|s| s.git_path)
+            .map(|runtime| runtime.project.root().to_path_buf());
+        crate::settings::read_settings(&self.settings_file, root.as_deref())
+            .path(ferrule_settings::keys::GIT_PATH)
             .unwrap_or_else(|| PathBuf::from("git"))
     }
 

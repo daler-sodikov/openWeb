@@ -3,7 +3,7 @@
 use ferrule_ipc::{
     BookmarksChanged, DebugEvent, FileProblems, FsChangeBatch, GitRemoteFinished,
     GitRemoteProgress, GitStatus, HttpRunFinished, IndexState, PackagesChanged, RunFinished,
-    ServerStatus, TerminalExited, TerminalFrame, TodoChanged,
+    ServerStatus, SettingsChanged, TerminalExited, TerminalFrame, TodoChanged,
 };
 
 /// An event for the frontend.
@@ -39,6 +39,8 @@ pub enum SessionEvent {
     GitRemoteFinished(GitRemoteFinished),
     /// The bookmarks changed (`bookmarks-changed-event`).
     BookmarksChanged(BookmarksChanged),
+    /// Effective settings changed (`settings-changed-event`).
+    SettingsChanged(SettingsChanged),
 }
 
 /// Where session events go (Tauri events in the app, a queue in tests).
