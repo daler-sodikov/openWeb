@@ -1,0 +1,46 @@
+package ferrule:plugin@0.1.0;
+
+/// Types shared by the interfaces of the plugin API.
+///
+/// Offsets count UTF-16 code units, the unit of the IDE's buffer and of its
+/// view: a plugin that works on UTF-8 strings converts with the text it got
+/// from `editor.get-text`. Line endings in every text the API hands out or
+/// takes are `\n`; the file's own line separator is restored on save.
+interface types {
+    /// An open document. Valid while the document stays open; after it is
+    /// closed, calls with its id fail with `unknown-document`. Ids are never
+    /// reused within one run of the IDE.
+    type document-id = u64;
+
+    /// A position in a document, in UTF-16 code units from its start.
+    type offset = u32;
+
+    /// The text between `start` and `end` (`start <= end`).
+    record text-range {
+        start: offset,
+        end: offset,
+    }
+
+    /// Replace `range` with `text`. An empty range inserts, an empty text
+    /// deletes.
+    record text-edit {
+        range: text-range,
+        text: string,
+    }
+
+    /// One selection range; `anchor == head` is a caret.
+    record selection-range {
+        /// The end that stays put when the selection is extended.
+        anchor: offset,
+        /// The end that moves (where the caret is drawn).
+        head: offset,
+    }
+
+    /// The selection of a document: one or more ranges (multi-cursor),
+    /// sorted and non-overlapping, with one main range.
+    record selection {
+        ranges: list<selection-range>,
+        /// Index of the main range in `ranges`.
+        main: u32,
+    }
+}

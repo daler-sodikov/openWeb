@@ -1,0 +1,51 @@
+package ferrule:plugin@0.1.0;
+
+/// What every plugin exports: its lifecycle and the entry points the host
+/// calls.
+///
+/// The host calls one function at a time per plugin, never from the UI
+/// thread, and gives each call a time budget. A call that traps or runs out
+/// of time deactivates the plugin; the user is told, and the plugin manager
+/// shows the error.
+interface guest {
+    use types.{document-id};
+
+    /// Why the host activates the plugin (the manifest's `activation`).
+    variant activation-reason {
+        /// The IDE window opened (the manifest asks for `startup`).
+        startup,
+        /// One of the plugin's commands was invoked before the plugin was
+        /// active; `run-command` for it follows right after `activate`.
+        /// The payload is the command id as the manifest declares it.
+        command(string),
+        /// A document of this language was opened (the manifest lists the
+        /// language). The payload is the language id.
+        language(string),
+    }
+
+    /// Where a command was invoked from.
+    record command-context {
+        /// The document of the focused editor, if any.
+        document: option<document-id>,
+    }
+
+    /// Called once, after the component is loaded and before any other
+    /// call. An error leaves the plugin inactive; the message is shown in
+    /// the plugin manager.
+    activate: func(reason: activation-reason) -> result<_, string>;
+
+    /// Called once before the plugin is unloaded: disabled, uninstalled,
+    /// updated, or the window closes. No call follows it. It has a short
+    /// time budget; the plugin is unloaded when it runs out.
+    deactivate: func();
+
+    /// Runs one of the plugin's commands (Find Action, a key binding or a
+    /// menu). `id` is the command id as the manifest declares it, without
+    /// the plugin id. An error is shown to the user as a notice.
+    run-command: func(id: string, context: command-context) -> result<_, string>;
+
+    /// The user changed some of the plugin's settings. `keys` are the
+    /// changed keys as the manifest declares them; read the new values
+    /// with `settings.get`.
+    settings-changed: func(keys: list<string>);
+}

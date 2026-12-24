@@ -1350,7 +1350,14 @@ Open, small:
   resolver; `conflict-marker-size` other than 7 is treated as malformed.
 - React/Next/Vue/Angular/Svelte/Tailwind support
 - Settings UI, keymap editor, themes
-- WASM plugin API (`wit/`, `plugin-host`)
+- WASM plugin API: the design is done (PLG-1, P4P-T03): the WIT package
+  `ferrule:plugin@0.1.0` in `wit/`, the manifest, lifecycle, permission
+  model and versioning rule in `docs/PLUGINS.md`, and ADR-001 in
+  `docs/ARCHITECTURE.md` (six decisions for the maintainer to review there).
+  Open: the host (PLG-2, P4P-T18) is the first to parse the WIT (no tool
+  has checked it yet), host functions (PLG-3, P4P-T19), example plugins and
+  the plugin manager (PLG-4, P4P-T20); not designed yet: UI contributions,
+  setting the selection, processes, plugin distribution and signing.
 - Auto-update, i18n, accessibility review
 
 - Local history UI (P3R-T17): Show History for the active file or the project,

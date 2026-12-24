@@ -1,0 +1,109 @@
+package ferrule:plugin@0.1.0;
+
+/// Read access to open documents, and edits requested through the IDE's
+/// buffer.
+///
+/// A plugin never holds the text: it asks for a snapshot, and every snapshot
+/// carries the document's version. Edits name the version they were computed
+/// against; the host refuses them when the document has changed since, so a
+/// plugin never overwrites typing it has not seen. An accepted edit request
+/// goes through the same transaction path as typing in the editor: it is one
+/// undo step, open views and language servers see it, and local history and
+/// recovery files work as for any other change.
+///
+/// No permission is needed: documents are already open in the user's
+/// window, and every change is visible and can be undone.
+interface editor {
+    use types.{document-id, text-range, text-edit, selection};
+
+    /// What the IDE knows about an open document.
+    record document-info {
+        id: document-id,
+        /// The file, relative to the project root with `/` separators.
+        /// `none` for an untitled buffer or a file outside the project.
+        path: option<string>,
+        /// The language id the editor uses for the document
+        /// (`typescript`, `typescriptreact`, `css`, `markdown`, ...).
+        language: string,
+        /// Increases with every change of the text, including undo.
+        version: u64,
+        /// The text differs from the file on disk.
+        modified: bool,
+        /// Edits are refused (a file the IDE opened read-only).
+        read-only: bool,
+        /// Length of the text in UTF-16 code units.
+        length: u32,
+    }
+
+    /// The text of a document at one version.
+    record document-text {
+        version: u64,
+        text: string,
+    }
+
+    /// Why a read failed.
+    enum read-error {
+        /// The id names no open document (it was closed).
+        unknown-document,
+        /// The range is reversed or ends after the text.
+        invalid-range,
+        /// The text is larger than the host hands to a plugin in one call;
+        /// read it in ranges with `get-text-range`.
+        too-large,
+    }
+
+    /// Why an edit request was refused. Nothing was changed.
+    variant edit-error {
+        /// The id names no open document (it was closed).
+        unknown-document,
+        /// The document changed since `base-version`; the payload is the
+        /// current version. Read again and recompute the edits.
+        stale-version(u64),
+        /// An edit is out of the text, the edits overlap, or they are not
+        /// sorted by start.
+        invalid-range,
+        /// The document is read-only.
+        read-only,
+        /// The request is larger than the host accepts in one call.
+        too-large,
+    }
+
+    /// A batch of edits applied as one transaction.
+    record edit-request {
+        document: document-id,
+        /// The version the edits were computed against.
+        base-version: u64,
+        /// Sorted by start, non-overlapping, each relative to the text at
+        /// `base-version` (not to the text after the previous edit).
+        edits: list<text-edit>,
+        /// Shown in Undo and in local history, such as "Sort Lines".
+        /// Empty: the title of the command that made the request.
+        label: string,
+    }
+
+    /// The document of the focused editor, if any.
+    active-document: func() -> option<document-info>;
+
+    /// Every open document of the plugin's window, in tab order.
+    open-documents: func() -> list<document-info>;
+
+    /// One open document.
+    describe: func(document: document-id) -> result<document-info, read-error>;
+
+    /// The whole text and the version it belongs to.
+    get-text: func(document: document-id) -> result<document-text, read-error>;
+
+    /// Part of the text, with the version it belongs to.
+    get-text-range: func(document: document-id, range: text-range) -> result<document-text, read-error>;
+
+    /// The selection of the document's most recently focused editor. A
+    /// document shown in two split editors has one selection per editor;
+    /// this is the one the user worked in last.
+    get-selection: func(document: document-id) -> result<selection, read-error>;
+
+    /// Applies the edits as one undo step and returns the new version.
+    /// Carets and selections move with the text as they do for any edit.
+    /// An empty `edits` list changes nothing and returns the current
+    /// version.
+    apply-edits: func(request: edit-request) -> result<u64, edit-error>;
+}

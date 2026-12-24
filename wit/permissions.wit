@@ -1,0 +1,28 @@
+package ferrule:plugin@0.1.0;
+
+/// What the user granted the plugin.
+///
+/// Deny by default: a plugin can read and edit open documents, contribute
+/// commands and settings, log and notify. It reaches files or the network
+/// only if its manifest asks for that permission and the user granted it.
+/// The user can revoke a permission at any time in the plugin manager; it
+/// takes effect at once, and the next call answers `denied`. A plugin
+/// cannot ask for a permission at run time: it can only find out what it
+/// has and tell the user what does not work without it.
+interface permissions {
+    /// A permission a manifest can ask for.
+    enum permission {
+        /// Read files and list folders inside the project
+        /// (`filesystem.read-file`, `filesystem.read-directory`).
+        read-files,
+        /// Create and overwrite files inside the project
+        /// (`filesystem.write-file`). Implies nothing about reading.
+        write-files,
+        /// HTTPS requests to the hosts the manifest lists
+        /// (`network.fetch`).
+        network,
+    }
+
+    /// Whether the user granted it (and has not revoked it).
+    granted: func(which: permission) -> bool;
+}

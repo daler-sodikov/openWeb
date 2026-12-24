@@ -1,0 +1,51 @@
+package ferrule:plugin@0.1.0;
+
+/// Files of the project, for plugins granted `read-files` or `write-files`.
+///
+/// Paths are relative to the project root and use `/` on every OS. The host
+/// resolves them (symbolic links included) and refuses any that ends up
+/// outside the root, so `..` and absolute paths never reach other files.
+/// There is no other way to the disk: the host gives the plugin's WASI
+/// environment no preopened directories.
+///
+/// A write to a file that is open in an editor reaches the editor the way
+/// any change on disk does (the file watcher), with a local history
+/// snapshot; to change an open document as one undo step, use
+/// `editor.apply-edits` instead.
+interface filesystem {
+    /// Why a call failed.
+    variant fs-error {
+        /// The permission this call needs was not granted (or was revoked).
+        denied,
+        /// The path leaves the project root, or is absolute.
+        outside-project,
+        /// Nothing exists at the path.
+        not-found,
+        /// A file was expected and the path is a folder, or the reverse.
+        wrong-kind,
+        /// The file is larger than the host reads or writes in one call.
+        too-large,
+        /// The operating system refused; the message says why.
+        io(string),
+    }
+
+    /// An entry of a folder.
+    record directory-entry {
+        /// The entry's name (no path).
+        name: string,
+        /// A folder, as opposed to a file.
+        is-directory: bool,
+    }
+
+    /// The bytes of a file. Needs `read-files`.
+    read-file: func(path: string) -> result<list<u8>, fs-error>;
+
+    /// The entries of a folder, sorted by name. `""` is the project root.
+    /// Needs `read-files`.
+    read-directory: func(path: string) -> result<list<directory-entry>, fs-error>;
+
+    /// Creates or replaces a file. The parent folder must exist. The write
+    /// is atomic: a reader sees the old or the new contents, never a part.
+    /// Needs `write-files`.
+    write-file: func(path: string, contents: list<u8>) -> result<_, fs-error>;
+}
