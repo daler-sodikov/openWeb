@@ -14,12 +14,9 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-  # Both are transitive, compile-time-only proc-macro crates we cannot replace
-  # without leaving Tauri v2 / specta. Re-check when upgrading those.
-  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: build-time only, via gtk3-rs glib-macros used by Tauri on Linux" },
-  { id = "RUSTSEC-2024-0436", reason = "paste: build-time only proc macro, via specta (typed IPC)" },
-]
+# No ignores: RUSTSEC-2024-0370 (proc-macro-error) and RUSTSEC-2024-0436
+# (paste) were removed when cargo-deny reported them as no longer matched.
+ignore = []
 
 [licenses]
 version = 2
