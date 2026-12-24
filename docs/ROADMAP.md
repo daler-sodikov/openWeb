@@ -1247,9 +1247,10 @@ Open, small:
   `localHistory.*` are user-only; `todo.*` may also be set per project. The
   five existing reads (TypeScript server, terminal shell, git, TODO, local
   history) go through the schema; one intended difference: a single value of
-  the wrong type now drops only that key, not the whole file. Open: the Tauri
-  commands and event registration in `src-tauri` (file access asked of the
-  lead), the settings UI (SET-2), the layout state still in `localStorage`,
+  the wrong type now drops only that key, not the whole file. Tauri commands
+  `settings_schema`, `settings_values`, `settings_set`, `settings_reset` and
+  `settings-changed-event` are registered (thin wrappers). Open: the settings
+  UI (SET-2), the layout state still in `localStorage`,
   features re-reading a changed value without a restart (TODO patterns, local
   history limits), the user file's folder is watched only if it exists when the
   project is indexed, and no test was written or run for SET-1 (by the user's
